@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { isSameOriginMutationAllowed } from "./requestSecurity";
+
+describe("same-origin mutation protection", () => {
+  it("allows same-origin HTTPS mutations", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      origin: "https://skilltrader.example",
+      requestHost: "skilltrader.example",
+      fetchSite: "same-origin",
+      production: true,
+    })).toBe(true);
+  });
+
+  it("rejects cross-origin and sibling-subdomain mutations", () => {
+    for (const origin of ["https://attacker.example", "https://other.skilltrader.example"]) {
+      expect(isSameOriginMutationAllowed({
+        method: "POST",
+        origin,
+        requestHost: "skilltrader.example",
+        fetchSite: "same-site",
+        production: true,
+      })).toBe(false);
+    }
+  });
+
+  it("rejects missing origins explicitly marked cross-site", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      requestHost: "skilltrader.example",
+      fetchSite: "cross-site",
+      production: true,
+    })).toBe(false);
+  });
+
+  it("rejects HTTP origins in production and permits localhost in development", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      origin: "http://skilltrader.example",
+      requestHost: "skilltrader.example",
+      production: true,
+    })).toBe(false);
+
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      origin: "http://localhost:3000",
+      requestHost: "localhost:3000",
+      production: false,
+    })).toBe(true);
+  });
+
+  it("keeps safe read-only methods available without an Origin header", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "GET",
+      requestHost: "skilltrader.example",
+      fetchSite: "cross-site",
+      production: true,
+    })).toBe(true);
+  });
+
+  it("rejects malformed or hostless origins", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      origin: "not-an-origin",
+      requestHost: "skilltrader.example",
+      production: true,
+    })).toBe(false);
+  });
+});
