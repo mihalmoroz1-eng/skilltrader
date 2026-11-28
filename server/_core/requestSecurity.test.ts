@@ -58,6 +58,23 @@ describe("same-origin mutation protection", () => {
     })).toBe(true);
   });
 
+  it("rejects mutations when both Origin and Fetch Metadata are missing", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      requestHost: "skilltrader.example",
+      production: true,
+    })).toBe(false);
+  });
+
+  it("allows a same-origin browser mutation when Fetch Metadata is present but Origin is omitted", () => {
+    expect(isSameOriginMutationAllowed({
+      method: "POST",
+      requestHost: "skilltrader.example",
+      fetchSite: "same-origin",
+      production: true,
+    })).toBe(true);
+  });
+
   it("rejects malformed or hostless origins", () => {
     expect(isSameOriginMutationAllowed({
       method: "POST",
