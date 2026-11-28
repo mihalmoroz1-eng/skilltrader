@@ -192,16 +192,13 @@ describe("current platform integration", () => {
     vi.stubEnv("MANUS_JWT_SECRET", "unit-test-signing-key-never-deployed");
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("SKILL_TRADER_ADMIN_EMAIL", "admin@example.com");
-    const token = await sdk.signSession({
-      openId: "admin-test", appId: "project-test", name: "Administrator",
-      email: "admin@example.com", role: "admin",
-    });
+    const token = await sdk.createAdminSessionToken("admin@example.com");
     const user = await sdk.authenticateRequest({
       headers: { cookie: `${COOKIE_NAME}=${token}` },
       path: "/api/trpc/traderAssistant.chat",
     } as never);
     expect(user).toMatchObject({
-      openId: "admin-test", name: "Administrator", email: "admin@example.com", role: "admin", id: -1,
+      name: "Administrator", email: "admin@example.com", role: "admin", id: -1,
     });
   });
 });
