@@ -81,9 +81,11 @@ export const appRouter = router({
       }))
       .mutation(async ({ ctx, input }) => {
         const ipKey = `ip:${ctx.req.ip || "unknown"}`;
-        const emailKey = `email:${input.email.trim().toLowerCase()}`;
+        // There is one configured administrator. Use a fixed account bucket so
+        // attackers cannot evade it by cycling arbitrary email addresses.
+        const accountKey = "administrator-account";
         const withinIpLimit = consumeAdminLoginAttempt(ipKey);
-        const withinAccountLimit = consumeAdminLoginAttempt(emailKey);
+        const withinAccountLimit = consumeAdminLoginAttempt(accountKey);
         if (!withinIpLimit || !withinAccountLimit) {
           throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
         }
@@ -93,7 +95,7 @@ export const appRouter = router({
         }
         const email = input.email.trim().toLowerCase();
         resetAdminLoginAttempts(ipKey);
-        resetAdminLoginAttempts(emailKey);
+        resetAdminLoginAttempts(accountKey);
         const token = await sdk.createAdminSessionToken(email);
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
