@@ -1,6 +1,12 @@
 import { ADMIN_SESSION_TTL_MS, COOKIE_NAME } from "@shared/const";
 import { z } from "zod";
-import { verifyAdminCredentials, consumeAdminLoginAttempt, resetAdminLoginAttempts } from "./_core/adminAuth";
+import {
+  verifyAdminCredentials,
+  consumeAdminLoginAttempt,
+  resetAdminLoginAttempts,
+  consumeAdminAccountLoginAttempt,
+  resetAdminAccountLoginAttempts,
+} from "./_core/adminAuth";
 import { sdk } from "./_core/sdk";
 import { traderAssistantInputSchema } from "@shared/traderAssistant";
 import { marketDataRequestSchema } from "@shared/marketData";
@@ -83,9 +89,8 @@ export const appRouter = router({
         const ipKey = `ip:${ctx.req.ip || "unknown"}`;
         // There is one configured administrator. Use a fixed account bucket so
         // attackers cannot evade it by cycling arbitrary email addresses.
-        const accountKey = "administrator-account";
         const withinIpLimit = consumeAdminLoginAttempt(ipKey);
-        const withinAccountLimit = consumeAdminLoginAttempt(accountKey);
+        const withinAccountLimit = consumeAdminAccountLoginAttempt();
         if (!withinIpLimit || !withinAccountLimit) {
           throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
         }
@@ -95,7 +100,7 @@ export const appRouter = router({
         }
         const email = input.email.trim().toLowerCase();
         resetAdminLoginAttempts(ipKey);
-        resetAdminLoginAttempts(accountKey);
+        resetAdminAccountLoginAttempts();
         const token = await sdk.createAdminSessionToken(email);
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
