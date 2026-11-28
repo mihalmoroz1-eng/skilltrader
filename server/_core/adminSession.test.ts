@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { jwtVerify } from "jose";
-import { ADMIN_SESSION_TTL_MS } from "@shared/const";
+import { jwtVerify, SignJWT } from "jose";
+import { ADMIN_SESSION_TTL_MS, ONE_YEAR_MS } from "@shared/const";
 import { ENV } from "./env";
 import { sdk } from "./sdk";
 
@@ -9,14 +9,17 @@ afterEach(() => {
 });
 
 describe("administrator session security", () => {
-  it("requires the dedicated session secret in production", () => {
+  it("requires a dedicated administrator secret in production while retaining the legacy platform key", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AUTH_SESSION_SECRET", "");
-    vi.stubEnv("MANUS_JWT_SECRET", "legacy-secret-that-must-not-sign-production-sessions");
-    expect(ENV.cookieSecret).toBe("");
+    vi.stubEnv("MANUS_JWT_SECRET", "legacy-secret-that-must-not-sign-production-admin-sessions");
+
+    expect(ENV.adminSessionSecret).toBe("");
+    expect(ENV.cookieSecret).toBe("legacy-secret-that-must-not-sign-production-admin-sessions");
+    expect(ENV.legacySessionSecret).toBe("legacy-secret-that-must-not-sign-production-admin-sessions");
   });
 
-  it("issues administrator JWTs with a 12-hour expiration", async () => {
+  it("issues administrator JWTs with a 12-hour expiration and verifies the short-lived token", async () => {
     const secret = "test-session-secret-that-is-long-enough-48";
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AUTH_SESSION_SECRET", secret);
@@ -30,8 +33,50 @@ describe("administrator session security", () => {
 
     expect(verified.payload.role).toBe("admin");
     expect(verified.payload.email).toBe("admin@example.com");
+    expect(verified.payload.iat).toBeDefined();
     expect(verified.payload.exp).toBeDefined();
+    expect(verified.payload.exp! - verified.payload.iat!).toBeLessThanOrEqual(ADMIN_SESSION_TTL_MS / 1_000);
     expect(verified.payload.exp! - issuedAt).toBeLessThanOrEqual(ADMIN_SESSION_TTL_MS / 1_000);
     expect(verified.payload.exp! - issuedAt).toBeGreaterThan(ADMIN_SESSION_TTL_MS / 1_000 - 2);
+    await expect(sdk.verifySession(token)).resolves.toMatchObject({ role: "admin", email: "admin@example.com" });
+  });
+
+  it("rejects older long-lived administrator tokens", async () => {
+    const secret = "test-session-secret-that-is-long-enough-48";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_SESSION_SECRET", secret);
+    vi.stubEnv("MANUS_PROJECT_ID", "skilltrader-test");
+
+    const token = await sdk.signSession({
+      openId: "admin_legacy",
+      appId: "skilltrader-test",
+      name: "Administrator",
+      email: "admin@example.com",
+      role: "admin",
+    }, { expiresInMs: ONE_YEAR_MS });
+
+    await expect(sdk.verifySession(token)).resolves.toBeNull();
+  });
+
+  it("accepts a legacy platform JWT only when explicitly verifying a scheduled callback", async () => {
+    const legacySecret = "legacy-session-key-that-is-at-least-32-characters";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_SESSION_SECRET", "dedicated-app-session-key-that-is-at-least-32");
+    vi.stubEnv("MANUS_JWT_SECRET", legacySecret);
+    vi.stubEnv("MANUS_PROJECT_ID", "skilltrader-test");
+
+    const token = await new SignJWT({
+      openId: "cron_test_task",
+      appId: "skilltrader-test",
+      name: "Scheduled Task",
+    })
+      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(new TextEncoder().encode(legacySecret));
+
+    await expect(sdk.verifySession(token)).resolves.toBeNull();
+    await expect(sdk.verifySession(token, { allowLegacySecret: true }))
+      .resolves.toMatchObject({ openId: "cron_test_task", appId: "skilltrader-test" });
   });
 });
