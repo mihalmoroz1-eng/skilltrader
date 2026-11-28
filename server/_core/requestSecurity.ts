@@ -9,7 +9,7 @@ type MutationOriginInput = {
 };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const SAFE_FETCH_SITES_WITHOUT_ORIGIN = new Set(["same-origin", "none"]);
+const SAFE_FETCH_SITES_WITHOUT_ORIGIN = new Set(["same-origin"]);
 
 export function isSameOriginMutationAllowed(input: MutationOriginInput): boolean {
   if (SAFE_METHODS.has(input.method.toUpperCase())) return true;
@@ -18,7 +18,10 @@ export function isSameOriginMutationAllowed(input: MutationOriginInput): boolean
   if (fetchSite === "cross-site" || fetchSite === "same-site") return false;
 
   if (!input.origin) {
-    return !fetchSite || SAFE_FETCH_SITES_WITHOUT_ORIGIN.has(fetchSite);
+    // Older/non-browser clients that omit both headers are not assumed safe for
+    // cookie-authenticated mutations. The browser may omit Origin on a
+    // same-origin request, but Fetch Metadata must then explicitly say so.
+    return Boolean(fetchSite && SAFE_FETCH_SITES_WITHOUT_ORIGIN.has(fetchSite));
   }
 
   const requestHost = input.requestHost?.trim().toLowerCase();
