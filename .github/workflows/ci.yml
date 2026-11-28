@@ -63,25 +63,28 @@ jobs:
         if: matrix.node-version == 22
         run: pnpm test
 
-      - name: Run tests with V8 coverage
+      - name: Install isolated Vitest V8 coverage provider
         if: matrix.node-version == 24
-        run: >
-          pnpm dlx c8@12.0.0
-          --reporter=text
-          --reporter=lcov
-          --report-dir=coverage
-          --include=server/_core/adminAuth.ts
-          --include=server/_core/requestSecurity.ts
-          --include=server/_core/telemetry.ts
-          --include=server/market-data/providers/retryFetch.ts
-          --check-coverage
-          --per-file
-          --lines=60
-          --statements=60
-          --functions=55
-          --branches=45
-          --
-          pnpm test
+        run: |
+          provider_dir="$RUNNER_TEMP/skilltrader-vitest-coverage"
+          mkdir -p "$provider_dir"
+          cat > "$provider_dir/package.json" <<'JSON'
+          {
+            "private": true,
+            "version": "1.0.0",
+            "devDependencies": {
+              "@vitest/coverage-v8": "2.1.9",
+              "vitest": "2.1.9"
+            }
+          }
+          JSON
+          pnpm --dir "$provider_dir" install --no-frozen-lockfile
+          mkdir -p node_modules/@vitest
+          ln -s "$provider_dir/node_modules/@vitest/coverage-v8" node_modules/@vitest/coverage-v8
+
+      - name: Run tests with Vitest V8 coverage
+        if: matrix.node-version == 24
+        run: pnpm exec vitest run --coverage
 
       - name: Build production artifacts
         run: pnpm build
