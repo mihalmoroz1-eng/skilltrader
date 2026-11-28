@@ -63,6 +63,25 @@ describe("administrator login attempt limiter", () => {
     expect(limiter.consume("three")).toBe(true);
   });
 
+  it("supports a higher shared administrator-account budget than the per-IP budget", () => {
+    let now = 0;
+    const perAccount = createAdminLoginAttemptLimiter({
+      windowMs: 900_000,
+      maxAttempts: 60,
+      maxTrackedKeys: 1,
+      now: () => now,
+    });
+
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      expect(perAccount.consume("administrator-account")).toBe(true);
+    }
+    expect(perAccount.consume("administrator-account")).toBe(false);
+    expect(perAccount.size).toBe(1);
+
+    now = 900_001;
+    expect(perAccount.consume("administrator-account")).toBe(true);
+  });
+
   it("supports clearing a successful login key", () => {
     const limiter = createAdminLoginAttemptLimiter({ maxAttempts: 1 });
     expect(limiter.consume("account:test")).toBe(true);
