@@ -1,18 +1,50 @@
 import "dotenv/config";
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { installRequestBodyParsers } from "./bodyParser";
+import { sameOriginMutationGuard } from "./requestSecurity";
 import { serveStatic, setupVite } from "./vite";
+
+function requestTelemetry(req: Request, res: Response, next: NextFunction): void {
+  const startedAt = process.hrtime.bigint();
+
+  res.once("finish", () => {
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+    const record = {
+      timestamp: new Date().toISOString(),
+      event: "http_request",
+      method: req.method,
+      path: req.path,
+      statusCode: res.statusCode,
+      durationMs: Math.round(durationMs * 100) / 100,
+      ...(res.statusCode >= 500 ? { rssBytes: process.memoryUsage().rss } : {}),
+    };
+    const line = JSON.stringify(record);
+    if (res.statusCode >= 500) console.error(line);
+    else if (res.statusCode >= 400) console.warn(line);
+    else console.info(line);
+  });
+
+  next();
+}
 
 async function startServer() {
   const app = express();
   const server = createServer(app);
+
+  // Emit structured request latency/traffic/error records without logging
+  // request bodies, query strings, cookies, authorization headers or IPs.
+  app.use(requestTelemetry);
   installRequestBodyParsers(app);
+
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
-  // tRPC API
+
+  // Browser mutations must originate from this exact HTTPS origin. Read-only
+  // GET/HEAD requests remain usable by external clients.
+  app.use("/api/trpc", sameOriginMutationGuard);
   app.use(
     "/api/trpc",
     createExpressMiddleware({
@@ -20,6 +52,7 @@ async function startServer() {
       createContext,
     })
   );
+
   // development mode uses Vite, production mode uses static files
   if (process.env.NODE_ENV === "development") {
     await setupVite(app, server);
@@ -29,8 +62,27 @@ async function startServer() {
 
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
-  server.on("error", error => { console.error("Server failed:", error.message); process.exit(1); });
-  server.listen(port, "0.0.0.0", () => console.log(`Server listening on port ${port}`));
+  server.on("error", error => {
+    console.error(JSON.stringify({
+      timestamp: new Date().toISOString(),
+      event: "server_error",
+      message: error.message,
+    }));
+    process.exit(1);
+  });
+  server.listen(port, "0.0.0.0", () => console.info(JSON.stringify({
+    timestamp: new Date().toISOString(),
+    event: "server_started",
+    port,
+    nodeVersion: process.version,
+  })));
 }
 
-startServer().catch(error => { console.error(error); process.exit(1); });
+startServer().catch(error => {
+  console.error(JSON.stringify({
+    timestamp: new Date().toISOString(),
+    event: "server_start_failed",
+    errorName: error instanceof Error ? error.name : "unknown",
+  }));
+  process.exit(1);
+});
