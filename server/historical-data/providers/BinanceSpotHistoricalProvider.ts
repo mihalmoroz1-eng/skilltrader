@@ -2,6 +2,7 @@ import { normalizeBinanceKlines } from "../../market-data/core/MarketDataNormali
 import { isMarketInterval, type MarketInterval } from "../../market-data/core/MarketDataTypes";
 import { MarketDataProviderError } from "../../market-data/providers/BinanceSpotProvider";
 import type { HistoricalCandleProvider } from "../core/HistoricalDataTypes";
+import { fetchWithRetry, type ProviderRetryOptions } from "../../market-data/providers/retryFetch";
 
 const BASE_URL = "https://api.binance.com";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -12,6 +13,7 @@ export class BinanceSpotHistoricalProvider implements HistoricalCandleProvider {
   constructor(
     private readonly fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
     private readonly timeoutMs = 10_000,
+    private readonly retryOptions: ProviderRetryOptions = {},
   ) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) throw new Error("timeoutMs must be a supported positive integer");
   }
@@ -34,10 +36,13 @@ export class BinanceSpotHistoricalProvider implements HistoricalCandleProvider {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(url, {
-        method: "GET", headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      response = await fetchWithRetry(
+        () => this.fetchImpl(url, {
+          method: "GET", headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        }),
+        this.retryOptions,
+      );
     } catch (error) {
       const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       throw new MarketDataProviderError(timeout ? "Historical request timed out" : "Historical request failed",
