@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isSameOriginMutationAllowed } from "./requestSecurity";
+import { describe, expect, it, vi } from "vitest";
+import { isSameOriginMutationAllowed, sameOriginMutationGuard } from "./requestSecurity";
 
 describe("same-origin mutation protection", () => {
   it("allows same-origin HTTPS mutations", () => {
@@ -73,6 +73,55 @@ describe("same-origin mutation protection", () => {
       fetchSite: "same-origin",
       production: true,
     })).toBe(true);
+  });
+
+
+  it("calls next for an allowed same-origin mutation", () => {
+    const next = vi.fn();
+    const response = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    const headers: Record<string, string> = {
+      origin: "https://skilltrader.example",
+      host: "skilltrader.example",
+      "sec-fetch-site": "same-origin",
+    };
+    const request = {
+      method: "POST",
+      get: (name: string) => headers[name.toLowerCase()],
+    };
+
+    sameOriginMutationGuard(request as never, response as never, next);
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(response.status).not.toHaveBeenCalled();
+    expect(response.json).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 and stops an untrusted cross-origin mutation", () => {
+    const next = vi.fn();
+    const response = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    const headers: Record<string, string> = {
+      origin: "https://attacker.example",
+      host: "skilltrader.example",
+      "sec-fetch-site": "cross-site",
+    };
+    const request = {
+      method: "POST",
+      get: (name: string) => headers[name.toLowerCase()],
+    };
+
+    sameOriginMutationGuard(request as never, response as never, next);
+
+    expect(response.status).toHaveBeenCalledWith(403);
+    expect(response.json).toHaveBeenCalledWith({
+      error: "Cross-origin mutation request rejected",
+    });
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("rejects malformed or hostless origins", () => {
