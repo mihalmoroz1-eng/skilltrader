@@ -6,13 +6,18 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { installRequestBodyParsers } from "./bodyParser";
 import { sameOriginMutationGuard } from "./requestSecurity";
+import { createRequestMetricsRegistry } from "./telemetry";
+import { sdk } from "./sdk";
 import { serveStatic, setupVite } from "./vite";
+
+const requestMetrics = createRequestMetricsRegistry();
 
 function requestTelemetry(req: Request, res: Response, next: NextFunction): void {
   const startedAt = process.hrtime.bigint();
 
   res.once("finish", () => {
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+    requestMetrics.observe(req.method, res.statusCode, durationMs);
     const record = {
       timestamp: new Date().toISOString(),
       event: "http_request",
@@ -41,6 +46,28 @@ async function startServer() {
   installRequestBodyParsers(app);
 
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+
+  // Operational metrics are restricted to the configured administrator.
+  // Never publish telemetry or infrastructure details on the public health route.
+  app.get("/api/metrics", async (req, res) => {
+    try {
+      await sdk.authenticateRequest(req);
+    } catch {
+      res.status(401).json({ status: "unauthorized" });
+      return;
+    }
+
+    const memory = process.memoryUsage();
+    const snapshot = {
+      uptimeSeconds: process.uptime(),
+      rssBytes: memory.rss,
+      heapUsedBytes: memory.heapUsed,
+    };
+    res.status(200);
+    res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(requestMetrics.render(snapshot));
+  });
 
   // Browser mutations must originate from this exact HTTPS origin. Read-only
   // GET/HEAD requests remain usable by external clients.
