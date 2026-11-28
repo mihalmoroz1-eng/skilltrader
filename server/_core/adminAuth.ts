@@ -48,11 +48,9 @@ export function createAdminLoginAttemptLimiter(options: AdminLoginAttemptLimiter
 
       if (entries.size >= maxTrackedKeys) {
         prune(time);
-        while (entries.size >= maxTrackedKeys) {
-          const oldestKey = entries.keys().next().value;
-          if (oldestKey === undefined) break;
-          entries.delete(oldestKey);
-        }
+        // Preserve active lockouts. When the bounded store is full, reject new
+        // keys rather than evicting an active limiter entry and enabling bypass.
+        if (entries.size >= maxTrackedKeys) return false;
       }
 
       entries.set(key, { count: 1, resetAt: time + windowMs });
@@ -81,7 +79,7 @@ export async function verifyAdminCredentials(email: string, password: string): P
   const expectedEmail = ENV.adminEmail.trim().toLowerCase();
   const suppliedEmail = email.trim().toLowerCase();
   const encoded = ENV.adminPasswordHash;
-  if (!expectedEmail || !encoded || ENV.cookieSecret.length < 32 || suppliedEmail !== expectedEmail) return false;
+  if (!expectedEmail || !encoded || ENV.adminSessionSecret.length < 32 || suppliedEmail !== expectedEmail) return false;
 
   const [scheme, salt, expectedHex] = encoded.split("$");
   if (scheme !== "scrypt" || !salt || !expectedHex || !/^[a-f0-9]{128}$/i.test(expectedHex)) return false;
