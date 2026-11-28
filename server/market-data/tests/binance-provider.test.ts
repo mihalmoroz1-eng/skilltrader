@@ -69,10 +69,15 @@ describe("Binance Spot public provider", () => {
       error.name = "TimeoutError";
       throw error;
     });
-    const provider = new BinanceSpotProvider(fetchMock as typeof fetch);
+    const provider = new BinanceSpotProvider(
+      fetchMock as typeof fetch,
+      10_000,
+      2 * 1024 * 1024,
+      { sleep: async () => undefined },
+    );
     await expect(provider.fetchCandles("BTCUSDT", "1m", 2))
       .rejects.toMatchObject({ kind: "timeout" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("validates direct provider calls before making a request", async () => {
