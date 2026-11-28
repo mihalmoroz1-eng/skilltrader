@@ -52,9 +52,9 @@ jobs:
           "GPL-1.0;GPL-1.0-only;GPL-1.0-or-later;GPL-2.0;GPL-2.0-only;GPL-2.0-or-later;GPL-3.0;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0;AGPL-1.0-only;AGPL-1.0-or-later;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later"
           --summary
 
-      - name: Report unknown production licenses for review
+      - name: Report unknown and inferred production licenses for review
         if: matrix.node-version == 24
-        run: pnpm dlx license-checker-rseidelsohn@5.0.1 --production --onlyunknown --json
+        run: pnpm dlx license-checker-rseidelsohn@5.0.1 --production --onlyunknown --unknown --limitAttributes licenses --json
 
       - name: Type check
         run: pnpm check
