@@ -1,4 +1,5 @@
 import type { FuturesMarketProvider, FuturesRawSnapshot } from "../core/FuturesLiquidityTypes";
+import { fetchWithRetry, type ProviderRetryOptions } from "../../market-data/providers/retryFetch";
 
 const BASE_URL = "https://fapi.binance.com";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -18,7 +19,17 @@ async function readJson(response: Response): Promise<unknown> {
     throw new FuturesProviderError("Futures response too large", "response-too-large", response.status);
   }
   if (!response.body) {
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+      throw new FuturesProviderError(
+        timeout ? "Futures response timed out" : "Futures response failed",
+        timeout ? "timeout" : "network",
+        response.status,
+      );
+    }
     if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
       throw new FuturesProviderError("Futures response too large", "response-too-large", response.status);
     }
@@ -41,7 +52,12 @@ async function readJson(response: Response): Promise<unknown> {
     }
   } catch (error) {
     if (error instanceof FuturesProviderError) throw error;
-    throw new FuturesProviderError("Futures response stream failed", "network", response.status);
+    const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new FuturesProviderError(
+      timeout ? "Futures response stream timed out" : "Futures response stream failed",
+      timeout ? "timeout" : "network",
+      response.status,
+    );
   } finally {
     reader.releaseLock();
   }
@@ -59,6 +75,7 @@ export class BinanceUsdMFuturesProvider implements FuturesMarketProvider {
     private readonly fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
     private readonly timeoutMs = DEFAULT_TIMEOUT_MS,
     private readonly now: () => number = Date.now,
+    private readonly retryOptions: ProviderRetryOptions = {},
   ) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error("timeoutMs must be positive");
   }
@@ -79,10 +96,13 @@ export class BinanceUsdMFuturesProvider implements FuturesMarketProvider {
       for (const [key, value] of Object.entries(request.params)) url.searchParams.set(key, value);
       let response: Response;
       try {
-        response = await this.fetchImpl(url, {
-          method: "GET", headers: { Accept: "application/json" },
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
+        response = await fetchWithRetry(
+          () => this.fetchImpl(url, {
+            method: "GET", headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout(this.timeoutMs),
+          }),
+          this.retryOptions,
+        );
       } catch (error) {
         const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
         throw new FuturesProviderError(timeout ? "Futures request timed out" : "Futures request failed",
