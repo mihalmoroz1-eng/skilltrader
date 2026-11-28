@@ -1,5 +1,6 @@
 import { isMarketInterval, type MarketCandle, type MarketDataProvider, type MarketInterval } from "../core/MarketDataTypes";
 import { normalizeBinanceKlines } from "../core/MarketDataNormalizer";
+import { fetchWithRetry, type ProviderRetryOptions } from "./retryFetch";
 
 export type MarketDataProviderErrorKind =
   | "timeout"
@@ -119,6 +120,7 @@ export class BinanceSpotProvider implements MarketDataProvider {
     private readonly fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
     private readonly timeoutMs = DEFAULT_TIMEOUT_MS,
     private readonly maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+    private readonly retryOptions: ProviderRetryOptions = {},
   ) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
       throw new Error("timeoutMs must be positive");
@@ -146,11 +148,14 @@ export class BinanceSpotProvider implements MarketDataProvider {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(url, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      response = await fetchWithRetry(
+        () => this.fetchImpl(url, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        }),
+        this.retryOptions,
+      );
     } catch (error) {
       const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       throw new MarketDataProviderError(
