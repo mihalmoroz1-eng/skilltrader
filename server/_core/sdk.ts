@@ -157,6 +157,12 @@ class SDKServer {
 
   private getSessionSecret() {
     const secret = ENV.cookieSecret;
+    if (!secret || secret.length < 32) throw new Error("Session signing secret must contain at least 32 characters");
+    return new TextEncoder().encode(secret);
+  }
+
+  private getAdminSessionSecret() {
+    const secret = ENV.adminSessionSecret;
     if (!secret || secret.length < 32) throw new Error("AUTH_SESSION_SECRET must contain at least 32 characters");
     return new TextEncoder().encode(secret);
   }
@@ -183,9 +189,10 @@ class SDKServer {
   async createAdminSessionToken(email: string): Promise<string> {
     const normalizedEmail = email.trim().toLowerCase();
     const openId = `admin_${createHash("sha256").update(normalizedEmail).digest("hex").slice(0, 48)}`;
-    return this.signSession(
+    return this.signSessionWithSecret(
       { openId, appId: ENV.appId, name: "Administrator", email: normalizedEmail, role: "admin" },
       { expiresInMs: ADMIN_SESSION_TTL_MS },
+      this.getAdminSessionSecret(),
     );
   }
 
@@ -193,10 +200,18 @@ class SDKServer {
     payload: SessionPayload,
     options: { expiresInMs?: number } = {}
   ): Promise<string> {
+    return this.signSessionWithSecret(payload, options, this.getSessionSecret());
+  }
+
+  private async signSessionWithSecret(
+    payload: SessionPayload,
+    options: { expiresInMs?: number },
+    secretKey: Uint8Array,
+  ): Promise<string> {
     const issuedAt = Date.now();
+    const issuedAtSeconds = Math.floor(issuedAt / 1000);
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
-    const secretKey = this.getSessionSecret();
 
     return new SignJWT({
       openId: payload.openId,
@@ -206,47 +221,77 @@ class SDKServer {
       ...(payload.role ? { role: payload.role } : {}),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(issuedAtSeconds)
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
 
   async verifySession(
-    cookieValue: string | undefined | null
+    cookieValue: string | undefined | null,
+    options: { allowLegacySecret?: boolean } = {},
   ): Promise<SessionPayload | null> {
-    if (!cookieValue) {
-      console.warn("[Auth] Missing session cookie");
-      return null;
+    if (!cookieValue) return null;
+
+    const candidates: Array<{ secret: string; kind: "admin" | "legacy" }> = [];
+    if (ENV.adminSessionSecret.length >= 32) {
+      candidates.push({ secret: ENV.adminSessionSecret, kind: "admin" });
+    }
+    if (
+      options.allowLegacySecret &&
+      ENV.legacySessionSecret.length >= 32 &&
+      ENV.legacySessionSecret !== ENV.adminSessionSecret
+    ) {
+      candidates.push({ secret: ENV.legacySessionSecret, kind: "legacy" });
     }
 
-    try {
-      const secretKey = this.getSessionSecret();
-      const { payload } = await jwtVerify(cookieValue, secretKey, {
-        algorithms: ["HS256"],
-      });
-      const { openId, appId, name, email, role } = payload as Record<string, unknown>;
+    for (const candidate of candidates) {
+      try {
+        const { payload } = await jwtVerify(cookieValue, new TextEncoder().encode(candidate.secret), {
+          algorithms: ["HS256"],
+        });
+        const { openId, appId, name, email, role, iat, exp } = payload as Record<string, unknown>;
 
-      if (
-        !isNonEmptyString(openId) ||
-        (!isNonEmptyString(appId) || appId !== ENV.appId) ||
-        typeof name !== "string"
-      ) {
-        console.warn("[Auth] Session payload missing required fields");
-        return null;
+        if (
+          !isNonEmptyString(openId) ||
+          !isNonEmptyString(appId) ||
+          appId !== ENV.appId ||
+          typeof name !== "string"
+        ) {
+          return null;
+        }
+        if (role !== undefined && role !== "admin") return null;
+        if (email !== undefined && typeof email !== "string") return null;
+
+        if (role === "admin") {
+          // Administrator privileges can only be authenticated by the dedicated
+          // application secret and a fresh, explicitly issued short-lived token.
+          if (
+            candidate.kind !== "admin" ||
+            !openId.startsWith("admin_") ||
+            !isNonEmptyString(email) ||
+            !Number.isSafeInteger(iat) ||
+            !Number.isSafeInteger(exp) ||
+            (exp as number) <= (iat as number) ||
+            ((exp as number) - (iat as number)) * 1000 > ADMIN_SESSION_TTL_MS
+          ) {
+            return null;
+          }
+        }
+
+        return {
+          openId,
+          appId,
+          name,
+          ...(typeof email === "string" ? { email } : {}),
+          ...(role === "admin" ? { role } : {}),
+        };
+      } catch {
+        // Try the explicitly permitted next key. Secrets and JWT contents are
+        // never written to logs.
       }
-
-      if (role !== undefined && role !== "admin") return null;
-      if (email !== undefined && typeof email !== "string") return null;
-      return {
-        openId,
-        appId,
-        name,
-        ...(typeof email === "string" ? { email } : {}),
-        ...(role === "admin" ? { role } : {}),
-      };
-    } catch (error) {
-      console.warn("[Auth] Session verification failed", String(error));
-      return null;
     }
+
+    return null;
   }
 
   async getUserInfoWithJwt(
@@ -277,15 +322,19 @@ class SDKServer {
     const cookies = this.parseCookies(req.headers.cookie);
     let sessionToken = cookies.get(COOKIE_NAME);
 
-    // Scheduled callbacks use their dedicated ticket cookie and remain
-    // isolated from interactive administrator sessions.
-    if (req.path.startsWith("/api/scheduled/") && !sessionToken) {
+    const isScheduledCallback = req.path.startsWith("/api/scheduled/");
+
+    // Legacy platform tickets are accepted only on the dedicated scheduler
+    // path. They can never authenticate an administrator or a normal API call.
+    if (isScheduledCallback && !sessionToken) {
       const ticket = cookies.get("app_session_id");
-      const identity = await this.verifySession(ticket);
+      const identity = await this.verifySession(ticket, { allowLegacySecret: true });
       if (identity?.openId.startsWith(CRON_OPEN_ID_PREFIX)) sessionToken = ticket;
     }
 
-    const session = await this.verifySession(sessionToken);
+    const session = await this.verifySession(sessionToken, {
+      allowLegacySecret: isScheduledCallback,
+    });
     if (!session) {
       throw ForbiddenError("Invalid session cookie");
     }
