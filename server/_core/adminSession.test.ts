@@ -15,7 +15,9 @@ describe("administrator session security", () => {
     vi.stubEnv("MANUS_JWT_SECRET", "legacy-secret-that-must-not-sign-production-admin-sessions");
 
     expect(ENV.adminSessionSecret).toBe("");
-    expect(ENV.cookieSecret).toBe("legacy-secret-that-must-not-sign-production-admin-sessions");
+    // An explicitly empty AUTH_SESSION_SECRET stays empty; cron validation
+    // uses the separate legacySessionSecret property.
+    expect(ENV.cookieSecret).toBe("");
     expect(ENV.legacySessionSecret).toBe("legacy-secret-that-must-not-sign-production-admin-sessions");
   });
 
