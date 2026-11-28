@@ -44,6 +44,25 @@ describe("administrator login attempt limiter", () => {
     expect(limiter.size).toBe(1);
   });
 
+  it("fails closed at capacity without evicting active lockout entries", () => {
+    let now = 0;
+    const limiter = createAdminLoginAttemptLimiter({
+      windowMs: 100,
+      maxAttempts: 1,
+      maxTrackedKeys: 2,
+      now: () => now,
+    });
+
+    expect(limiter.consume("one")).toBe(true);
+    expect(limiter.consume("two")).toBe(true);
+    expect(limiter.consume("three")).toBe(false);
+    expect(limiter.size).toBe(2);
+    expect(limiter.consume("one")).toBe(false);
+
+    now = 101;
+    expect(limiter.consume("three")).toBe(true);
+  });
+
   it("supports clearing a successful login key", () => {
     const limiter = createAdminLoginAttemptLimiter({ maxAttempts: 1 });
     expect(limiter.consume("account:test")).toBe(true);
