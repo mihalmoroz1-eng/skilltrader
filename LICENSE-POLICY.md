@@ -12,7 +12,9 @@ The pull-request dependency review applies the same deny list to dependency chan
 
 ## Manual review required
 
-Unknown, guessed, missing or non-SPDX license declarations are printed by the CI inventory step and must be reviewed before approving a dependency change. A package must not be approved solely because the scanner could not identify its license.
+Unknown, guessed, missing or non-SPDX license declarations are printed by the CI inventory step and must be reviewed before approving a dependency change. The report uses the scanner's `--unknown` mode so a license inferred from a README or license file is visibly marked as UNKNOWN for review; this label means the value was inferred, not that the source license text is necessarily absent. A package must not be approved solely because the scanner could not identify its declared license.
+
+The audit snapshot at commit `72b2a759dd020d320e135299dbc31631775c82e6` returned 539 production packages from the scanner's unknown-or-inferred filter. The extracted license values in that snapshot were predominantly MIT (445), ISC (45) and Apache-2.0 (31), with smaller counts of BSD, 0BSD, Unlicense and combined expressions. These are scanner findings, not legal clearance: the package metadata and underlying license text still require validation.
 
 LGPL, MPL, EPL, CDDL, SSPL, BUSL and other source-available or reciprocal licenses are not treated as automatically safe or automatically prohibited by the current deny list. Review the exact SPDX expression, linking/distribution model, modifications, notices and applicable obligations before adoption.
 
