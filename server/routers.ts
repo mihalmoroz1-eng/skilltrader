@@ -1,6 +1,6 @@
-import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
+import { ADMIN_SESSION_TTL_MS, COOKIE_NAME } from "@shared/const";
 import { z } from "zod";
-import { verifyAdminCredentials, consumeAdminLoginAttempt } from "./_core/adminAuth";
+import { verifyAdminCredentials, consumeAdminLoginAttempt, resetAdminLoginAttempts } from "./_core/adminAuth";
 import { sdk } from "./_core/sdk";
 import { traderAssistantInputSchema } from "@shared/traderAssistant";
 import { marketDataRequestSchema } from "@shared/marketData";
@@ -80,8 +80,11 @@ export const appRouter = router({
         password: z.string().min(1).max(256),
       }))
       .mutation(async ({ ctx, input }) => {
-        const key = ctx.req.ip || "unknown";
-        if (!consumeAdminLoginAttempt(key)) {
+        const ipKey = `ip:${ctx.req.ip || "unknown"}`;
+        const emailKey = `email:${input.email.trim().toLowerCase()}`;
+        const withinIpLimit = consumeAdminLoginAttempt(ipKey);
+        const withinAccountLimit = consumeAdminLoginAttempt(emailKey);
+        if (!withinIpLimit || !withinAccountLimit) {
           throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
         }
         const valid = await verifyAdminCredentials(input.email, input.password);
@@ -89,16 +92,20 @@ export const appRouter = router({
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Неверный email или пароль." });
         }
         const email = input.email.trim().toLowerCase();
+        resetAdminLoginAttempts(ipKey);
+        resetAdminLoginAttempts(emailKey);
         const token = await sdk.createAdminSessionToken(email);
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
-          maxAge: ONE_YEAR_MS,
+          maxAge: ADMIN_SESSION_TTL_MS,
         });
+        console.info(JSON.stringify({ event: "admin_login_succeeded", timestamp: new Date().toISOString() }));
         return { success: true };
       }),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions });
+      console.info(JSON.stringify({ event: "admin_logout", timestamp: new Date().toISOString() }));
       return {
         success: true,
       } as const;
