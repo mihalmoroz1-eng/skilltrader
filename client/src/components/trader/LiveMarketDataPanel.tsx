@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, RefreshCw, ShieldCheck } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import "./LiveMarketDataPanel.css";
@@ -29,7 +29,7 @@ function errorMessage(error: unknown): string {
     return "Источник ограничил частоту запросов. Дождитесь следующего обновления.";
   }
   if (code === "SERVICE_UNAVAILABLE" || code === "BAD_GATEWAY") {
-    return "Binance Spot временно не вернул пригодные данные.";
+    return "Выбранная биржа временно не вернула пригодные данные."
   }
   return "Не удалось получить рыночные данные. Повторите запрос позже.";
 }
@@ -39,13 +39,15 @@ function StatusLine({ children, tone = "muted" }: { children: ReactNode; tone?: 
 }
 
 export default function LiveMarketDataPanel() {
+  const [exchange, setExchange] = useState<"binance" | "okx">("binance");
+  const request = useMemo(() => ({ ...REQUEST, exchange }), [exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
     retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
-  const query = trpc.marketData.analysis.useQuery(REQUEST, {
+  const query = trpc.marketData.analysis.useQuery(request, {
     enabled: !OFFLINE_MODE && Boolean(auth.data),
     retry: false,
     refetchInterval: 30_000,
@@ -111,7 +113,7 @@ export default function LiveMarketDataPanel() {
           </div>
           <StatusLine tone="warning"><AlertTriangle size={13} /> СЕССИЯ НЕДОСТУПНА</StatusLine>
         </div>
-        <p className="panel-subtitle">Не удалось проверить авторизацию. Запросы к Binance не отправлялись.</p>
+        <p className="panel-subtitle">Не удалось проверить авторизацию. Запросы к бирже не отправлялись.</p>
       </section>
     );
   }
@@ -160,10 +162,17 @@ export default function LiveMarketDataPanel() {
       <div className="live-market-heading">
         <div>
           <div className="eyebrow">MARKET DATA INTELLIGENCE</div>
-          <h2 id="live-market-title">BTC / USDT · Binance Spot</h2>
+          <h2 id="live-market-title">BTC / USDT · {exchange === "okx" ? "OKX Spot" : "Binance Spot"}</h2>
           <p className="panel-subtitle">Отдельный публичный поток. Не связан с демо-инструментом, уровнями риска или симуляцией.</p>
         </div>
         <div className="live-market-actions">
+          <label className="live-market-exchange-select">
+            <span>БИРЖА</span>
+            <select value={exchange} onChange={(event) => setExchange(event.currentTarget.value as "binance" | "okx")} aria-label="Выбрать биржу">
+              <option value="binance">Binance Spot</option>
+              <option value="okx">OKX Spot</option>
+            </select>
+          </label>
           <StatusLine tone={query.error ? "warning" : data ? "good" : "muted"}>
             {query.error ? <AlertTriangle size={13} /> : data ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}
             {statusText}
