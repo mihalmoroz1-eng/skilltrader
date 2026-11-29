@@ -49,6 +49,7 @@ async function startRoute(options: {
 }
 
 function closeServer(server: Server): Promise<void> {
+  server.closeAllConnections();
   return new Promise((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve());
   });
@@ -100,7 +101,7 @@ describe("market stream HTTP lifecycle", () => {
 
   it("rejects unsupported query parameters before allocating a client slot", async () => {
     const route = await create();
-    const response = await fetch(route.url.replace("interval=1m", "interval=8h"), {
+    const response = await fetch(route.url.replace("exchange=binance", "exchange=okx").replace("interval=1m", "interval=8h"), {
       headers: { origin: route.origin },
     });
 
