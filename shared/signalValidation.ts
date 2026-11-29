@@ -18,6 +18,7 @@ export const SIGNAL_VALIDATION_CHECK_KEYS = [
   "strategy_alignment",
   "technical_risk_gate",
   "account_risk_engine",
+  "multi_timeframe_alignment",
 ] as const;
 
 export const SIGNAL_VALIDATION_CHECK_STATES = ["passed", "failed", "inconclusive", "not_connected"] as const;
@@ -41,6 +42,10 @@ export const SIGNAL_VALIDATION_REASON_CODES = [
   "no_supported_directional_candidate",
   "account_risk_engine_not_integrated",
   "execution_disabled",
+  "multi_timeframe_aligned",
+  "multi_timeframe_conflict",
+  "multi_timeframe_insufficient",
+  "multi_timeframe_not_configured",
 ] as const;
 
 export const signalValidationCheckSchema = z.object({
