@@ -188,7 +188,7 @@ class PaperRepository(
             haltReason = reason
         )
         if (updated != account) paperDao.updateAccount(updated)
-        updated
+        return updated
     }
 
     private fun currentRiskDayKey(): String =
