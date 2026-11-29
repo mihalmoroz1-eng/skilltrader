@@ -45,6 +45,24 @@
 - [x] Production-аудит выявил и устранил две умеренные advisory-уязвимости совместимыми версиями `mdast-util-to-hast` 13.2.2 и `uuid` 11.1.1 через pnpm overrides; проверка после изменения обязательна.
 - [x] В контейнер добавлена ограниченная по времени liveness-проверка существующего `/api/health`; она проверяет только доступность HTTP-процесса, а не OAuth или AI-конфигурацию.
 - [x] Устранён оставшийся low-severity KaTeX advisory `GHSA-238p-pmpm-9mq7`: KaTeX закреплён на 0.19.1 как production dependency и pnpm override для Streamdown/Mermaid/rehype-katex; Streamdown загружает matching stylesheet. Добавлены проверки рендеринга формул и запрета унаследованного `trust`; `pnpm audit --prod` завершился без известных уязвимостей.
-- [x] **G2 — CI на Node 22 и Node 24.** Пройдено на commit `d0a4414766950b65d923b46104ccc24a2a428b29`: GitHub Actions CI run `46242779786` успешно завершил обе матрицы Node 22 и Node 24, включая install из lockfile, `pnpm check`, полный test suite и production build; Node 24 также собрал и загрузил production artifact с third-party notices. Secret Scanning run `46242779892` также завершился успешно. Это не заменяет Docker smoke-test, Android device smoke-test или online backend gates.
+- [x] **G2 — CI на Node 22 и Node 24.** Повторно пройдено на актуальном commit `b8a3338df6a8d48465e9ea9b63e324fa3d74fec1`: GitHub Actions CI run `46243502027` успешно завершил обе матрицы Node 22 и Node 24, включая install из lockfile, `pnpm check`, полный test suite и production build; Node 24 также собрал и загрузил production artifact с third-party notices. Secret Scanning run `46243502050` также завершился успешно. Это не заменяет Docker smoke-test, Android Gradle/device smoke-test или online backend gates.
 - [ ] **G3 — Docker image и healthcheck.** Собрать production Docker image и реально запустить его как контейнер; подтвердить, что entrypoint слушает настроенный `PORT` (3000 по умолчанию), `GET /api/health` без авторизации возвращает 2xx в установленный timeout; записать commit/tag образа, команду запуска и результат запроса. `/api/health` проверяет только HTTP liveness, не OAuth, CORS, наличие AI config или model call. Docker CLI в текущей Sandbox отсутствует; это ограничение среды, не успешный container smoke-test. Выполнять только как проверку артефакта; не развёртывать образ в публичный hosting.
 - [ ] **Перед multi-instance/public запуском — идентичность и лимитирование.** Предоставить подтверждённое долговременное управление пользователями/ролями и общий rate limit, сохраняющий per-user 6/min и 80/UTC-day между instances; альтернативно выбрать и доказать подходящий platform gateway quota. Текущий stateless session role mapping и in-memory limiter годятся только для закрытого single-instance прототипа. Database/Redis выключены; включать их можно только после отдельного выбора схемы/стоимости и разрешения владельца.
+
+
+## Аудит и исправления 2026-11-29
+
+- [x] Офлайн Android demo больше не запускает корневой запрос `auth.me`: `AuthGate` пропускает серверную авторизацию при `VITE_APP_MODE=android-demo`.
+- [x] Удалён заранее заполненный адрес администратора из формы входа.
+- [x] Исправлено ожидаемое имя Android applicationId в instrumented smoke test: `com.skilltrader.demo`. Сам тест на устройстве ещё не запускался.
+- [x] Build metadata: web footer показывает build number из `GITHUB_RUN_NUMBER` или `BUILD_NUMBER`; локальная сборка показывает `local`. Android Gradle использует тот же CI/build номер для `versionCode` и `versionName`, с локальным fallback.
+- [ ] Добавить Android Gradle assembleDebug в проверяемый build workflow либо подтвердить сборку на локальном runner; выполнить instrumented/device smoke-test.
+- [ ] До мультибиржевой истории добавить exchange/provider identity в `historical_candles`, уникальный ключ и запросы; сейчас уникальность только по symbol + interval + openTime, а upsert обновляет source.
+- [ ] До мультибиржевой истории добавить source в уникальный ключ и запросы `futures_order_book_snapshots`; сейчас ключ не включает source.
+- [ ] Привязать exchange/provider к PAPER signal reviews и positions, чтобы источник сигнала, правила инструмента и цена исполнения не смешивались.
+- [ ] Реализовать публичные read-only адаптеры OKX, Bybit и KuCoin с нормализацией в общий контракт и тестами.
+- [ ] Добавить UI-выбор биржи, инструмента и таймфрейма; текущая live-панель фиксирована на BTCUSDT / 15m и опрашивает REST каждые 30 секунд. Основной график остаётся синтетическим demo.
+- [ ] Спроектировать WebSocket/streaming, reconnect, sequence-gap handling и stale-data status; текущая live-панель использует polling.
+- [ ] Выбрать окончательный Android applicationId до первой публикации; текущий идентификатор содержит `.demo`.
+- [ ] Защитить `main` правилами GitHub и обязательными checks/review; API GitHub сейчас возвращает `protected=false` и не показывает required status checks.
+- [ ] Добавить admin monitoring UI и alerting; сейчас есть защищённый `/api/metrics`, но не полноценная панель и уведомления.
