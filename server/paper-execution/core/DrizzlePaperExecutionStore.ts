@@ -136,6 +136,28 @@ export class DrizzlePaperExecutionStore {
     }
 
     return db.transaction(async tx => {
+      // Idempotent delivery: an already stored, still-actionable review for
+      // this exact candidate remains reviewable without recording a duplicate.
+      if (candidate) {
+        const duplicateRows = await tx.select().from(paperSignalReviews).where(and(
+          eq(paperSignalReviews.userOpenId, scan.userOpenId),
+          eq(paperSignalReviews.signalId, candidate.signalId),
+        )).limit(1).for("update");
+        const duplicate = duplicateRows[0];
+        if (duplicate) {
+          const identityMatches =
+            duplicate.marketRunId === candidate.marketRunId &&
+            duplicate.symbol === candidate.symbol &&
+            duplicate.interval === candidate.interval &&
+            duplicate.direction === candidate.direction &&
+            duplicate.createdAtMs === candidate.createdAt &&
+            duplicate.expiresAtMs === candidate.expiresAt;
+          const actionable =
+            duplicate.status === "pending" || duplicate.status === "accepted";
+          return identityMatches && actionable && now < duplicate.expiresAtMs;
+        }
+      }
+
       // Lock the newest lifecycle row for this owner/symbol/interval before
       // applying a scan. A late response from an older analysis must not revive
       // a signal after a newer scan has already been persisted.
@@ -154,14 +176,6 @@ export class DrizzlePaperExecutionStore {
         }
       }
 
-      if (candidate) {
-        const duplicateRows = await tx.select().from(paperSignalReviews).where(and(
-          eq(paperSignalReviews.userOpenId, scan.userOpenId),
-          eq(paperSignalReviews.signalId, candidate.signalId),
-        )).limit(1).for("update");
-        if (duplicateRows[0]) return false;
-      }
-
       const activeRows = await tx.select().from(paperSignalReviews).where(and(
         eq(paperSignalReviews.userOpenId, scan.userOpenId),
         inArray(paperSignalReviews.status, ["pending", "accepted"]),
@@ -170,9 +184,11 @@ export class DrizzlePaperExecutionStore {
       for (const row of activeRows) {
         const createdAt = row.createdAtMs;
         const expiresAt = row.expiresAtMs;
-        const invalidClock = !Number.isSafeInteger(createdAt) || !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt;
-        const expired = invalidClock || now < createdAt || now >= expiresAt;
-        const superseded = !expired &&
+        const invalidClock = !Number.isSafeInteger(createdAt) || createdAt < 0 ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt;
+        const clockPrecedesCreation = !invalidClock && now < createdAt;
+        const expired = invalidClock || (!clockPrecedesCreation && now >= expiresAt);
+        const superseded = !invalidClock && !clockPrecedesCreation && !expired &&
           row.symbol === scan.symbol &&
           row.interval === scan.interval &&
           createdAt < scan.scannedAt;
@@ -484,8 +500,9 @@ export class DrizzlePaperExecutionStore {
       for (const row of activeRows) {
         const createdAt = row.createdAtMs;
         const expiresAt = row.expiresAtMs;
-        if (Number.isSafeInteger(createdAt) && Number.isSafeInteger(expiresAt) &&
-            now >= createdAt && now < expiresAt) continue;
+        const validExpiry = Number.isSafeInteger(createdAt) && createdAt >= 0 &&
+          Number.isSafeInteger(expiresAt) && expiresAt > createdAt;
+        if (validExpiry && (now < createdAt || now < expiresAt)) continue;
         await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
         await tx.insert(paperEvents).values({
           userOpenId, eventType: "signal_expired", entityId: row.signalId,
