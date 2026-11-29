@@ -33,7 +33,7 @@ export const databaseAdminLoginAttemptStore: AdminLoginAttemptStore = {
       expiresAt: now + windowMs,
     }).onDuplicateKeyUpdate({
       set: {
-        attemptCount: sql`IF(${adminLoginAttempts.expiresAt} <= ${now}, 1, ${adminLoginAttempts.attemptCount} + 1)`,
+        attemptCount: sql`IF(${adminLoginAttempts.expiresAt} <= ${now}, 1, LEAST(${adminLoginAttempts.attemptCount} + 1, ${maxAttempts + 1}))`,
         windowStartedAt: sql`IF(${adminLoginAttempts.expiresAt} <= ${now}, ${now}, ${adminLoginAttempts.windowStartedAt})`,
         expiresAt: sql`IF(${adminLoginAttempts.expiresAt} <= ${now}, ${now + windowMs}, ${adminLoginAttempts.expiresAt})`,
       },
