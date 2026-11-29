@@ -25,9 +25,9 @@ export type StrategyFactoryCostScenario = {
   multiplier: number;
   feeBps: number;
   slippageBps: number;
-  returnPct: number;
-  maxDrawdownPct: number;
-  totalTrades: number;
+  medianOutOfSampleReturnPct: number;
+  worstOutOfSampleDrawdownPct: number;
+  totalOutOfSampleTrades: number;
 };
 
 export type StrategyFactoryMonteCarloResult = {
@@ -223,7 +223,7 @@ function assessResearch(
   const positiveWindowPct = walkForward.metrics.positiveValidationWindowPct;
   const worstDrawdown = walkForward.metrics.worstValidationDrawdownPct;
   const medianOosReturn = walkForward.metrics.medianValidationReturnPct;
-  const worstCostReturn = Math.min(...costScenarios.map(item => item.returnPct));
+  const worstCostReturn = Math.min(...costScenarios.map(item => item.medianOutOfSampleReturnPct));
 
   if (walkForward.metrics.totalValidationTrades < MIN_MONTE_CARLO_TRADES) {
     reasons.push("Out-of-sample trade count is below the minimum sample threshold.");
@@ -315,9 +315,17 @@ export function evaluateStrategyDraft(
   });
   const benchmark = runStrategyBenchmark(selectedCandles, backtestConfig);
 
+  const walkForwardConfig = {
+    ...request.walkForward,
+    regimeLookback: 30,
+    trendThresholdBps: 100,
+    rangeThresholdBps: 50,
+    highVolatilityThresholdBps: 200,
+  };
   const costScenarios = COST_MULTIPLIERS.map(multiplier => {
-    const result = runBacktest(selectedCandles, {
+    const stressedWalkForward = runWalkForwardValidation(selectedCandles, {
       ...backtestConfig,
+      ...walkForwardConfig,
       feeBps: Math.round(backtestConfig.feeBps * multiplier),
       slippageBps: Math.round(backtestConfig.slippageBps * multiplier),
     });
@@ -325,19 +333,22 @@ export function evaluateStrategyDraft(
       multiplier,
       feeBps: Math.round(backtestConfig.feeBps * multiplier),
       slippageBps: Math.round(backtestConfig.slippageBps * multiplier),
-      returnPct: result.metrics.totalReturnPct,
-      maxDrawdownPct: result.metrics.maxDrawdownPct,
-      totalTrades: result.metrics.totalTrades,
+      medianOutOfSampleReturnPct: stressedWalkForward.metrics.medianValidationReturnPct,
+      worstOutOfSampleDrawdownPct: stressedWalkForward.metrics.worstValidationDrawdownPct,
+      totalOutOfSampleTrades: stressedWalkForward.metrics.totalValidationTrades,
     };
   });
 
   const specDigest = sha256(request.spec);
   const dataDigest = baseline.dataDigest;
+  const outOfSampleTradeReturns = walkForward.windows.flatMap(window =>
+    window.validation.tradeReturnsPct.map(netReturnPct => ({ netReturnPct })),
+  );
   const monteCarlo = monteCarloBootstrap(
-    baseline.trades,
+    outOfSampleTradeReturns,
     backtestConfig.riskBps,
     backtestConfig.stopLossBps,
-    createSeed(sha256({ specDigest, dataDigest, backtestConfig })),
+    createSeed(sha256({ specDigest, dataDigest, backtestConfig, source: "walk-forward-oos" })),
   );
   const researchAssessment = assessResearch(walkForward, costScenarios, monteCarlo);
   const runId = sha256({
@@ -367,16 +378,17 @@ export function evaluateStrategyDraft(
     benchmark,
     costSensitivity: {
       scenarios: costScenarios,
-      worstCostStressReturnPct: Math.min(...costScenarios.map(item => item.returnPct)),
-      returnChangeAt2xPctPoints: costScenarios[2].returnPct - costScenarios[0].returnPct,
+      worstCostStressReturnPct: Math.min(...costScenarios.map(item => item.medianOutOfSampleReturnPct)),
+      returnChangeAt2xPctPoints:
+        costScenarios[2].medianOutOfSampleReturnPct - costScenarios[0].medianOutOfSampleReturnPct,
     },
     monteCarlo,
     researchAssessment,
     warnings: [
       "Training-window results are diagnostic only. The existing Walk-Forward engine does not optimize strategy parameters.",
       "Each out-of-sample window starts with a fresh virtual account; validation windows are non-overlapping.",
-      "Monte Carlo samples observed closed-trade returns using a moving-block bootstrap; it is not a forecast.",
-      "Benchmark and cost-sensitivity results are historical simulations and may not represent future liquidity or market impact.",
+      "Monte Carlo samples only closed-trade returns from the non-overlapping out-of-sample validation folds using a moving-block bootstrap; it is not a forecast.",
+      "The baseline and strategy benchmark are full-period in-sample references. Cost stress scenarios are evaluated through the same non-overlapping out-of-sample walk-forward folds; their median validation returns are compared.",
       "The output is research-only. Promotion, PAPER mutation, signals and exchange orders are not available in this evaluation path.",
     ],
     executionEligible: false,
