@@ -1,0 +1,93 @@
+name: Record SkillTrader DEMO video
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: skilltrader-demo-video-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Build and record the real offline DEMO interface
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 10.18.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install application dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: |
+          python -m pip install --upgrade playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Build the actual Android DEMO web interface
+        run: pnpm build:android-demo
+
+      - name: Start the static preview server
+        run: |
+          pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/skilltrader-preview.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/skilltrader-preview.pid"
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/skilltrader-preview.log"
+          exit 1
+
+      - name: Record real interface interactions
+        run: |
+          python scripts/record-demo.py \
+            --url http://127.0.0.1:4173 \
+            --output docs/demo/skilltrader-offline-demo.webm
+
+      - name: Upload recording as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: skilltrader-offline-demo-webm
+          path: docs/demo/skilltrader-offline-demo.webm
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Commit recording to the selected branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/demo/skilltrader-offline-demo.webm
+          if git diff --cached --quiet; then
+            echo "The generated recording is identical to the committed version."
+            exit 0
+          fi
+          git commit -m "docs: add recorded SkillTrader offline demo"
+          if ! git push origin "HEAD:${GITHUB_REF_NAME}"; then
+            echo "::warning::The artifact was uploaded, but GitHub did not allow the workflow to push the video to this branch."
+          fi
