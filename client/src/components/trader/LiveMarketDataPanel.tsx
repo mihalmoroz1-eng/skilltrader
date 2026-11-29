@@ -38,7 +38,7 @@ const STREAM_STALE_MAX_MS = 24 * 60 * 60_000;
 
 function marketFreshnessThreshold(interval: MarketInterval): number {
   if (interval === "1M") return STREAM_STALE_MAX_MS;
-  const match = /^(\\d+)(m|h|d|w)$/.exec(interval);
+  const match = /^(\d+)(m|h|d|w)$/.exec(interval);
   if (!match) return STREAM_STALE_MIN_MS;
   const amount = Number(match[1]);
   const unitMs = match[2] === "m" ? 60_000
@@ -89,6 +89,7 @@ export default function LiveMarketDataPanel() {
   const [streamCandles, setStreamCandles] = useState<StreamCandle[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("disconnected");
   const [lastStreamCandleAt, setLastStreamCandleAt] = useState<number | null>(null);
+  const [lastStreamConnectionAt, setLastStreamConnectionAt] = useState<number | null>(null);
   const [marketDataStale, setMarketDataStale] = useState(false);
   const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
   const supportsStream = exchange === "binance" || exchange === "okx" || exchange === "bybit" ||
@@ -112,6 +113,7 @@ export default function LiveMarketDataPanel() {
   useEffect(() => {
     setStreamCandles([]);
     setLastStreamCandleAt(null);
+    setLastStreamConnectionAt(null);
     setMarketDataStale(false);
     if (OFFLINE_MODE || !auth.data || !supportsStream) {
       setStreamStatus("disconnected");
@@ -126,8 +128,10 @@ export default function LiveMarketDataPanel() {
       try { return JSON.parse((event as MessageEvent<string>).data) as Record<string, unknown>; }
       catch { return null; }
     };
+    let latestStreamEventAt: number | null = null;
     const onStatus = (event: Event) => {
       const status = readEvent(event)?.status;
+      if (status === "live") setLastStreamConnectionAt(Date.now());
       if (status === "live" && recoveryInFlight) return;
       if (status === "connecting" || status === "live" || status === "reconnecting" || status === "degraded") setStreamStatus(status);
       else if (status === "stopped") setStreamStatus("disconnected");
@@ -154,9 +158,7 @@ export default function LiveMarketDataPanel() {
       if (recoveryInFlight) return;
       recoveryInFlight = true;
       void query.refetch()
-        .then(result => setStreamStatus(
-          result.isError || result.data?.quality.status !== "ready" ? "degraded" : "live",
-        ))
+        .then(() => setStreamStatus("degraded"))
         .catch(() => setStreamStatus("degraded"))
         .finally(() => { recoveryInFlight = false; });
     };
@@ -179,14 +181,6 @@ export default function LiveMarketDataPanel() {
         .catch(() => undefined)
         .finally(() => { recoveryInFlight = false; });
     }, STREAM_STALE_CHECK_MS);
-    let latestStreamEventAt: number | null = null;
-    const trackStreamEvent = (event: Event) => {
-      const payload = readEvent(event);
-      if (payload && typeof payload.receivedAt === "number" && Number.isSafeInteger(payload.receivedAt)) {
-        latestStreamEventAt = payload.receivedAt;
-      }
-    };
-    source.addEventListener("candle", trackStreamEvent);
     return () => {
       window.clearInterval(freshnessTimer);
       source.close();
@@ -321,10 +315,12 @@ export default function LiveMarketDataPanel() {
     ? "РЫНОЧНЫЕ ДАННЫЕ УСТАРЕЛИ"
     : query.error
       ? "ОШИБКА ОБНОВЛЕНИЯ"
-      : supportsStream && streamStatus === "live" && lastStreamCandleAt !== null
+      : supportsStream && streamStatus === "live" &&
+        lastStreamCandleAt !== null && lastStreamConnectionAt !== null &&
+        lastStreamCandleAt >= lastStreamConnectionAt
         ? "WEBSOCKET LIVE"
       : supportsStream && streamStatus === "live"
-        ? "ОЖИДАНИЕ ПЕРВОЙ СВЕЧИ"
+        ? "ОЖИДАНИЕ СВЕЖЕЙ СВЕЧИ"
       : supportsStream && streamStatus === "reconnecting"
         ? "ПЕРЕПОДКЛЮЧЕНИЕ"
         : data?.freshness === "cached"
