@@ -80,6 +80,7 @@ function directionalCandidate(analysis: MarketIntelligenceResult, now: number): 
   const thesisCodes = [...(longAligned ? longEvidence : shortEvidence)];
   const signalId = sha256({
     marketRunId: analysis.runId,
+    marketDataSource: analysis.provenance.source,
     direction,
     evidenceDigest: analysis.provenance.evidenceDigest,
   }).slice(0, 24);
@@ -89,6 +90,7 @@ function directionalCandidate(analysis: MarketIntelligenceResult, now: number): 
     direction,
     symbol: analysis.provenance.symbol,
     interval: analysis.provenance.interval,
+    marketDataSource: analysis.provenance.source,
     thesisCodes,
     marketRunId: analysis.runId,
     createdAt: now,
@@ -276,6 +278,7 @@ export function validateSignalCandidate(
     warnings,
     provenance: {
       marketRunId: analysis.runId,
+      marketDataSource: provenance.source,
       marketEvidenceDigest: provenance.evidenceDigest,
       validationDigest: sha256(validationPayload),
       validatedAt: now,
