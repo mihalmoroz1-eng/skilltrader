@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { agentDecisionAudit, agentDecisionProposals } from "../../drizzle/schema";
 import type { AgentDecisionProposalCreate } from "@shared/agentDecisions";
 import { getDb } from "../db";
 
 const MAX_PAYLOAD_BYTES = 64 * 1024;
-const DAY_MS = 86_400_000;
 type Database = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 type DatabaseProvider = () => Promise<Database>;
 
@@ -63,7 +62,12 @@ export class AgentDecisionStore {
         eq(agentDecisionProposals.ownerOpenId, ownerOpenId),
         eq(agentDecisionProposals.idempotencyKey, input.idempotencyKey),
       )).limit(1);
-      if (existing[0]) return this.toPublic(existing[0]);
+      if (existing[0]) {
+        if (existing[0].decisionDigest !== decisionDigest) {
+          throw new Error("Idempotency key was already used for a different immutable decision.");
+        }
+        return this.toPublic(existing[0]);
+      }
       throw error;
     }
     const created = await db.select().from(agentDecisionProposals).where(eq(agentDecisionProposals.id, id)).limit(1);
