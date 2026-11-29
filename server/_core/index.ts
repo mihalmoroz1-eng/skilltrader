@@ -9,7 +9,7 @@ import { sameOriginMutationGuard } from "./requestSecurity";
 import { createRequestMetricsRegistry } from "./telemetry";
 import { sdk, type AuthenticatedUser } from "./sdk";
 import { serveStatic, setupVite } from "./vite";
-import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
+import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";\nimport { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
 import type { MarketStreamEvent } from "../market-data/stream/MarketStreamTypes";
 import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "../market-data/stream/MarketStreamHttp";
@@ -166,7 +166,7 @@ async function startServer() {
     res.once("finish", closeStream);
 
     try {
-      const stop = await marketStreamManager.subscribe(key, sendEvent);
+      const manager = marketStreamManagers.get(key.exchange);\n      if (!manager) throw new Error("Market stream provider is unavailable");\n      const stop = await manager.subscribe(key, sendEvent);
       if (closed) {
         stop();
         return;
@@ -202,7 +202,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
-  server.once("close", () => { void marketStreamManager.closeAll(); });
+  server.once("close", () => { void Promise.all([...marketStreamManagers.values()].map(manager => manager.closeAll())); });
   server.on("error", error => {
     console.error(JSON.stringify({
       timestamp: new Date().toISOString(),

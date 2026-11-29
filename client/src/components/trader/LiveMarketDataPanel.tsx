@@ -90,7 +90,7 @@ export default function LiveMarketDataPanel() {
 
   useEffect(() => {
     setStreamCandles([]);
-    if (OFFLINE_MODE || !auth.data || exchange !== "binance") {
+    if (OFFLINE_MODE || !auth.data || (exchange !== "binance" && exchange !== "okx")) {
       setStreamStatus("disconnected");
       return;
     }
@@ -141,7 +141,7 @@ export default function LiveMarketDataPanel() {
 
   const displayCandles = useMemo(() => {
     if (!query.data) return [];
-    if (exchange !== "binance" || streamCandles.length === 0) return query.data.candles;
+    if ((exchange !== "binance" && exchange !== "okx") || streamCandles.length === 0) return query.data.candles;
     const merged = new Map(query.data.candles.map(candle => [candle.openTime, candle]));
     for (const candle of streamCandles) merged.set(candle.openTime, candle);
     return [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-96);
@@ -398,7 +398,7 @@ export default function LiveMarketDataPanel() {
           <div className="live-market-footer">
             <span>{data.quality.closedCandleCount} закрытых свечей · {data.quality.gapCount} пропусков · {data.quality.continuousSegments} сегм.</span>
             <span>{latestCandleClosed ? "Последняя свеча закрыта" : "Последняя свеча ещё формируется"}</span>
-            <span>{exchange === "binance" && streamStatus === "live" ? "WebSocket read-only · потоковые свечи" : exchange === "binance" ? "WebSocket: " + streamStatus + " · REST резерв каждые 30 секунд" : "REST read-only · обновление каждые 30 секунд"}</span>
+            <span>{(exchange === "binance" || exchange === "okx") && streamStatus === "live" ? "WebSocket read-only · потоковые свечи" : exchange === "binance" || exchange === "okx" ? "WebSocket: " + streamStatus + " · REST резерв каждые 30 секунд" : "REST read-only · обновление каждые 30 секунд"}</span>
           </div>
         </>
       )}
