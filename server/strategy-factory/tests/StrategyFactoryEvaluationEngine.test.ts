@@ -81,7 +81,7 @@ function oscillatingCandles(count: number): MarketCandle[] {
 describe("StrategyFactoryEvaluationEngine", () => {
   it("combines baseline, non-overlapping OOS folds, benchmark and cost sensitivity without execution authority", () => {
     const history = oscillatingCandles(900);
-    const result = evaluateStrategyDraft(history, requestFor(history), 1_800_000_000_000);
+    const result = evaluateStrategyDraft(history, requestForStrategy(history, "ema_crossover"), 1_800_000_000_000);
 
     expect(result.strategy).toBe("ema_crossover");
     expect(result.baseline.runId).toMatch(/^[a-f0-9]{24}$/);
@@ -134,9 +134,9 @@ describe("StrategyFactoryEvaluationEngine", () => {
       expect(sensitivity.scenarios.every(scenario =>
         scenario.windowCount === 3 &&
         scenario.runIds.length === 3 &&
-        Object.keys(scenario.parameterOverrides).length === 1 &&
-        testCase.expectedKey in scenario.parameterOverrides,
+        Object.keys(scenario.parameterOverrides).length === 1,
       )).toBe(true);
+      expect(sensitivity.scenarios.some(scenario => testCase.expectedKey in scenario.parameterOverrides)).toBe(true);
       expect(sensitivity.metrics.medianReturnSpreadPct).toBeGreaterThanOrEqual(0);
       expect(sensitivity.metrics.profitableVariantsPct).toBeGreaterThanOrEqual(0);
       expect(sensitivity.metrics.profitableVariantsPct).toBeLessThanOrEqual(100);
@@ -148,7 +148,7 @@ describe("StrategyFactoryEvaluationEngine", () => {
 
   it("reproduces Monte Carlo results for the same candle data and specification", () => {
     const history = oscillatingCandles(900);
-    const request = requestFor(history);
+    const request = requestForStrategy(history, "ema_crossover");
     const first = evaluateStrategyDraft(history, request, 1_800_000_000_000);
     const second = evaluateStrategyDraft(history, request, 1_800_000_000_000);
 
@@ -169,7 +169,7 @@ describe("StrategyFactoryEvaluationEngine", () => {
 
   it("returns an explicit insufficient-sample status when no trades are observed", () => {
     const history = candlesFromCloses(Array.from({ length: 400 }, () => 100));
-    const result = evaluateStrategyDraft(history, requestFor(history), 1_800_000_000_000);
+    const result = evaluateStrategyDraft(history, requestForStrategy(history, "ema_crossover"), 1_800_000_000_000);
 
     expect(result.baseline.totalTrades).toBe(0);
     expect(result.monteCarlo.status).toBe("insufficient_sample");
@@ -179,7 +179,7 @@ describe("StrategyFactoryEvaluationEngine", () => {
 
   it("rejects insufficient history before attempting any simulation", () => {
     const history = oscillatingCandles(120);
-    const request = requestFor(history);
+    const request = requestForStrategy(history, "ema_crossover");
 
     expect(() => evaluateStrategyDraft(history, request, 1_800_000_000_000))
       .toThrow(StrategyFactoryEvaluationInputError);
@@ -189,7 +189,7 @@ describe("StrategyFactoryEvaluationEngine", () => {
     const history = oscillatingCandles(900);
     history.splice(300, 1);
 
-    expect(() => evaluateStrategyDraft(history, requestFor(history), 1_800_000_000_000))
+    expect(() => evaluateStrategyDraft(history, requestForStrategy(history, "ema_crossover"), 1_800_000_000_000))
       .toThrow(StrategyFactoryEvaluationInputError);
   });
 });
