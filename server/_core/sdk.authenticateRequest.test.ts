@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-let testSdk: SDKServer;
+let testSdk: SDKServer;\nlet testStore: AdminSessionStore;
 
 function requestWithCookie(token?: string) {
   return {
@@ -41,7 +41,7 @@ describe("request authentication — private single-owner access", () => {
         if (session && session.revokedAt === undefined) session.revokedAt = now;
       },
     };
-    testSdk = new SDKServer(undefined, store);
+    testStore = store;\n    testSdk = new SDKServer(undefined, store);
   }
 
   it("rejects requests without a session cookie", async () => {
@@ -96,6 +96,24 @@ describe("request authentication — private single-owner access", () => {
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuedAt(now - 7_200)
       .setExpirationTime(now - 3_600)
+      .sign(new TextEncoder().encode(secret));
+
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
+      .rejects.toThrow("Invalid session cookie");
+  });
+
+  it("rejects a legacy stateless administrator JWT without a persisted session id", async () => {
+    configure();
+    const token = await new SignJWT({
+      openId: "admin_owner",
+      appId: ENV.appId,
+      name: "Administrator",
+      email: "owner@example.com",
+      role: "admin",
+    })
+      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt()
+      .setExpirationTime("12h")
       .sign(new TextEncoder().encode(secret));
 
     await expect(testSdk.authenticateRequest(requestWithCookie(token)))
