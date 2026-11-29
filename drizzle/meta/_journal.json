@@ -64,6 +64,13 @@
       "when": 1795966569907,
       "tag": "0008_paper_signal_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795969000000,
+      "tag": "0009_admin_mfa",
+      "breakpoints": true
     }
   ]
 }
