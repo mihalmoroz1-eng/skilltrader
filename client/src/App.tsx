@@ -144,11 +144,12 @@ function MfaSetupPanel() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [setupPassword, setSetupPassword] = useState("");
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryTotp, setRecoveryTotp] = useState("");
   const status = trpc.mfa.status.useQuery(undefined, { retry: false });
   const begin = trpc.mfa.beginEnrollment.useMutation({
-    onSuccess: result => { setSetup(result); setError(""); },
+    onSuccess: result => { setSetup(result); setSetupPassword(""); setError(""); },
     onError: mutationError => setError(mutationError.message),
   });
   const confirm = trpc.mfa.confirmEnrollment.useMutation({
@@ -231,14 +232,33 @@ function MfaSetupPanel() {
         ) : !setup ? (
           <>
             <p className="text-muted-foreground">Подключите приложение-аутентификатор. После подтверждения вход будет требовать пароль и TOTP-код.</p>
-            <button
-              type="button"
-              onClick={() => { setError(""); begin.mutate(); }}
-              disabled={begin.isPending}
-              className="w-full rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-50"
+            <form
+              onSubmit={event => {
+                event.preventDefault();
+                setError("");
+                begin.mutate({ password: setupPassword });
+              }}
+              className="space-y-2"
             >
-              {begin.isPending ? "Подготовка…" : "Настроить MFA"}
-            </button>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">Подтвердите текущий пароль</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={setupPassword}
+                  onChange={event => setSetupPassword(event.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={begin.isPending || !setupPassword}
+                className="w-full rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-50"
+              >
+                {begin.isPending ? "Подготовка…" : "Подтвердить пароль и настроить MFA"}
+              </button>
+            </form>
           </>
         ) : (
           <>
