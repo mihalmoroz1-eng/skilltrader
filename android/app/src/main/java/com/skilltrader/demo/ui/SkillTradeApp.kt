@@ -122,6 +122,11 @@ fun SkillTradeApp(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            Text(
+                                "v${com.skilltrader.demo.BuildConfig.VERSION_NAME} · build ${com.skilltrader.demo.BuildConfig.VERSION_CODE}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF91A4B8)
+                            )
                         }
                     }
                 )
@@ -136,8 +141,10 @@ fun SkillTradeApp(
                             NavigationBarItem(
                                 selected = selectedTab == tab,
                                 onClick = {
-                                    if (selectedTab != tab && activity != null &&
-                                        adsReady && consent.canRequestAds
+                                    if (selectedTab != tab &&
+                                        selectedTab != AppTab.PAPER &&
+                                        tab != AppTab.PAPER &&
+                                        activity != null && adsReady && consent.canRequestAds
                                     ) {
                                         adsManager.showInterstitial(activity)
                                     }

@@ -47,8 +47,7 @@ android {
         versionName "1.0.${appVersionCode}"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders = [admobAppId: admobAppId]
-
+        resValue "string", "admob_app_id", admobAppId
         resValue "string", "admob_banner_unit_id", bannerAdUnitId
         resValue "string", "admob_interstitial_unit_id", interstitialAdUnitId
         resValue "string", "admob_rewarded_unit_id", rewardedAdUnitId
@@ -86,11 +85,16 @@ android {
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
     }
 
     testOptions {
