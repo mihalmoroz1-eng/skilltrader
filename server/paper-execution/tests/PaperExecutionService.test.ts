@@ -16,7 +16,7 @@ const account: PaperAccountRecord = {
 const signal: PaperSignalRecord = {
   userOpenId: "user-1", signalId: "a".repeat(24), marketRunId: "market-run",
   validationDigest: "b".repeat(64), marketEvidenceDigest: "c".repeat(64),
-  symbol: "BTCUSDT", interval: "15m", direction: "LONG",
+  marketDataSource: "binance-spot", symbol: "BTCUSDT", interval: "15m", direction: "LONG",
   thesisCodes: ["close_above_ema20"], createdAt: now - 60_000, status: "accepted",
 };
 const rules = { symbol: "BTCUSDT", contractMultiplier: "1", tickSize: "0.1", quantityStep: "0.001", minimumQuantity: "0.001" };
@@ -56,7 +56,9 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
     }),
     getPortfolio: vi.fn(async () => ({ account: currentAccount, positions, signals: [currentSignal] })),
   } as unknown as PaperExecutionStore;
-  const rulesProvider: PaperInstrumentRulesProvider = { getRules: vi.fn(async () => rules) };
+  const rulesProvider: PaperInstrumentRulesProvider = {
+    id: "binance-usdm-instrument-rules", getRules: vi.fn(async () => rules),
+  };
   const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => options.marketSnapshot ?? snapshot) };
   const service = new PaperExecutionService(store, rulesProvider, futuresProvider, () => now);
   return { service, store, rulesProvider, futuresProvider, getAccount: () => currentAccount, getSignal: () => currentSignal, getPositions: () => positions };
@@ -70,6 +72,9 @@ describe("PAPER execution service", () => {
     });
     expect(result.status).toBe("opened");
     expect(result.position?.entryPrice).toBe("100.2");
+    expect(result.position?.marketDataSource).toBe("binance-spot");
+    expect(result.position?.executionPriceSource).toBe("binance-usdm-futures");
+    expect(result.position?.instrumentRulesSource).toBe("binance-usdm-instrument-rules");
     expect(h.getSignal().status).toBe("consumed");
     expect(h.store.openPositionAtomic).toHaveBeenCalledOnce();
     expect(result.exchangeOrderSent).toBe(false);
@@ -100,7 +105,9 @@ describe("PAPER execution service", () => {
   it("calculates equity from reserved entry notional plus unrealized PnL without double counting mark movement", async () => {
     const position: PaperPosition = {
       id: 11, userOpenId: "user-1", signalId: "e".repeat(24), marketRunId: "run",
-      symbol: "BTCUSDT", interval: "15m", side: "LONG", quantity: "10", notional: "1000",
+      symbol: "BTCUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "10", notional: "1000",
       entryPrice: "100", stopPrice: "98", targetPrice: "120", contractMultiplier: "1",
       tickSize: "0.1", entryFee: "0.5", status: "open", openedAt: now - 60_000, feesPaid: "0.5",
     };
@@ -119,7 +126,9 @@ describe("PAPER execution service", () => {
   it("closes a virtual position at a public mark and records the ledger update", async () => {
     const position: PaperPosition = {
       id: 9, userOpenId: "user-1", signalId: "d".repeat(24), marketRunId: "run",
-      symbol: "BTCUSDT", interval: "15m", side: "LONG", quantity: "10", notional: "1000",
+      symbol: "BTCUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "10", notional: "1000",
       entryPrice: "100", stopPrice: "98", targetPrice: "104", contractMultiplier: "1",
       tickSize: "0.1", entryFee: "0.5", status: "open", openedAt: now - 60_000, feesPaid: "0.5",
     };
