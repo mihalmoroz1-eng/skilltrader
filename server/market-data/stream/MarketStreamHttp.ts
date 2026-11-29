@@ -10,7 +10,8 @@ export type MarketStreamRequestInput = {
 export function parseMarketStreamRequest(input: MarketStreamRequestInput): MarketStreamKey | null {
   if (input.exchange !== "binance" && input.exchange !== "okx") return null;
   if (!input.symbol || !/^[A-Z0-9]{2,20}$/.test(input.symbol)) return null;
-  if (!input.interval || !isMarketInterval(input.interval)) return null;\n  if (input.exchange === "okx" && input.interval === "8h") return null;
+  if (!input.interval || !isMarketInterval(input.interval)) return null;
+  if (input.exchange === "okx" && input.interval === "8h") return null;
 
   return {
     exchange: input.exchange,

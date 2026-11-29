@@ -71,7 +71,8 @@ export default function LiveMarketDataPanel() {
   const [interval, setInterval] = useState<MarketInterval>("15m");
   const [streamCandles, setStreamCandles] = useState<StreamCandle[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("disconnected");
-  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";\n  const supportsStream = exchange === "binance" || (exchange === "okx" && interval !== "8h");
+  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
+  const supportsStream = exchange === "binance" || (exchange === "okx" && interval !== "8h");
   const request = useMemo(() => ({ symbol, interval, limit: 96, exchange }), [symbol, interval, exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
