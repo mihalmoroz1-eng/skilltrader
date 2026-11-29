@@ -95,7 +95,7 @@ See [AI Trading Brain roadmap](docs/ai-trading-brain-roadmap.md) and [competitor
 | PAPER and account risk | `server/paper-execution`, `server/account-risk`, `shared/paperExecution.ts`, `shared/accountRisk.ts`. |
 | Portfolio research | `server/portfolio-intelligence`, `shared/portfolioIntelligence.ts`. |
 | Database schema/migrations | `drizzle/schema.ts`, `drizzle/*.sql`. |
-| Android | `android/`, `capacitor.config.ts`; offline demo build configuration. |
+| Android | `android/` — Kotlin, Jetpack Compose, Room, local JSON and Google Mobile Ads/UMP. |
 | Engineering documentation | `docs/`, `TODO.md`, `plan.md`. |
 
 ## Technology
@@ -105,7 +105,7 @@ See [AI Trading Brain roadmap](docs/ai-trading-brain-roadmap.md) and [competitor
 - Express 4, tRPC 11, Zod 4.
 - Drizzle ORM and MySQL 2 driver for persistent services.
 - Vitest 2 for unit, integration and route-level tests.
-- Capacitor 8 for Android packaging.
+- Kotlin 2.3.20, Jetpack Compose, Room 2.8.5 and Android Gradle Plugin 8.13.0 for native Android packaging.
 
 ## Local development
 

@@ -1,7 +1,6 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Skill Trader Demo</string>
-    <string name="title_activity_main">Skill Trader Demo</string>
-    <string name="package_name">com.skilltrader.demo</string>
-    <string name="custom_url_scheme">com.skilltrader.demo</string>
+    <string name="app_name">SkillTrade</string>
+    <string name="demo_mode_label">DEMO • PAPER</string>
+    <string name="demo_data_disclaimer">Локальные демонстрационные значения. Это не биржевые котировки и не инвестиционная рекомендация.</string>
 </resources>

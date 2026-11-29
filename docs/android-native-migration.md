@@ -1,0 +1,89 @@
+# SkillTrade Android — native migration
+
+## Current Android target
+
+The Android module is being migrated from the generated Capacitor shell to a native Kotlin + Jetpack Compose application. The native app is intentionally DEMO/PAPER-only at this stage.
+
+- Kotlin + Jetpack Compose UI.
+- Room local database for market seed data, virtual account, positions and events.
+- The Android assets folder contains the synthetic offline seed catalogue.
+- No exchange credentials, private exchange API, real orders, withdrawals or LIVE mode.
+- Google Mobile Ads SDK and UMP are the only approved non-MIT/Apache dependency exception.
+- No mediation SDKs.
+
+## Build locally
+
+Requirements: Windows 11 / Linux, JDK 21, Android SDK Platform 36 and Build Tools 36.0.0.
+
+Windows PowerShell:
+
+    cd android
+    .\gradlew.bat --no-daemon clean selfTest
+    .\gradlew.bat --no-daemon assembleDebug
+
+Linux:
+
+    cd android
+    ./gradlew --no-daemon clean selfTest
+    ./gradlew --no-daemon assembleDebug
+
+Debug builds use Google's official test AdMob app and ad-unit IDs. They must never be treated as monetized production builds.
+
+## Release signing
+
+Create and securely back up an upload keystore on the developer's own computer. Never commit the keystore or passwords to Git.
+
+Set these environment variables in the local release shell:
+
+- SKILLTRADE_UPLOAD_STORE_FILE
+- SKILLTRADE_UPLOAD_STORE_PASSWORD
+- SKILLTRADE_UPLOAD_KEY_ALIAS
+- SKILLTRADE_UPLOAD_KEY_PASSWORD
+- VERSION_CODE (positive integer, strictly higher than every previously uploaded version)
+
+Set the real values issued by the developer's AdMob account:
+
+- ADMOB_APP_ID
+- ADMOB_BANNER_UNIT_ID
+- ADMOB_INTERSTITIAL_UNIT_ID
+- ADMOB_REWARDED_UNIT_ID
+
+Release tasks deliberately fail when signing values are missing, ad IDs are still Google's test IDs, or ID formats are invalid.
+
+PowerShell release build:
+
+    cd android
+    .\gradlew.bat --no-daemon clean bundleRelease
+
+Linux release build:
+
+    cd android
+    ./gradlew --no-daemon clean bundleRelease
+
+Expected AAB: android/app/build/outputs/bundle/release/app-release.aab.
+
+Keep the upload keystore and its backup separate from the Play App Signing key managed by Google Play. Do not upload signing material to GitHub Actions.
+
+## Ad behaviour
+
+- Adaptive banner is rendered in a dedicated layout region and does not overlap controls.
+- Interstitial is eligible only during top-level navigation and is rate-limited to one display per 15 minutes. It is not triggered by opening/closing PAPER positions or confirming a signal.
+- Rewarded video is optional and unlocks a non-essential synthetic DEMO summary for 24 hours. It does not unlock trading, risk controls, or essential functionality.
+- UMP consent information is refreshed on every app launch. Ads are loaded only after canRequestAds() returns true. The privacy options entry point is shown when UMP reports it is required.
+- Debug uses official test IDs. Production builds reject test IDs.
+
+The AdMob publisher must create and publish the relevant EEA/UK/Swiss privacy messages in AdMob Privacy & messaging before production ad requests.
+
+## Data and privacy policy
+
+The current native DEMO build stores only its synthetic market catalogue and local PAPER simulation data on the device. It does not connect to exchange accounts. Google Mobile Ads and UMP may process device and advertising data subject to the user's consent choices and Google policies.
+
+Privacy policy draft: docs/privacy-policy.md. Before public release, verify all Play Console Data safety answers against the exact Google SDK configuration and add the developer's privacy contact details to the Play listing.
+
+## Google Play release path
+
+1. Create the Play Console app using the final, owner-approved application ID.
+2. Upload the signed AAB to Internal testing.
+3. Validate install, consent, test-ad behaviour, crashes, data disclosures and the upload certificate.
+4. Proceed to Closed testing after internal checks pass.
+5. Submit Production only after Play policy, Data safety, store listing, privacy policy and testing gates are complete.

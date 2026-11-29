@@ -1,0 +1,135 @@
+package com.skilltrader.demo.data
+
+import androidx.room.withTransaction
+import com.skilltrader.demo.data.local.PaperAccountEntity
+import com.skilltrader.demo.data.local.PaperDao
+import com.skilltrader.demo.data.local.PaperEventEntity
+import com.skilltrader.demo.data.local.PaperPositionEntity
+import com.skilltrader.demo.data.local.SkillTradeDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+class PaperRepository(
+    private val database: SkillTradeDatabase
+) {
+    private val paperDao: PaperDao = database.paperDao()
+    val account: Flow<PaperAccountEntity?> = paperDao.observeAccount()
+    val openPositions: Flow<List<PaperPositionEntity>> = paperDao.observeOpenPositions()
+
+    suspend fun initializeAccount() = withContext(Dispatchers.IO) {
+        paperDao.createAccount(
+            PaperAccountEntity(
+                id = 1,
+                initialBalance = STARTING_BALANCE.toPlainString(),
+                cashBalance = STARTING_BALANCE.toPlainString()
+            )
+        )
+    }
+
+    suspend fun openDemoPosition(symbol: String, quantityText: String) = withContext(Dispatchers.IO) {
+        require(symbol.matches(Regex("[A-Z0-9]{3,20}"))) { "Некорректный символ инструмента." }
+        val quantity = parsePositiveDecimal(quantityText, "Количество")
+        require(quantity.scale() <= 8) { "Количество не должно содержать больше 8 знаков после запятой." }
+
+        val instrument = database.marketDao().findInstrument(symbol)
+            ?: throw IllegalArgumentException("Инструмент $symbol отсутствует в локальном DEMO-каталоге.")
+        val price = parsePositiveDecimal(instrument.lastPrice, "Демо-цена")
+        val notional = price.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+
+        database.withTransaction {
+            val currentAccount = paperDao.findAccount()
+                ?: throw IllegalStateException("PAPER-счёт ещё не инициализирован. Перезапустите приложение.")
+            val initialBalance = BigDecimal(currentAccount.initialBalance)
+            val cashBalance = BigDecimal(currentAccount.cashBalance)
+            val maxPosition = initialBalance.multiply(MAX_POSITION_FRACTION)
+
+            require(notional > BigDecimal.ZERO) { "Сумма позиции должна быть больше нуля." }
+            require(notional <= maxPosition) {
+                "Размер DEMO-позиции превышает лимит 10% виртуального стартового баланса."
+            }
+            require(notional <= cashBalance) { "Недостаточно виртуального остатка PAPER-счёта." }
+
+            val now = System.currentTimeMillis()
+            paperDao.insertPosition(
+                PaperPositionEntity(
+                    symbol = symbol,
+                    quantity = quantity.stripTrailingZeros().toPlainString(),
+                    entryPrice = price.stripTrailingZeros().toPlainString(),
+                    openedAt = now
+                )
+            )
+            paperDao.updateCashBalance(
+                cashBalance.subtract(notional).setScale(2, RoundingMode.HALF_UP).toPlainString()
+            )
+            paperDao.insertEvent(
+                PaperEventEntity(
+                    eventType = "PAPER_OPEN",
+                    summary = "Открыта локальная DEMO-позиция $symbol на $notional USD.",
+                    occurredAt = now
+                )
+            )
+        }
+    }
+
+    suspend fun closeDemoPosition(positionId: Long) = withContext(Dispatchers.IO) {
+        require(positionId > 0) { "Некорректный идентификатор позиции." }
+
+        database.withTransaction {
+            val position = paperDao.findPosition(positionId)
+                ?: throw IllegalArgumentException("PAPER-позиция не найдена.")
+            require(position.status == "OPEN") { "Эта PAPER-позиция уже закрыта." }
+
+            val instrument = database.marketDao().findInstrument(position.symbol)
+                ?: throw IllegalStateException("Текущая DEMO-цена инструмента недоступна.")
+            val currentPrice = parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена")
+            val quantity = parsePositiveDecimal(position.quantity, "Количество позиции")
+            val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа")
+            val proceeds = currentPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+            val realizedPnl = currentPrice.subtract(entryPrice)
+                .multiply(quantity)
+                .setScale(2, RoundingMode.HALF_UP)
+
+            val currentAccount = paperDao.findAccount()
+                ?: throw IllegalStateException("PAPER-счёт не найден.")
+            val updatedCash = BigDecimal(currentAccount.cashBalance)
+                .add(proceeds)
+                .setScale(2, RoundingMode.HALF_UP)
+            val now = System.currentTimeMillis()
+
+            paperDao.updatePosition(
+                position.copy(
+                    status = "CLOSED",
+                    exitPrice = currentPrice.stripTrailingZeros().toPlainString(),
+                    realizedPnl = realizedPnl.toPlainString(),
+                    closedAt = now
+                )
+            )
+            paperDao.updateCashBalance(updatedCash.toPlainString())
+            paperDao.insertEvent(
+                PaperEventEntity(
+                    eventType = "PAPER_CLOSE",
+                    summary = "Закрыта DEMO-позиция ${position.symbol}; виртуальный PnL: $realizedPnl USD.",
+                    occurredAt = now
+                )
+            )
+        }
+    }
+
+    private fun parsePositiveDecimal(value: String, label: String): BigDecimal {
+        val parsed = try {
+            BigDecimal(value)
+        } catch (error: NumberFormatException) {
+            throw IllegalArgumentException("$label содержит некорректное число.", error)
+        }
+        require(parsed > BigDecimal.ZERO) { "$label должно быть больше нуля." }
+        return parsed
+    }
+
+    companion object {
+        private val STARTING_BALANCE = BigDecimal("10000.00")
+        private val MAX_POSITION_FRACTION = BigDecimal("0.10")
+    }
+}

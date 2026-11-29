@@ -1,57 +1,210 @@
-apply plugin: 'com.android.application'
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+}
 
-def rawBuildNumber = System.getenv('GITHUB_RUN_NUMBER') ?: System.getenv('BUILD_NUMBER') ?: '1'
-def buildNumber = (rawBuildNumber ==~ /[1-9][0-9]{0,8}/) ? rawBuildNumber.toInteger() : 1
+def configuredValue = { String key, String fallback ->
+    providers.environmentVariable(key)
+        .orElse(providers.gradleProperty(key))
+        .getOrElse(fallback)
+}
+
+def testAdMobAppId = "ca-app-pub-3940256099942544~3347511713"
+def testBannerAdUnitId = "ca-app-pub-3940256099942544/6300978111"
+def testInterstitialAdUnitId = "ca-app-pub-3940256099942544/1033173712"
+def testRewardedAdUnitId = "ca-app-pub-3940256099942544/5224354917"
+
+def admobAppId = configuredValue("ADMOB_APP_ID", testAdMobAppId)
+def bannerAdUnitId = configuredValue("ADMOB_BANNER_UNIT_ID", testBannerAdUnitId)
+def interstitialAdUnitId = configuredValue("ADMOB_INTERSTITIAL_UNIT_ID", testInterstitialAdUnitId)
+def rewardedAdUnitId = configuredValue("ADMOB_REWARDED_UNIT_ID", testRewardedAdUnitId)
+
+def rawVersionCode = configuredValue(
+    "VERSION_CODE",
+    System.getenv("GITHUB_RUN_NUMBER") ?: System.getenv("BUILD_NUMBER") ?: "1"
+)
+if (!(rawVersionCode ==~ /[1-9][0-9]{0,8}/)) {
+    throw new GradleException("VERSION_CODE must be an integer from 1 to 999999999.")
+}
+def appVersionCode = rawVersionCode.toInteger()
+
+def uploadStorePath = configuredValue("SKILLTRADE_UPLOAD_STORE_FILE", "")
+def uploadStorePassword = configuredValue("SKILLTRADE_UPLOAD_STORE_PASSWORD", "")
+def uploadKeyAlias = configuredValue("SKILLTRADE_UPLOAD_KEY_ALIAS", "")
+def uploadKeyPassword = configuredValue("SKILLTRADE_UPLOAD_KEY_PASSWORD", "")
 
 android {
-    namespace = "com.skilltrader.demo"
-    compileSdk = rootProject.ext.compileSdkVersion
+    namespace "com.skilltrader.demo"
+    compileSdk 36
+
     defaultConfig {
         applicationId "com.skilltrader.demo"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode buildNumber
-        versionName "1.0.${buildNumber}"
+        minSdk 24
+        targetSdk 36
+        versionCode appVersionCode
+        versionName "1.0.${appVersionCode}"
+
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
-            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        manifestPlaceholders = [admobAppId: admobAppId]
+
+        resValue "string", "admob_banner_unit_id", bannerAdUnitId
+        resValue "string", "admob_interstitial_unit_id", interstitialAdUnitId
+        resValue "string", "admob_rewarded_unit_id", rewardedAdUnitId
+    }
+
+    signingConfigs {
+        release {
+            if (!uploadStorePath.isBlank()) {
+                storeFile file(uploadStorePath)
+            }
+            if (!uploadStorePassword.isBlank()) {
+                storePassword uploadStorePassword
+            }
+            if (!uploadKeyAlias.isBlank()) {
+                keyAlias uploadKeyAlias
+            }
+            if (!uploadKeyPassword.isBlank()) {
+                keyPassword uploadKeyPassword
+            }
         }
     }
+
     buildTypes {
-        release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
         }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
 }
 
-repositories {
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
-    }
+ksp {
+    arg("room.schemaLocation", "${projectDir}/schemas")
 }
 
 dependencies {
-    implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
-    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
-    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
-    implementation project(':capacitor-android')
-    testImplementation "junit:junit:$junitVersion"
-    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
-    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
-    implementation project(':capacitor-cordova-android-plugins')
+    implementation platform(libs.androidx.compose.bom)
+    implementation libs.androidx.activity.compose
+    implementation libs.androidx.core.ktx
+    implementation libs.androidx.compose.ui
+    implementation libs.androidx.compose.ui.graphics
+    implementation libs.androidx.compose.ui.tooling.preview
+    implementation libs.androidx.compose.material3
+    implementation libs.androidx.lifecycle.runtime.ktx
+    implementation libs.androidx.lifecycle.runtime.compose
+
+    implementation libs.androidx.room.runtime
+    implementation libs.androidx.room.ktx
+    ksp libs.androidx.room.compiler
+
+    // The only non-open-source dependency exception approved by the owner.
+    implementation libs.google.mobile.ads
+    implementation libs.google.ump
+
+    debugImplementation libs.androidx.compose.ui.tooling
+    debugImplementation libs.androidx.compose.ui.test.manifest
+    testImplementation libs.junit
+    testImplementation platform(libs.androidx.compose.bom)
+    testImplementation libs.androidx.compose.ui.test.junit4
+    androidTestImplementation libs.androidx.test.ext.junit
+    androidTestImplementation libs.androidx.test.espresso.core
+    androidTestImplementation platform(libs.androidx.compose.bom)
+    androidTestImplementation libs.androidx.compose.ui.test.junit4
 }
 
-apply from: 'capacitor.build.gradle'
+def verifyReleaseConfiguration = tasks.register("verifyReleaseConfiguration") {
+    group = "verification"
+    description = "Prevents publishing test ad IDs or an unsigned release bundle."
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
+    doLast {
+        def requiredSecrets = [
+            "SKILLTRADE_UPLOAD_STORE_FILE": uploadStorePath,
+            "SKILLTRADE_UPLOAD_STORE_PASSWORD": uploadStorePassword,
+            "SKILLTRADE_UPLOAD_KEY_ALIAS": uploadKeyAlias,
+            "SKILLTRADE_UPLOAD_KEY_PASSWORD": uploadKeyPassword
+        ]
+        def missing = requiredSecrets.findAll { key, value -> value.isBlank() }.keySet()
+        if (!missing.isEmpty()) {
+            throw new GradleException("Missing release signing variables: ${missing.join(', ')}")
+        }
+        if (!file(uploadStorePath).isFile()) {
+            throw new GradleException("Upload keystore not found at SKILLTRADE_UPLOAD_STORE_FILE.")
+        }
+
+        def adValues = [
+            "ADMOB_APP_ID": admobAppId,
+            "ADMOB_BANNER_UNIT_ID": bannerAdUnitId,
+            "ADMOB_INTERSTITIAL_UNIT_ID": interstitialAdUnitId,
+            "ADMOB_REWARDED_UNIT_ID": rewardedAdUnitId
+        ]
+        def testValues = [
+            testAdMobAppId,
+            testBannerAdUnitId,
+            testInterstitialAdUnitId,
+            testRewardedAdUnitId
+        ] as Set
+        def invalidAds = adValues.findAll { key, value ->
+            value.isBlank() || testValues.contains(value)
+        }.keySet()
+        if (!invalidAds.isEmpty()) {
+            throw new GradleException("Release must use real AdMob identifiers; test/default values detected for: ${invalidAds.join(', ')}")
+        }
+        if (!(admobAppId ==~ /ca-app-pub-[0-9]{16}~[0-9]{10}/)) {
+            throw new GradleException("ADMOB_APP_ID has an invalid format.")
+        }
+        [bannerAdUnitId, interstitialAdUnitId, rewardedAdUnitId].each { value ->
+            if (!(value ==~ /ca-app-pub-[0-9]{16}\/[0-9]{10}/)) {
+                throw new GradleException("An AdMob ad unit ID has an invalid format.")
+            }
+        }
+        println("OK: release signing and production AdMob identifiers are configured.")
     }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        dependsOn(verifyReleaseConfiguration)
+    }
+}
+
+tasks.register("selfTest") {
+    group = "verification"
+    description = "Runs local Android checks and verifies required native app files."
+    dependsOn("testDebugUnitTest")
+    doLast {
+        [
+            "src/main/java/com/skilltrader/demo/MainActivity.kt",
+            "src/main/assets/market/demo-instruments.json",
+            "src/main/AndroidManifest.xml"
+        ].each { relativePath ->
+            if (!file("${projectDir}/${relativePath}").isFile()) {
+                throw new GradleException("Required Android file is missing: ${relativePath}")
+            }
+        }
+        println("OK: SkillTrade Android self-test passed.")
+    }
 }
