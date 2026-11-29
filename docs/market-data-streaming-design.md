@@ -1,6 +1,22 @@
 # Market data streaming architecture
 
-Status: design only. No WebSocket server, provider stream connection, public endpoint, or deployment is enabled by this document.
+Status: implemented on the working branch feature/market-data-intelligence. The current implementation is validated by GitHub Actions, but has not been deployed to Production. The Android demo remains offline.
+
+
+## Implemented state — 2026-11-29
+
+The initial design has been implemented in the working branch:
+
+- Shared event types and MarketSubscriptionManager fan out one upstream subscription per normalized exchange/symbol/interval key. Limits are 20 active keys and 100 subscribers per key per exchange manager.
+- The authenticated same-origin SSE endpoint is GET /api/market-stream. It validates the session, exact same-origin request, exchange/symbol/interval, limits each user to five stream clients, sends keepalives, applies an outbound-buffer bound, and unsubscribes on close.
+- Public Spot candle adapters are implemented for Binance, OKX, Bybit and KuCoin. The client starts from the authenticated REST snapshot and consumes SSE updates for supported exchange/timeframe combinations. On a gap it marks the stream degraded and requests REST recovery. Non-supported combinations continue using REST polling.
+- Binance and OKX use their public candle channels. Bybit uses the V5 Spot kline topic, subscription acknowledgement, JSON ping/pong, and bounded reconnect. KuCoin Classic Spot requests a public token from POST https://api.kucoin.com/api/v1/bullet-public, uses the returned dynamic WebSocket endpoint, waits for welcome and ack, follows the server-provided heartbeat settings, and obtains a fresh token on reconnect. Its connection is proactively rotated before the documented 24-hour token/connection limit.
+- KuCoin Classic Spot WebSocket candles are enabled only for documented intervals: 1m, 3m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d and 1w. Unsupported intervals (including 5m, 3d and 1M) remain on the REST path. KuCoin candle pushes do not include a final/confirm flag; the adapter determines finality from the candle close time and does not invent trade counts.
+- Provider tests use injected fake sockets and token responses to cover normalization, subscribe acknowledgements, heartbeat, reconnect, token refresh, unsupported intervals, and connection timeouts. CI is not a live connectivity test against the exchanges.
+
+Validation on code commit 15f90373afded35a9a5eb93be1a35564f3f9e930: GitHub Actions passed on Node 22 and Node 24, Docker Image Smoke passed, Secret Scanning passed, and the Android Offline Demo APK build/manifest verification passed. APK artifact: skilltrader-android-offline-demo-89 (8,396,955 bytes; expires 2026-12-13).
+
+Still not completed: live upstream smoke tests in an approved staging environment, Android device testing, hosting approval, or Production deployment. The android-demo build remains network-disabled and retains no Android INTERNET permission.
 
 ## Goals
 

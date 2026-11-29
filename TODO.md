@@ -78,3 +78,16 @@
 - [x] Selector implementation CI validation: GitHub Actions run `46246235006` passed on Node 22 and Node 24; Secret Scanning run `46246234998` passed. Commit: `bbb5f38a847b58707430462429d12b8b3ffdd390`.
 - [x] Replaced the live market panel's close-price sparkline with a responsive OHLC candlestick chart using actual provider candle open/high/low/close values; displays the latest 60 candles.
 - [x] OHLC chart CI validation: GitHub Actions run `46246388941` passed on Node 22 and Node 24; Secret Scanning run `46246388954` passed. Commit: `b4deef3dcac7c8b7e24cd9fc152da8fdab9ad71d`.
+
+
+## Market data streaming implementation — 2026-11-29
+
+- [x] Shared exchange-agnostic stream event contract and subscription manager with per-key fan-out, limits, lifecycle cleanup and isolated listener errors.
+- [x] Authenticated same-origin SSE endpoint with per-user connection caps, keepalive, bounded backpressure, and cleanup.
+- [x] Public read-only Spot WebSocket adapters: Binance, OKX, Bybit and KuCoin. KuCoin uses the public token endpoint, dynamic server address, welcome/ack handshake, server-provided ping interval/timeout and fresh token on reconnect.
+- [x] Live panel uses streaming where supported and retains REST snapshot/recovery. KuCoin 5m/3d/1M and other unsupported intervals remain REST-only; no unsupported interval is advertised as live.
+- [x] Stream provider tests cover candle normalization, gaps, heartbeats, reconnect/backoff, token refresh, subscription acknowledgements, invalid payloads and timeouts.
+- [x] Latest tested code commit 15f90373afded35a9a5eb93be1a35564f3f9e930: CI Node 22/24, Docker Image Smoke, Secret Scanning and Android Offline Demo APK all passed. APK artifact skilltrader-android-offline-demo-89 is available until 2026-12-13.
+- [ ] Perform live upstream smoke tests only after an approved staging/API host exists. Fake-socket CI tests do not establish live exchange availability.
+- [ ] Complete Android device/emulator smoke test. Offline APK remains network-disabled.
+- [ ] Hosting approval and Production deployment remain separate gates; neither has been performed.
