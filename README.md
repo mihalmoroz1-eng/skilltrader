@@ -29,6 +29,10 @@ SkillTrader объединяет рыночные данные из публич
 
 **Актуальная запись интерфейса:** создаётся из собранного приложения с реальными действиями в браузере. Для Windows используйте [однокомандный скрипт записи](scripts/record-demo.ps1). Результат: `docs/demo/skilltrader-offline-demo.webm`.
 
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\record-demo.ps1
+```
+
 > Это автономный DEMO-режим: синтетические данные; серверный Market Intelligence, Ollama и серверный PAPER-контур в этой сборке отключены; LIVE выключен.
 
 
