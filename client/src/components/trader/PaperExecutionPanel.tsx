@@ -23,7 +23,7 @@ function sourceLabel(source: string) {
 }
 const PAPER_SIGNAL_STATUS_LABELS: Record<string, string> = {
   pending: "Ожидает подтверждения",
-  accepted: "Принят для PAPER",
+  accepted: "Подтверждён после перепроверки",
   dismissed: "Отклонён",
   consumed: "Использован при открытии",
   expired: "Истёк",
@@ -32,9 +32,9 @@ const PAPER_SIGNAL_STATUS_LABELS: Record<string, string> = {
 
 const PAPER_EVENT_LABELS: Record<string, string> = {
   signal_recorded: "Кандидат зарегистрирован",
-  signal_accepted: "Владелец подтвердил кандидата",
+  signal_accepted: "Владелец подтвердил после актуальной перепроверки",
   signal_dismissed: "Владелец отклонил кандидата",
-  signal_consumed: "Кандидат использован для виртуальной позиции",
+  signal_consumed: "Перепроверка пройдена; виртуальная позиция создана",
   signal_expired: "Срок действия истёк",
   signal_superseded: "Кандидат заменён более новым анализом",
 };
@@ -50,6 +50,12 @@ function safeError(error: unknown) {
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === "string" && /stale or unavailable|устаревш|котировк/i.test(message)) {
     return "Публичная mark-price котировка устарела или недоступна. Открытие/закрытие по ней заблокировано; обновите данные и повторите проверку.";
+  }
+  if (typeof message === "string" && /утратил подтверждение|аннулирован|сигнал больше не соответствует/i.test(message)) {
+    return "Свежие рыночные данные больше не подтверждают исходную гипотезу. Сигнал аннулирован; запустите новый анализ.";
+  }
+  if (typeof message === "string" && /повторная проверка сигнала не завершилась|не удалось подтвердить актуальность/i.test(message)) {
+    return "Не удалось получить достаточные свежие рыночные данные. Сигнал не аннулирован, но операция заблокирована; повторите позже.";
   }
   if (typeof message === "string" && /expired|expiry|ист[её]к/i.test(message)) {
     return "Срок одобрения сигнала истёк. Запустите новый анализ и подтвердите свежий кандидат.";
