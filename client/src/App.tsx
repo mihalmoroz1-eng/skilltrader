@@ -163,7 +163,7 @@ function MfaSetupPanel() {
     onError: mutationError => setError(mutationError.message),
   });
 
-  if (status.isLoading || status.isError) return null;
+  if (status.isLoading || status.isError || !status.data) return null;
 
   return (
     <details className="fixed bottom-4 right-4 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-card/95 p-3 text-card-foreground shadow-xl backdrop-blur">
