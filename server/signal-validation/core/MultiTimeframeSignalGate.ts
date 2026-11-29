@@ -55,6 +55,12 @@ const INTERVAL_MS: Partial<Record<MarketInterval, number>> = {
 
 const MAX_SNAPSHOT_AGE_MS = 30_000;
 const MIN_CLOSED_CANDLES = 50;
+const TRUSTED_PUBLIC_SPOT_SOURCES = new Set([
+  "binance-spot",
+  "okx-spot",
+  "bybit-spot",
+  "kucoin-spot",
+]);
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export function getHigherConfirmationIntervals(interval: MarketInterval): MarketInterval[] {
@@ -90,7 +96,7 @@ function inspectConfirmation(
   const dataAgeMs = now - processed.fetchedAt;
 
   const trustworthy = intervalDuration !== undefined &&
-    processed.source === "binance-spot" &&
+    TRUSTED_PUBLIC_SPOT_SOURCES.has(processed.source) &&
     (processed.freshness === "live" || processed.freshness === "cached") &&
     Number.isSafeInteger(processed.fetchedAt) && processed.fetchedAt <= now &&
     Number.isSafeInteger(processed.processedAt) &&
