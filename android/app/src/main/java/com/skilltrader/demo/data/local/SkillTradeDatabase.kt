@@ -1,6 +1,7 @@
 package com.skilltrader.demo.data.local
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -32,7 +33,7 @@ data class PaperAccountEntity(
     val riskDayKey: String? = null,
     val dailyStartEquity: String? = null,
     val peakEquity: String? = null,
-    val tradingHalted: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val tradingHalted: Boolean = false,
     val haltReason: String? = null
 )
 
