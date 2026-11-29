@@ -68,4 +68,11 @@ A source review of the current branch confirmed the following route boundary:
 - `/api/metrics` and `/api/market-stream` independently authenticate through the same SDK boundary. `/api/health` is intentionally public and returns only liveness; `/api/ready` returns only a readiness status and does not expose database errors.
 - The global same-origin mutation guard is installed before the tRPC middleware, so it also covers public login and logout mutations. Cookie creation and clearing both use the same `getSessionCookieOptions` helper (HttpOnly, Secure, path=/, SameSite=None).
 
-This is a source-level review, not a deployed-host penetration test. No end-to-end route test has yet demonstrated anonymous denial for every protected router or logout followed by denied access. Cookie SameSite=None remains a preview compatibility choice and must be reconsidered for the approved first-party hostname.
+This is a source-level review, not a deployed-host penetration test. Initial route-level tests now demonstrate anonymous denial for `paper.portfolio` and `paper.sync`, `auth.me` returning null to anonymous callers, and logout clearing the expected cookie attributes. They do not yet demonstrate denial across every protected router or a logout → subsequent protected-request denial sequence. Cookie SameSite=None remains a preview compatibility choice and must be reconsidered for the approved first-party hostname.
+
+
+## Route-level regression tests and CI — 2026-11-29
+
+Added `server/routers.auth-access.test.ts` with focused caller-level tests for anonymous `auth.me`, denial of anonymous `paper.portfolio` and `paper.sync`, and logout cookie clearing using the configured cookie attributes. The tests do not yet cover every protected router and do not simulate a subsequent protected request after logout; those remain explicit follow-up coverage.
+
+The tests and current branch HEAD `76670f53f9e6413ac7670cd8cbe0ed8333f5baa6` passed GitHub Actions: CI on Node 22 and Node 24, Secret Scanning, Docker Image Smoke, and Android Offline Demo APK. The Android workflow produced artifact `skilltrader-android-offline-demo-178` (8,396,991 bytes; unexpired when checked). These are CI/build results only. They are not a physical-device test, live exchange connectivity test, deployed-host authentication test, or deployment approval.
