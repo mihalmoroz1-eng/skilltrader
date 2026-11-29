@@ -47,6 +47,25 @@ describe("current platform integration", () => {
       .rejects.toMatchObject({ name: "LlmConfigurationError", missingSetting: "OLLAMA_MODEL" });
     expect(request).not.toHaveBeenCalled();
   });
+  it("uses DeepSeek R1 8B for every local agent call even when a caller names another model", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("OLLAMA_MODEL", "deepseek-r1:8b");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "deepseek-test", created: 1, model: "deepseek-r1:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", request);
+    await invokeLLM({
+      model: "legacy-hosted-model",
+      messages: [{ role: "user", content: "test" }],
+      maxRetries: 0,
+    });
+    const payload = JSON.parse(request.mock.calls[0][1].body as string);
+    expect(payload.model).toBe("deepseek-r1:8b");
+    expect(request.mock.calls[0][1].headers).toEqual({ "content-type": "application/json" });
+  });
+
   it("uses the local Ollama OpenAI-compatible endpoint without an API key", async () => {
     vi.stubEnv("LLM_PROVIDER", "ollama");
     vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
