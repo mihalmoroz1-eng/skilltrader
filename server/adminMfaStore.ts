@@ -1,0 +1,198 @@
+import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { adminMfa, adminMfaChallenges } from "../drizzle/schema";
+import { getDb } from "./db";
+import {
+  createTotpProvisioningUri,
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateTotpSecret,
+  verifyTotpCode,
+  type EncryptedTotpSecret,
+} from "./adminTotp";
+
+const ADMIN_MFA_ID = "owner";
+const CHALLENGE_TTL_MS = 5 * 60_000;
+const CHALLENGE_MAX_ATTEMPTS = 5;
+
+function requireEncryptionKey(): Buffer {
+  const encoded = process.env.ADMIN_MFA_ENCRYPTION_KEY ?? "";
+  if (!/^[A-Za-z0-9+/]{43}=$/u.test(encoded)) {
+    throw new Error("ADMIN_MFA_ENCRYPTION_KEY must be a Base64-encoded 32-byte key");
+  }
+  const key = Buffer.from(encoded, "base64");
+  if (key.length !== 32 || key.toString("base64") !== encoded) {
+    throw new Error("ADMIN_MFA_ENCRYPTION_KEY must be a canonical Base64-encoded 32-byte key");
+  }
+  return key;
+}
+
+async function requireDatabase() {
+  const db = await getDb();
+  if (!db) throw new Error("Administrator MFA database is unavailable");
+  return db;
+}
+
+function hashChallenge(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+export type AdminMfaStatus = {
+  configured: boolean;
+  enabled: boolean;
+};
+
+export type AdminMfaChallenge = {
+  token: string;
+  expiresAt: number;
+};
+
+export class AdminMfaStore {
+  async status(): Promise<AdminMfaStatus> {
+    const db = await requireDatabase();
+    const rows = await db.select({ enabled: adminMfa.enabled })
+      .from(adminMfa)
+      .where(eq(adminMfa.id, ADMIN_MFA_ID))
+      .limit(1);
+    const enabled = rows.length === 1 && rows[0].enabled === 1;
+    return { configured: rows.length === 1, enabled };
+  }
+
+  async beginEnrollment(accountName: string, now = Date.now()) {
+    const db = await requireDatabase();
+    const secret = generateTotpSecret();
+    const encrypted = encryptTotpSecret(secret, requireEncryptionKey());
+    await db.insert(adminMfa).values({
+      id: ADMIN_MFA_ID,
+      secretCiphertext: encrypted.ciphertext,
+      secretNonce: encrypted.nonce,
+      secretAuthTag: encrypted.authTag,
+      enabled: 0,
+      lastAcceptedStep: -1,
+      createdAt: now,
+      updatedAt: now,
+    }).onDuplicateKeyUpdate({
+      set: {
+        secretCiphertext: encrypted.ciphertext,
+        secretNonce: encrypted.nonce,
+        secretAuthTag: encrypted.authTag,
+        enabled: 0,
+        lastAcceptedStep: -1,
+        updatedAt: now,
+      },
+    });
+
+    return {
+      secret,
+      provisioningUri: createTotpProvisioningUri(secret, accountName),
+    };
+  }
+
+  async confirmEnrollment(code: string, now = Date.now()): Promise<boolean> {
+    const db = await requireDatabase();
+    const rows = await db.select()
+      .from(adminMfa)
+      .where(eq(adminMfa.id, ADMIN_MFA_ID))
+      .limit(1);
+    if (rows.length !== 1 || rows[0].enabled !== 0) return false;
+
+    const secret = decryptTotpSecret({
+      ciphertext: rows[0].secretCiphertext,
+      nonce: rows[0].secretNonce,
+      authTag: rows[0].secretAuthTag,
+    }, requireEncryptionKey());
+    const step = verifyTotpCode(secret, code, now);
+    if (step === null) return false;
+
+    const result = await db.update(adminMfa)
+      .set({ enabled: 1, lastAcceptedStep: step, updatedAt: now })
+      .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 0)));
+    return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+  }
+
+  async verifyAndConsumeCode(code: string, now = Date.now()): Promise<boolean> {
+    const db = await requireDatabase();
+    const rows = await db.select()
+      .from(adminMfa)
+      .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 1)))
+      .limit(1);
+    if (rows.length !== 1) return false;
+
+    const record = rows[0];
+    const secret = decryptTotpSecret({
+      ciphertext: record.secretCiphertext,
+      nonce: record.secretNonce,
+      authTag: record.secretAuthTag,
+    }, requireEncryptionKey());
+    const step = verifyTotpCode(secret, code, now, {
+      lastAcceptedStep: record.lastAcceptedStep,
+    });
+    if (step === null) return false;
+
+    const result = await db.update(adminMfa)
+      .set({ lastAcceptedStep: step, updatedAt: now })
+      .where(and(
+        eq(adminMfa.id, ADMIN_MFA_ID),
+        eq(adminMfa.enabled, 1),
+        lt(adminMfa.lastAcceptedStep, step),
+      ));
+    return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+  }
+
+  async createLoginChallenge(now = Date.now()): Promise<AdminMfaChallenge> {
+    const db = await requireDatabase();
+    const token = randomBytes(32).toString("base64url");
+    const expiresAt = now + CHALLENGE_TTL_MS;
+    await db.insert(adminMfaChallenges).values({
+      tokenHash: hashChallenge(token),
+      attemptCount: 0,
+      expiresAt,
+      createdAt: now,
+    });
+    return { token, expiresAt };
+  }
+
+  async verifyLoginChallenge(token: string, code: string, now = Date.now()): Promise<boolean> {
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(token)) return false;
+    const db = await requireDatabase();
+    const tokenHash = hashChallenge(token);
+    const rows = await db.select()
+      .from(adminMfaChallenges)
+      .where(and(
+        eq(adminMfaChallenges.tokenHash, tokenHash),
+        gt(adminMfaChallenges.expiresAt, now),
+        lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
+      ))
+      .limit(1);
+    if (rows.length !== 1) return false;
+
+    const accepted = await this.verifyAndConsumeCode(code, now);
+    if (!accepted) {
+      await db.update(adminMfaChallenges)
+        .set({ attemptCount: sql`${adminMfaChallenges.attemptCount} + 1` })
+        .where(and(
+          eq(adminMfaChallenges.tokenHash, tokenHash),
+          lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
+        ));
+      return false;
+    }
+
+    const deleted = await db.delete(adminMfaChallenges)
+      .where(and(
+        eq(adminMfaChallenges.tokenHash, tokenHash),
+        gt(adminMfaChallenges.expiresAt, now),
+        lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
+      ));
+    return Number((deleted as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+  }
+
+  async discardPendingEnrollment(now = Date.now()): Promise<void> {
+    const db = await requireDatabase();
+    await db.delete(adminMfa)
+      .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 0)));
+    await db.delete(adminMfaChallenges)
+      .where(lt(adminMfaChallenges.expiresAt, now));
+  }
+}
+
+export const adminMfaStore = new AdminMfaStore();
