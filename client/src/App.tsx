@@ -167,17 +167,19 @@ function MfaSetupPanel() {
     onError: mutationError => setError(mutationError.message),
   });
 
-  if (status.isLoading || status.isError || !status.data) return null;
+  const mfaEnabled = recoveryCodes !== null || status.data?.enabled === true;
+  if (!recoveryCodes && (status.isLoading || status.isError || !status.data)) return null;
 
   return (
     <details className="fixed bottom-4 right-4 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-card/95 p-3 text-card-foreground shadow-xl backdrop-blur">
       <summary className="cursor-pointer text-sm font-medium">
-        Защита аккаунта · {status.data.enabled ? "MFA включена" : "MFA не настроена"}
+        Защита аккаунта · {mfaEnabled ? "MFA включена" : "MFA не настроена"}
       </summary>
       <div className="mt-3 space-y-3 text-sm">
-        {status.data.enabled ? (
+        {mfaEnabled ? (
           <>
             <p className="text-emerald-500">Второй фактор включён. При следующем входе потребуется одноразовый код или резервный код.</p>
+            {recoveryCodes && <p className="text-xs text-muted-foreground">После сохранения резервных кодов обновите страницу и войдите заново: прежние административные сессии отозваны.</p>}
             <p className="text-xs text-muted-foreground">Резервные коды позволяют войти, если приложение-аутентификатор недоступно. Новая генерация заменит предыдущий набор.</p>
             <form
               onSubmit={event => {
