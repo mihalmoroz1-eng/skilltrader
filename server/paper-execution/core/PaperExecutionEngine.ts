@@ -87,6 +87,7 @@ export const PAPER_SIGNAL_EVENT_TYPES = [
   "signal_recorded",
   "signal_accepted",
   "signal_dismissed",
+  "signal_consumed",
   "signal_expired",
   "signal_superseded",
 ] as const;
