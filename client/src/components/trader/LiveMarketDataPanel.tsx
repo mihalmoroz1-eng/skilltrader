@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, RefreshCw, ShieldCheck } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import "./LiveMarketDataPanel.css";
@@ -27,6 +27,11 @@ const INTERVALS = [
   { value: "1M", label: "1мес" },
 ] as const;
 type MarketInterval = (typeof INTERVALS)[number]["value"];
+type StreamCandle = {
+  openTime: number; closeTime: number; open: string; high: string; low: string;
+  close: string; volume: string; quoteVolume: string; tradeCount: number;
+};
+type StreamStatus = "connecting" | "live" | "reconnecting" | "degraded" | "disconnected";
 
 function formatDecimal(value: string): string {
   const [whole, fraction] = value.split(".");
@@ -64,6 +69,8 @@ export default function LiveMarketDataPanel() {
   const [exchange, setExchange] = useState<"binance" | "okx" | "bybit" | "kucoin">("binance");
   const [symbol, setSymbol] = useState<(typeof SYMBOLS)[number]["value"]>("BTCUSDT");
   const [interval, setInterval] = useState<MarketInterval>("15m");
+  const [streamCandles, setStreamCandles] = useState<StreamCandle[]>([]);
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>("disconnected");
   const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
   const request = useMemo(() => ({ symbol, interval, limit: 96, exchange }), [symbol, interval, exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
@@ -81,8 +88,54 @@ export default function LiveMarketDataPanel() {
     refetchOnWindowFocus: true,
   });
 
+  useEffect(() => {
+    setStreamCandles([]);
+    if (OFFLINE_MODE || !auth.data || exchange !== "binance") {
+      setStreamStatus("disconnected");
+      return;
+    }
+    setStreamStatus("connecting");
+    const params = new URLSearchParams({ exchange, symbol, interval });
+    const source = new EventSource("/api/market-stream?" + params.toString());
+    const readEvent = (event: Event): Record<string, unknown> | null => {
+      try { return JSON.parse((event as MessageEvent<string>).data) as Record<string, unknown>; }
+      catch { return null; }
+    };
+    const onStatus = (event: Event) => {
+      const status = readEvent(event)?.status;
+      if (status === "connecting" || status === "live" || status === "reconnecting" || status === "degraded") setStreamStatus(status);
+      else if (status === "stopped") setStreamStatus("disconnected");
+    };
+    const onCandle = (event: Event) => {
+      const candle = readEvent(event)?.candle as StreamCandle | undefined;
+      if (!candle || !Number.isSafeInteger(candle.openTime) || !Number.isSafeInteger(candle.closeTime) ||
+          typeof candle.open !== "string" || typeof candle.high !== "string" || typeof candle.low !== "string" ||
+          typeof candle.close !== "string" || typeof candle.volume !== "string" ||
+          typeof candle.quoteVolume !== "string" || !Number.isSafeInteger(candle.tradeCount)) return;
+      setStreamCandles(current => {
+        const merged = new Map(current.map(item => [item.openTime, item]));
+        merged.set(candle.openTime, candle);
+        return [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-96);
+      });
+      setStreamStatus("live");
+    };
+    source.addEventListener("status", onStatus);
+    source.addEventListener("candle", onCandle);
+    source.addEventListener("gap", () => setStreamStatus("degraded"));
+    source.onerror = () => setStreamStatus("reconnecting");
+    return () => source.close();
+  }, [auth.data, exchange, symbol, interval]);
+
+  const displayCandles = useMemo(() => {
+    if (!query.data) return [];
+    if (exchange !== "binance" || streamCandles.length === 0) return query.data.candles;
+    const merged = new Map(query.data.candles.map(candle => [candle.openTime, candle]));
+    for (const candle of streamCandles) merged.set(candle.openTime, candle);
+    return [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-96);
+  }, [query.data, exchange, streamCandles]);
+
   const chart = useMemo(() => {
-    const sourceCandles = query.data?.candles.slice(-60) ?? [];
+    const sourceCandles = displayCandles.slice(-60);
     const values = sourceCandles.map((candle) => ({
       open: Number(candle.open),
       high: Number(candle.high),
@@ -118,7 +171,7 @@ export default function LiveMarketDataPanel() {
         };
       }),
     };
-  }, [query.data]);
+  }, [displayCandles]);
 
   if (OFFLINE_MODE) {
     return (
@@ -181,7 +234,7 @@ export default function LiveMarketDataPanel() {
   }
 
   const data = query.data;
-  const latest = data?.candles[data.candles.length - 1];
+  const latest = displayCandles[displayCandles.length - 1];
   const latestIndicator = data?.indicators[data.indicators.length - 1];
   const latestCandleClosed = latest ? latest.closeTime < Date.now() : false;
   const qualityLabel = data?.quality.status === "ready"
@@ -196,7 +249,11 @@ export default function LiveMarketDataPanel() {
     : null;
   const statusText = query.error
     ? "ОШИБКА ОБНОВЛЕНИЯ"
-    : data?.freshness === "cached"
+    : exchange === "binance" && streamStatus === "live"
+      ? "WEBSOCKET LIVE"
+      : exchange === "binance" && streamStatus === "reconnecting"
+        ? "ПЕРЕПОДКЛЮЧЕНИЕ"
+        : data?.freshness === "cached"
       ? "СЕРВЕРНЫЙ КЭШ"
       : data
         ? "ПОЛУЧЕНО С БИРЖИ"
@@ -328,7 +385,7 @@ export default function LiveMarketDataPanel() {
           <div className="live-market-footer">
             <span>{data.quality.closedCandleCount} закрытых свечей · {data.quality.gapCount} пропусков · {data.quality.continuousSegments} сегм.</span>
             <span>{latestCandleClosed ? "Последняя свеча закрыта" : "Последняя свеча ещё формируется"}</span>
-            <span>REST read-only · обновление каждые 30 секунд</span>
+            <span>{exchange === "binance" && streamStatus === "live" ? "WebSocket read-only · потоковые свечи" : exchange === "binance" ? "WebSocket: " + streamStatus + " · REST резерв каждые 30 секунд" : "REST read-only · обновление каждые 30 секунд"}</span>
           </div>
         </>
       )}
