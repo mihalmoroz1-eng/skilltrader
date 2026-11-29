@@ -146,7 +146,11 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       heartbeatTimer = setTimeout(() => {
         heartbeatTimer = null;
         if (disposed || current !== socket) return;
-        try { socket.send("ping"); } catch { scheduleReconnect(); return; }
+        try { socket.send("ping"); } catch {
+          try { socket.close(); } catch { /* ignore */ }
+          scheduleReconnect();
+          return;
+        }
         heartbeatTimeout = setTimeout(() => {
           heartbeatTimeout = null;
           if (!disposed && current === socket) {
@@ -241,6 +245,7 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       socket.onopen = () => {
         if (disposed || current !== socket) { try { socket.close(); } catch { /* ignore */ } return; }
         opened = true;
+        clearTimeout(timeout);
         socket.send(subscription);
         armHeartbeat(socket);
       };
