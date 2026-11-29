@@ -15,9 +15,10 @@ The server supports:
 
 - `LLM_PROVIDER=ollama` (default)
 - `OLLAMA_API_URL=http://127.0.0.1:11434/v1`
-- `OLLAMA_MODEL=deepseek-r1:8b` (default)
+- `OLLAMA_MODEL=deepseek-r1:8b` (default primary model)
+- `OLLAMA_CRITIC_MODEL=qwen3:8b` (default independent Critic model)
 
-The provider sends requests to `/chat/completions`, omits the Authorization header, maps the completion token limit to `max_tokens`, and does not send provider-specific reasoning fields. The model tag is mandatory; the server does not silently download model weights.
+The provider sends requests to `/chat/completions`, omits the Authorization header, maps the completion token limit to `max_tokens`, and does not send provider-specific reasoning fields. The primary model handles all roles except Critic; Critic is explicitly routed to the separately configured Qwen model. The server does not silently download model weights or fall back between models.
 
 Example local setup:
 
@@ -27,11 +28,14 @@ ollama --version
 
 # Download a model only after reviewing that model's own license and hardware requirements.
 $env:OLLAMA_MODEL = "deepseek-r1:8b"
+$env:OLLAMA_CRITIC_MODEL = "qwen3:8b"
 ollama pull $env:OLLAMA_MODEL
+ollama pull $env:OLLAMA_CRITIC_MODEL
 
 $env:LLM_PROVIDER = "ollama"
 $env:OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
 $env:OLLAMA_MODEL = "deepseek-r1:8b"
+$env:OLLAMA_CRITIC_MODEL = "qwen3:8b"
 
 pnpm test
 pnpm check
