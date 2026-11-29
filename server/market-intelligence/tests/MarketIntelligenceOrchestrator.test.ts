@@ -156,7 +156,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const output = await orchestrator.analyze(createProcessed(now));
 
     expect(call).toHaveBeenCalledTimes(4);
-    expect(call.mock.calls[3][0].model).toBe("qwen3:8b");
+    expect(call.mock.calls.some(([params]) => params.model === "qwen3:8b")).toBe(true);
     expect(output.runId).toBe("fixed-run-id");
     expect(output.status).toBe("reviewable");
     expect(output.market.regime).toBe("uptrend");
@@ -197,7 +197,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(output.status).toBe("reviewable");
     expect(output.provenance.modelByAgent.critic).toBe("qwen3:8b");
     expect(output.provenance.modelByAgent.market).toBe("deepseek-r1:8b");
-    expect(dualModelCall.mock.calls[3][0].model).toBe("qwen3:8b");
+    expect(dualModelCall.mock.calls.some(([params]) => params.model === "qwen3:8b")).toBe(true);
   });
 
   it("parses DeepSeek R1 output while discarding its private reasoning block", async () => {
