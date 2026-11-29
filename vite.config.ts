@@ -12,6 +12,8 @@ import { publicPlatformScript } from "./server/_core/publicConfig";
 // =============================================================================
 
 const PROJECT_ROOT = import.meta.dirname;
+const rawBuildNumber = process.env.GITHUB_RUN_NUMBER ?? process.env.BUILD_NUMBER ?? "local";
+const appBuildNumber = /^[A-Za-z0-9._-]{1,32}$/.test(rawBuildNumber) ? rawBuildNumber : "local";
 const LOG_DIR = path.join(PROJECT_ROOT, ".manus-logs");
 const MAX_LOG_SIZE_BYTES = 1 * 1024 * 1024; // 1MB per log file
 const TRIM_TARGET_BYTES = Math.floor(MAX_LOG_SIZE_BYTES * 0.6); // Trim to 60% to avoid constant re-trimming
@@ -171,6 +173,7 @@ function vitePluginPublicPlatformConfig(): Plugin {
 const plugins = [vitePluginPublicPlatformConfig(), react(), tailwindcss(), jsxLocPlugin(), vitePluginManusDebugCollector()];
 
 export default defineConfig({
+  define: { __APP_BUILD_NUMBER__: JSON.stringify(appBuildNumber) },
   plugins,
   resolve: {
     alias: {
