@@ -20,6 +20,7 @@ import { askTraderAssistant, TraderAssistantPipelineOutputError, traderAssistant
 import { BinanceSpotProvider, MarketDataProviderError } from "./market-data/providers/BinanceSpotProvider";
 import { OkxSpotProvider } from "./market-data/providers/OkxSpotProvider";
 import { BybitSpotProvider } from "./market-data/providers/BybitSpotProvider";
+import { KucoinSpotProvider } from "./market-data/providers/KucoinSpotProvider";
 import { MarketDataNormalizationError } from "./market-data/core/MarketDataNormalizer";
 import { MarketDataValidationError } from "./market-data/core/MarketDataValidator";
 import { MarketDataProcessingError, processMarketData } from "./market-data/core/MarketDataProcessor";
@@ -65,6 +66,7 @@ const marketDataServices = {
   binance: marketDataService,
   okx: new MarketDataService(new OkxSpotProvider()),
   bybit: new MarketDataService(new BybitSpotProvider()),
+  kucoin: new MarketDataService(new KucoinSpotProvider()),
 };
 const historicalDataService = new HistoricalDataIngestionService(
   new BinanceSpotHistoricalProvider(), new DrizzleHistoricalCandleStore(),

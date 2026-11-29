@@ -129,6 +129,41 @@ describe("protected market data tRPC query", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+
+  it("fetches public KuCoin Spot candles when the exchange is selected", async () => {
+    const kucoinRows = [["1700000000", "100", "103", "105", "99", "12.5", "1287.5"]];
+    const request = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
+      code: "200000", data: kucoinRows,
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const result = await createCaller("market-data-kucoin-user").marketData.candles({
+      symbol: "BTCUSDT", interval: "1m", limit: 1, exchange: "kucoin",
+    });
+    expect(result.source).toBe("kucoin-spot");
+    expect(result.candles[0].quoteVolume).toBe("1287.5");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(String(request.mock.calls[0][0])).toContain("symbol=BTC-USDT");
+    expect(String(request.mock.calls[0][0])).toContain("type=1min");
+  });
+
+  it("runs technical analysis on the selected KuCoin public source", async () => {
+    const base = Math.floor(Date.now() / 1000) - 96 * 900;
+    const rows = Array.from({ length: 96 }, (_, index) => {
+      const open = String(100 + index / 10);
+      return [String(base + index * 900), open, open, String(Number(open) + 1), String(Number(open) - 1), "1", "100"];
+    }).reverse();
+    const request = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
+      code: "200000", data: rows,
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const result = await createCaller("market-data-kucoin-analysis-user").marketData.analysis({
+      symbol: "BTCUSDT", interval: "15m", limit: 96, exchange: "kucoin",
+    });
+    expect(result.source).toBe("kucoin-spot");
+    expect(result.candles).toHaveLength(96);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("requires an authenticated user", async () => {
     await expect(createCaller(null).marketData.candles({ symbol: "TST2USDT", interval: "1m", limit: 1 }))
       .rejects.toMatchObject({ code: "UNAUTHORIZED" });

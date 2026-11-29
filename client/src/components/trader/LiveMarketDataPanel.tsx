@@ -39,8 +39,8 @@ function StatusLine({ children, tone = "muted" }: { children: ReactNode; tone?: 
 }
 
 export default function LiveMarketDataPanel() {
-  const [exchange, setExchange] = useState<"binance" | "okx" | "bybit">("binance");
-  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : "Binance Spot";
+  const [exchange, setExchange] = useState<"binance" | "okx" | "bybit" | "kucoin">("binance");
+  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
   const request = useMemo(() => ({ ...REQUEST, exchange }), [exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
@@ -169,10 +169,11 @@ export default function LiveMarketDataPanel() {
         <div className="live-market-actions">
           <label className="live-market-exchange-select">
             <span>БИРЖА</span>
-            <select value={exchange} onChange={(event) => setExchange(event.currentTarget.value as "binance" | "okx" | "bybit")} aria-label="Выбрать биржу">
+            <select value={exchange} onChange={(event) => setExchange(event.currentTarget.value as "binance" | "okx" | "bybit" | "kucoin")} aria-label="Выбрать биржу">
               <option value="binance">Binance Spot</option>
               <option value="okx">OKX Spot</option>
               <option value="bybit">Bybit Spot</option>
+              <option value="kucoin">KuCoin Spot</option>
             </select>
           </label>
           <StatusLine tone={query.error ? "warning" : data ? "good" : "muted"}>

@@ -15,6 +15,10 @@ describe("market data request schema", () => {
     expect(marketDataRequestSchema.parse({ symbol: "BTCUSDT", interval: "15m", exchange: "bybit" }).exchange).toBe("bybit");
   });
 
+  it("accepts KuCoin as an explicit public Spot source", () => {
+    expect(marketDataRequestSchema.parse({ symbol: "BTCUSDT", interval: "15m", exchange: "kucoin" }).exchange).toBe("kucoin");
+  });
+
   it("rejects malformed symbols, unsupported intervals and excessive limits", () => {
     expect(() => marketDataRequestSchema.parse({ symbol: "BTC/USDT", interval: "1m" })).toThrow();
     expect(() => marketDataRequestSchema.parse({ symbol: "BTCUSDT", interval: "2w" })).toThrow();
