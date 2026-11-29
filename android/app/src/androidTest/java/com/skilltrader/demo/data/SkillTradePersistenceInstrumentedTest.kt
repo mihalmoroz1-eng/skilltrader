@@ -208,6 +208,32 @@ class SkillTradePersistenceInstrumentedTest {
     }
 
     @Test
+    fun dailyLossHaltResetsAtNextUtcDay() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.0148")
+
+            val bitcoin = database.marketDao().findInstrument("BTCUSDT")!!
+            database.marketDao().replaceAll(listOf(bitcoin.copy(lastPrice = "45000")))
+            assertEquals("DAILY_LOSS", paperRepository.evaluateRiskLimits().haltReason)
+
+            val haltedAccount = database.paperDao().findAccount()!!
+            database.paperDao().updateAccount(haltedAccount.copy(riskDayKey = "2000-01-01"))
+            val nextDayAccount = paperRepository.evaluateRiskLimits()
+
+            assertTrue(!nextDayAccount.tradingHalted)
+            assertEquals(null, nextDayAccount.haltReason)
+            assertTrue(nextDayAccount.dailyStartEquity != null)
+            assertTrue(nextDayAccount.riskDayKey != "2000-01-01")
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun portfolioDrawdownLimitPersistsAsTradingHalt() = runBlocking {
         val database = newInMemoryDatabase()
         try {
