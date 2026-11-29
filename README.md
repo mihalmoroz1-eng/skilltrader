@@ -1,6 +1,32 @@
 # SkillTrader — AI Trading Research & PAPER Workstation
 
-SkillTrader is a Russian-first trading research and simulation application. It combines a synthetic learning terminal, public read-only crypto market data, structured AI market analysis, deterministic strategy research, and an owner-controlled virtual PAPER ledger.
+> **SkillTrader — исследовательская платформа для анализа крипторынка, AI-аналитики и безопасной проверки торговых идей без реальных ордеров.**
+
+SkillTrader объединяет рыночные данные из публичных API бирж, технический анализ, специализированных AI-агентов, тестирование стратегий на исторических данных и виртуальный PAPER-портфель. Проект предназначен для изучения рынка, проверки гипотез и оценки рисков до принятия человеком каких-либо решений.
+
+**Главное назначение:** дать владельцу единое рабочее место, в котором можно наблюдать за рынком, получать структурированный анализ AI-агентов, сравнивать торговые стратегии и проверять сценарии на виртуальном счёте — без передачи биржевых торговых ключей и без риска отправить реальный ордер.
+
+### Что входит в SkillTrader
+
+- **Market Intelligence:** публичные рыночные данные Spot и контекст Futures от Binance, OKX, Bybit и KuCoin.
+- **AI Trading Brain:** специализированные роли Market, Strategy, Risk, Critic, Bull, Bear, Research и Strategy Author. Локальный inference предусмотрен через Ollama: DeepSeek-R1:8b и Qwen3:8b.
+- **Strategy Factory и Backtesting:** исследование стратегий, исторические тесты, walk-forward и стресс-анализ.
+- **Signal Review:** проверка аналитических кандидатов; сигнал не является приказом на сделку.
+- **PAPER:** виртуальный портфель с детерминированными ограничениями риска и журналом операций.
+- **Android:** отдельная офлайн DEMO-сборка для знакомства с интерфейсом.
+
+### Скриншоты и демонстрация
+
+**Рабочее пространство на компьютере**
+
+![SkillTrader — desktop screenshot](docs/demo/desktop.png)
+
+**Мобильный интерфейс**
+
+![SkillTrader — mobile screenshot](docs/demo/mobile.png)
+
+[▶ Открыть демонстрационный ролик SkillTrader (MP4)](skill-trader-presentation.mp4)
+
 
 **Trading boundary:** DEMO and PAPER only. Exchange integrations are public-data/read-only. The application does not store exchange trading keys, query private exchange accounts, submit real exchange orders, withdraw funds, or provide a LIVE trading mode.
 
@@ -155,9 +181,7 @@ Read [Private single-owner release](docs/private-single-owner-release.md), [MFA 
 
 ## Screenshots and demo
 
-- [Desktop screenshot](docs/demo/desktop.png)
-- [Mobile screenshot](docs/demo/mobile.png)
-- [Short presentation video](skill-trader-presentation.mp4)
+The screenshots and MP4 presentation are embedded in the Russian project overview near the top of this README.
 
 ## Contributing and license
 
