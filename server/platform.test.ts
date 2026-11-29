@@ -85,6 +85,7 @@ describe("current platform integration", () => {
     expect(request.mock.calls[0][1].headers).toEqual({ "content-type": "application/json" });
     const payload = JSON.parse(request.mock.calls[0][1].body as string);
     expect(payload).toMatchObject({ model: "qwen3:8b", max_tokens: 256 });
+    expect(payload).not.toHaveProperty("tool_choice");
     expect(payload).not.toHaveProperty("max_completion_tokens");
     expect(payload).not.toHaveProperty("reasoning");
   });
