@@ -404,7 +404,7 @@ export default function Home() {
             <div className="panel news-placeholder"><div className="bottom-info-icon amber"><Newspaper size={16} /></div><div><strong>Монитор новостей</strong><p>Внешняя новостная лента не подключена. Здесь можно подключить выбранный источник событий.</p></div><span className="module-chip offline">НЕТ ИСТОЧНИКА</span></div>
             <CandleTimer timeframe={timeframe} />
           </section>
-          <footer className="page-footer"><span><span className="footer-brand">ST</span> Skill Trader · демо-прототип</span><span>Синтетические данные · без торговых рекомендаций</span><span className="footer-version">BUILD 0.1.0</span></footer>
+          <footer className="page-footer"><span><span className="footer-brand">ST</span> Skill Trader · демо-прототип</span><span>Синтетические данные · без торговых рекомендаций</span><span className="footer-version">BUILD 0.1.0 · #{__APP_BUILD_NUMBER__}</span></footer>
         </div>
       </main>
       {settingsOpen && <AccountSettingsModal settings={accountSettings} onClose={() => setSettingsOpen(false)} onSave={saveAccountSettings} />}
