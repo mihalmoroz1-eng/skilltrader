@@ -46,6 +46,9 @@ jobs:
           python -m pip install --upgrade playwright
           python -m playwright install --with-deps chromium
 
+      - name: Validate the recorder script
+        run: python -m py_compile scripts/record-demo.py
+
       - name: Build the actual Android DEMO web interface
         run: pnpm build:android-demo
 
