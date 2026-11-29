@@ -178,3 +178,105 @@
   .paper-settings-grid { grid-template-columns: 1fr; }
   .paper-account-summary strong { font-size: 14px; }
 }
+
+
+.paper-signal-expiry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -2px 0 0;
+  color: #8fa4be;
+  font-size: 9px;
+}
+
+.paper-signal-history,
+.paper-signal-events {
+  display: grid;
+  gap: 7px;
+}
+
+.paper-signal-history-row,
+.paper-signal-event-row {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid rgba(128, 159, 197, .13);
+  border-radius: 6px;
+  background: rgba(13, 26, 43, .42);
+}
+
+.paper-signal-history-main,
+.paper-signal-event-row > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.paper-signal-history-main > strong,
+.paper-signal-event-row strong {
+  color: #dce9f8;
+  font-size: 10px;
+}
+
+.paper-signal-state {
+  color: #8fa4be;
+  font-size: 9px;
+}
+
+.paper-signal-state.is-accepted { color: #7ce2b8; }
+.paper-signal-state.is-pending { color: #f0ca7a; }
+.paper-signal-state.is-expired,
+.paper-signal-state.is-dismissed,
+.paper-signal-state.is-superseded { color: #f1a0a0; }
+.paper-signal-state.is-consumed { color: #91c8ff; }
+
+.paper-signal-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-top: 6px;
+  color: #8fa4be;
+  font-size: 9px;
+}
+
+.paper-signal-history-row details {
+  margin-top: 6px;
+}
+
+.paper-signal-history-row details summary {
+  color: #8fa4be;
+  cursor: pointer;
+  font-size: 9px;
+}
+
+.paper-signal-history-row details p,
+.paper-signal-history-row details code {
+  display: block;
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+  color: #a9bfd7;
+  font-size: 9px;
+}
+
+.paper-signal-event-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.paper-signal-event-row > div {
+  justify-content: flex-start;
+}
+
+.paper-signal-event-row time,
+.paper-signal-event-row code {
+  color: #8fa4be;
+  font-size: 9px;
+}
+
+.paper-signal-event-row code {
+  overflow-wrap: anywhere;
+}
