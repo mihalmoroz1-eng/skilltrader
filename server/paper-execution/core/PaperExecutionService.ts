@@ -77,7 +77,7 @@ function inspectMarketQuote(
   if (dataAgeMs === null || dataAgeMs > PAPER_MAX_MARKET_DATA_AGE_MS) {
     return { ...base, status: "stale", reasonCode: "quote_stale" };
   }
-  const validDecimal = /^(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,18})?$/.test(snapshot.markPrice);
+  const validDecimal = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,18})?$/.test(snapshot.markPrice);
   const markPrice = Number(snapshot.markPrice);
   if (!validDecimal || !Number.isFinite(markPrice) || markPrice <= 0) {
     return { ...base, status: "unavailable", reasonCode: "invalid_mark_price" };
