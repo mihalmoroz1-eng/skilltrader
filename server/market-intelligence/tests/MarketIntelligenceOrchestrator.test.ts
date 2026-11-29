@@ -176,6 +176,26 @@ describe("trust-gated market intelligence orchestrator", () => {
     }
   });
 
+  it("parses DeepSeek R1 output while discarding its private reasoning block", async () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const baseCall = fakeModelCall();
+    const deepSeekCall = vi.fn(async (params: InvokeParams) => {
+      const response = await baseCall(params);
+      const content = response.choices[0].message.content;
+      response.choices[0].message.content =
+        "<think>private reasoning must never be surfaced</think>\\n" + String(content);
+      response.model = "deepseek-r1:8b";
+      return response;
+    });
+    const orchestrator = new MarketIntelligenceOrchestrator(deepSeekCall, () => now);
+    const output = await orchestrator.analyze(createProcessed(now));
+
+    expect(output.status).toBe("reviewable");
+    expect(output.provenance.modelByAgent.market).toBe("deepseek-r1:8b");
+    expect(output.noTradeSignalGenerated).toBe(true);
+    expect(output.noOrderExecuted).toBe(true);
+  });
+
   it("runs optional Bull and Bear agents without changing the default four-call path", async () => {
     const now = Date.UTC(2026, 10, 29, 12, 0, 0);
     const call = fakeModelCall();
