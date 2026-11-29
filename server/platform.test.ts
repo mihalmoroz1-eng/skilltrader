@@ -38,6 +38,36 @@ describe("current platform integration", () => {
       .rejects.toMatchObject({ name: "LlmConfigurationError", missingSetting });
     expect(request).not.toHaveBeenCalled();
   });
+  it("requires a local Ollama model without requesting a paid provider", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_MODEL", "");
+    const request = vi.fn(); vi.stubGlobal("fetch", request);
+    await expect(invokeLLM({ messages: [{ role: "user", content: "test" }] }))
+      .rejects.toMatchObject({ name: "LlmConfigurationError", missingSetting: "OLLAMA_MODEL" });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("uses the local Ollama OpenAI-compatible endpoint without an API key", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("OLLAMA_MODEL", "qwen3:8b");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "ollama-test", created: 1, model: "qwen3:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "{\\"ok\\":true}" }, finish_reason: "stop" }],
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", request);
+    await invokeLLM({
+      messages: [{ role: "user", content: "test" }],
+      maxCompletionTokens: 256,
+      reasoning: { effort: "low" },
+      maxRetries: 0,
+    });
+    expect(request.mock.calls[0][0]).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(request.mock.calls[0][1].headers).toEqual({ "content-type": "application/json" });
+    const payload = JSON.parse(request.mock.calls[0][1].body as string);
+    expect(payload).toMatchObject({ model: "qwen3:8b", max_tokens: 256 });
+    expect(payload).not.toHaveProperty("max_completion_tokens");
+    expect(payload).not.toHaveProperty("reasoning");
+  });
   it("forwards GPT completion-token caps and reasoning in the documented payload", async () => {
     vi.stubEnv("MANUS_API_URL", "https://api.example"); vi.stubEnv("MANUS_API_KEY", "test-only");
     const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
