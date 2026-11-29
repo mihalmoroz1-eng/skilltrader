@@ -22,7 +22,7 @@ This is a repository inspection, not a deployment or live-system test. Findings 
 - `DATABASE_URL` is optional at application startup; database access is created lazily. Without it, persistence-backed PAPER and historical-data operations cannot work.
 - The migration journal registers migrations `0000` through `0005`, including PAPER execution and market-data provenance.
 - Repository notes state that migrations `0004` and `0005` have not been applied to a real database. No live database migration or schema verification was performed in this audit.
-- `/api/health` does not test database connectivity. A green Docker health check therefore proves process liveness, not database readiness.
+- `/api/health` remains a process liveness check. A separate `/api/ready` endpoint now runs a bounded `SELECT 1` database probe and returns only `ready` or `not_ready`; it returns 503 when the DB is missing/unavailable and does not expose driver errors. This code has CI tests pending on the current branch head; it has not yet been verified against a real staging database.
 
 **Gate:** select an approved staging database, provision it, back it up, apply migrations in staging, then verify table/index definitions and transactional PAPER tests against that database. Do not run migrations against an unapproved or production database.
 
