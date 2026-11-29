@@ -100,3 +100,15 @@
 - [x] Backend/staging readiness audit recorded in `docs/backend-staging-readiness-audit.md` (2026-11-29): verified CI/container status and documented DB/migration, admin-centric auth, per-instance quotas, platform dependencies, monitoring and live-connectivity gates. No hosting, database, deployment, merge or trading actions were performed.
 
 - [x] Added a separate `/api/ready` readiness endpoint. `/api/health` remains a database-independent liveness signal; readiness returns only `{ status: "ready" }` or `{ status: "not_ready" }`, checks `SELECT 1` when `DATABASE_URL` is configured, returns 503 when DB is missing/unavailable, sets `Cache-Control: no-store`, and does not expose driver errors or connection details. Added HTTP tests for ready, unavailable and error cases. CI verification is pending for the current branch head.
+
+
+## Закрытый личный кабинет — решение владельца 2026-11-29
+
+- [x] Зафиксировано решение: первый hosted-релиз — закрытый личный кабинет одного владельца; публичной регистрации, приглашений и multi-user beta не будет. Спецификация: `docs/private-single-owner-release.md`.
+- [x] Проверена текущая реализация: `auth.login` проверяет единственный `SKILL_TRADER_ADMIN_EMAIL` + scrypt-хеш пароля; admin JWT подписывается выделенным `AUTH_SESSION_SECRET` (минимум 32 символа), TTL — 12 часов; cookie HttpOnly/Secure/SameSite=None; tRPC mutation защищены same-origin/Fetch Metadata guard; защищённые маршруты требуют admin session с совпадающим email.
+- [ ] Добавить route-level тесты отказа анонимным и не-admin сессиям для workspace, PAPER, сигналов, исторических данных, metrics и SSE; проверить login/expiry/logout и очистку cookie.
+- [ ] Зафиксировать процедуру безопасной генерации/ротации password hash и AUTH_SESSION_SECRET; не сохранять plaintext пароль или secrets в репозитории.
+- [ ] Решить политику MFA и восстановление доступа владельца до staging beta.
+- [ ] Оставить staging single-instance: login/rate limit хранятся в памяти процесса. Не масштабировать на несколько экземпляров до shared limiter или доказанного platform-level ограничения.
+- [ ] После выбора first-party hostname перепроверить SameSite/CORS на браузере и Android WebView с exact-origin allow-list.
+- [ ] Проверить login, session expiry, logout и denied-access на одобренном staging URL. Hosting, database, migrations, API deployment и online Android требуют отдельных разрешений.
