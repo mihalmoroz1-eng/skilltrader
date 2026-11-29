@@ -45,11 +45,13 @@ Debug builds use Google's official test AdMob app and ad-unit IDs. They must nev
 
 Create and securely back up an upload keystore on the developer's own computer. Never commit the keystore or passwords to Git.
 
-Generate a key with JDK keytool (it will prompt for passwords; do not put passwords in shell history):
+Generate a key with JDK keytool (it will prompt for passwords; do not put passwords in shell history). In PowerShell, store it outside the repository:
 
-    keytool -genkeypair -v -keystore skilltrade-upload.jks -alias skilltrade-upload -keyalg RSA -keysize 4096 -validity 10000
+    $keys = Join-Path $env:USERPROFILE "Documents\SkillTradeKeys"
+    New-Item -ItemType Directory -Force -Path $keys | Out-Null
+    keytool -genkeypair -v -keystore (Join-Path $keys "skilltrade-upload.jks") -alias skilltrade-upload -keyalg RSA -keysize 4096 -validity 10000
 
-Store the keystore outside the repository and keep a separate encrypted backup.
+Set SKILLTRADE_UPLOAD_STORE_FILE to the absolute path of this file. Store the keystore outside the repository and keep a separate encrypted backup. Never commit it, put it in a GitHub artifact, or send it in chat.
 
 Set these environment variables in the local release shell:
 
@@ -81,6 +83,24 @@ Linux release build:
 Expected AAB: android/app/build/outputs/bundle/release/app-release.aab.
 
 Keep the upload keystore and its backup separate from the Play App Signing key managed by Google Play. Do not upload signing material to GitHub Actions.
+
+## Upload to Google Play Internal testing
+
+The first app setup and first binary upload must be completed manually in Play Console. The Play app must exist, and its initial build must have been uploaded before Fastlane Supply can connect to it.
+
+For subsequent uploads, Fastlane Supply is an optional MIT-licensed command-line release tool. It is not an Android runtime dependency. Use Ruby 3.2+ and install a pinned release:
+
+    gem install fastlane -v 2.241.2
+    fastlane --version
+
+Create a Google Play Developer API service account in a Google Cloud project, enable the Google Play Developer API, invite the service account in Play Console → Users and permissions, and grant only the release permissions needed for Internal and Closed testing. Do not grant Production release permissions to this account. Save the downloaded JSON credential outside the repository; never commit or upload it.
+
+PowerShell example after the app has been created and its first build uploaded:
+
+    $env:PLAY_API_JSON = Join-Path $env:USERPROFILE "Documents\SkillTradeKeys\play-api.json"
+    fastlane supply --aab "android/app/build/outputs/bundle/release/app-release.aab" --track internal --package_name com.skilltrader.demo --json_key "$env:PLAY_API_JSON" --release_status draft --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
+
+This uploads a draft release to the Internal track; it does not promote to Closed or Production. Review the release in Play Console and manually complete the Internal release when ready. A service-account JSON file is a credential, not an ordinary configuration file; keep it in a user-only folder and remove it from any temporary build workspace after use.
 
 ## Ad behaviour
 
