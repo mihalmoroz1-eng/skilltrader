@@ -313,26 +313,27 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         });
       }
       const primaryEvidence = readPrimaryEvidence(primaryProcessed);
-      if (!primaryEvidence || primaryEvidence.riskBlocked ||
-          primaryEvidence.direction !== signal.direction ||
+      if (!primaryEvidence) {
+        return result("inconclusive", "primary_data_untrusted", checkedAt, {
+          confirmationIntervals,
+          evidence: primaryProcessed.quality,
+        });
+      }
+      if (primaryEvidence.riskBlocked) {
+        return result("rejected", "risk_gate_blocked", checkedAt, {
+          primaryDirection: primaryEvidence.direction,
+          confirmationIntervals,
+          evidence: primaryEvidence,
+        });
+      }
+      if (primaryEvidence.direction !== signal.direction ||
           signal.thesisCodes.length < 3 ||
           primaryEvidence.evidenceCodes.some(code => !signal.thesisCodes.includes(code))) {
-        return result(
-          primaryEvidence?.riskBlocked || primaryEvidence?.direction !== signal.direction
-            ? "rejected"
-            : "inconclusive",
-          primaryEvidence?.riskBlocked
-            ? "risk_gate_blocked"
-            : primaryEvidence?.direction !== signal.direction
-              ? "primary_thesis_changed"
-              : "primary_data_untrusted",
-          checkedAt,
-          {
-            primaryDirection: primaryEvidence?.direction ?? "INSUFFICIENT",
-            confirmationIntervals,
-            evidence: primaryProcessed.quality,
-          },
-        );
+        return result("rejected", "primary_thesis_changed", checkedAt, {
+          primaryDirection: primaryEvidence.direction,
+          confirmationIntervals,
+          evidence: primaryEvidence,
+        });
       }
 
       const confirmationProcessed = confirmationSnapshots.map((snapshot, index) =>
