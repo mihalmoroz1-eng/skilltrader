@@ -3,6 +3,7 @@ import { AlertTriangle, BrainCircuit, CheckCircle2, CircleAlert, Play, ShieldChe
 import { trpc } from "@/lib/trpc";
 import { appendSignalAuditEvent, readSignalAuditJournal } from "@/lib/signalAuditJournal";
 import type { SignalAuditEvent } from "@shared/signalValidation";
+import type { AgentMission } from "@shared/agentMissions";
 import "./MarketIntelligencePanel.css";
 
 const OFFLINE_MODE = import.meta.env.VITE_APP_MODE === "android-demo";
@@ -79,6 +80,23 @@ const CASE_STRENGTH_LABELS: Record<string, string> = {
   moderate: "Умеренный набор наблюдений",
   weak: "Слабый набор наблюдений",
   insufficient: "Недостаточно подтверждений",
+};
+const AGENT_LABELS: Record<AgentMission["agentId"], string> = {
+  market: "Market Agent",
+  strategy: "Strategy Context Agent",
+  risk: "Risk Context Agent",
+  critic: "Critic Agent",
+  bull: "Bull Case Agent",
+  bear: "Bear Case Agent",
+  research: "Research Agent",
+};
+const MISSION_STATUS_LABELS: Record<AgentMission["status"], string> = {
+  queued: "В очереди",
+  running: "Выполняется",
+  completed: "Завершена",
+  rejected: "Отклонена",
+  failed: "Ошибка",
+  cancelled: "Отменена",
 };
 const CHECK_STATE_LABELS: Record<string, string> = {
   passed: "Пройдено",
@@ -314,6 +332,47 @@ export default function MarketIntelligencePanel() {
                 : <span className="market-intelligence-none">Конфликтные коды не возвращены</span>}
             </AgentCard>
           </div>
+
+          <section className="market-agent-missions" aria-labelledby="market-agent-missions-title">
+            <div className="market-agent-missions-heading">
+              <div>
+                <div className="eyebrow">AGENT MISSION CONTROL</div>
+                <h3 id="market-agent-missions-title">Миссии текущего анализа</h3>
+                <p>Проверяемый журнал вызовов, промптов и отпечатков результата для этого запуска.</p>
+              </div>
+              <span>{data.agentMissions.length} / {includeBullBearDebate ? 6 : 4} выполнено</span>
+            </div>
+            <div className="market-agent-mission-list">
+              {data.agentMissions.map((mission) => (
+                <article className="market-agent-mission" key={mission.missionId}>
+                  <div className="market-agent-mission-main">
+                    <strong>{AGENT_LABELS[mission.agentId]}</strong>
+                    <span className={`mission-status is-${mission.status}`}>
+                      {MISSION_STATUS_LABELS[mission.status]}
+                    </span>
+                  </div>
+                  <div className="market-agent-mission-meta">
+                    <span>Вызовы: {mission.attemptCount}/{mission.attemptBudget}</span>
+                    <span>Модель: {mission.model ?? "не указана"}</span>
+                    <span>Prompt: {mission.promptVersion}</span>
+                  </div>
+                  <details>
+                    <summary>Детали миссии</summary>
+                    <dl>
+                      <div><dt>Mission ID</dt><dd>{mission.missionId}</dd></div>
+                      <div><dt>Источник SHA-256</dt><dd>{mission.sourceDigest}</dd></div>
+                      {mission.resultDigest && <div><dt>Результат SHA-256</dt><dd>{mission.resultDigest}</dd></div>}
+                      <div><dt>Начало</dt><dd>{mission.startedAt ? new Date(mission.startedAt).toLocaleString("ru-RU") : "—"}</dd></div>
+                      <div><dt>Завершение</dt><dd>{mission.finishedAt ? new Date(mission.finishedAt).toLocaleString("ru-RU") : "—"}</dd></div>
+                    </dl>
+                  </details>
+                </article>
+              ))}
+            </div>
+            <p className="market-agent-missions-note">
+              Здесь отображаются успешные миссии только текущего запроса. Постоянное серверное хранение истории агентов и планировщик задач ещё не подключены.
+            </p>
+          </section>
 
           {data.debate && (
             <section className="market-intelligence-debate" aria-labelledby="market-intelligence-debate-title">
