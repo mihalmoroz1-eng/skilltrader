@@ -108,8 +108,6 @@ export const appRouter = router({
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Неверный email или пароль." });
         }
         const email = input.email.trim().toLowerCase();
-        resetAdminLoginAttempts(ipKey);
-        resetAdminAccountLoginAttempts();
         let token: string;
         try {
           token = await sdk.createAdminSessionToken(email);
@@ -120,6 +118,8 @@ export const appRouter = router({
             message: "Вход временно недоступен: хранилище сессий не отвечает.",
           });
         }
+        resetAdminLoginAttempts(ipKey);
+        resetAdminAccountLoginAttempts();
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: ADMIN_SESSION_TTL_MS,
