@@ -21,13 +21,17 @@ All registry entries disable tools, private account data, trade-signal authority
 
 ## Local reasoning model
 
-- Default provider: Ollama local runtime; default model tag: `deepseek-r1:8b`.
-- The selected Ollama tag is the DeepSeek-R1-0528 Qwen3 8B build. It is the shared inference engine behind the eight specialized prompts, not an additional ninth role.
+- Default provider: Ollama local runtime.
+- `deepseek-r1:8b` is the primary reasoning model for Market, Strategy, Risk, Bull, Bear, Research and Strategy Author roles.
+- `qwen3:8b` is the independent secondary model for the Critic role. It checks the three core structured outputs against canonical server facts; it does not create signals or approve trading.
+- Model routing is explicit and allow-listed: callers cannot override the primary model with an arbitrary model name. The Critic can select only the configured `OLLAMA_CRITIC_MODEL`; all other local roles use `OLLAMA_MODEL`.
+- Both models are local Ollama weights. They are downloaded manually and are not bundled in the repository.
 - Each role keeps its own system prompt, input scope, output schema, timeout and one-call budget. Model output is parsed and checked against server-derived evidence allow-lists.
 - Ollama is local-only by default at `http://127.0.0.1:11434/v1`; no cloud key is needed. The model weights are downloaded manually and are not bundled in the repository.
 - Reasoning blocks such as `<think>...</think>` are discarded before any agent result or user-facing response is parsed.
 - Ollama's OpenAI-compatible chat endpoint does not support `tool_choice`; local requests omit it. No agent has tools configured, so no tool execution path is available.
-- If Ollama is unavailable or the model is missing, the agent call fails visibly; there is no silent fallback to a paid provider.
+- If Ollama is unavailable or either model is missing, the corresponding agent call fails visibly; there is no silent fallback to another model or paid provider.
+- This adds no model call to the existing market-intelligence budget: the Critic call is routed to Qwen instead of DeepSeek.
 
 ## Memory and audit model
 
