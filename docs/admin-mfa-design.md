@@ -12,12 +12,12 @@ Implemented on `feature/market-data-intelligence`:
 - AES-256-GCM encryption of TOTP secrets using a dedicated Base64-encoded 32-byte `ADMIN_MFA_ENCRYPTION_KEY`.
 - Database-backed MFA enrollment state and short-lived hashed login challenges (5-minute expiry, five failed attempts per challenge).
 - Password login requests a second factor after enrollment; only a verified TOTP or unused recovery code can complete that login.
-- Ten 128-bit recovery codes are generated on demand, stored as SHA-256 hashes, and consumed with an atomic update.
+- Ten 128-bit recovery codes are generated after enrollment, stored as SHA-256 hashes, and consumed with an atomic update. Regeneration requires both the current password and a fresh, unused TOTP code.
 - Owner UI supports manual secret/URI enrollment, TOTP confirmation, recovery-code generation, and a login second-factor screen.
 
 Not yet complete:
 - Local QR-code generation and automated browser/UI coverage.
-- Recovery-code regeneration requiring fresh password + current TOTP, and secure MFA rotation/recovery flows.
+- Secure MFA rotation and operator-assisted recovery procedures.
 - Dedicated account-wide MFA verification throttle distinct from the general login limiter.
 - Database/store concurrency tests, expiry/replay integration tests, and all CI gates passing on the latest branch head.
 - Staging verification and a verified database backup/restore procedure.
