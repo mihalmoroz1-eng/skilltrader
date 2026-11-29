@@ -57,6 +57,60 @@ class SkillTradePersistenceInstrumentedTest {
     }
 
     @Test
+    fun partialCloseKeepsRemainderAndAccumulatesRealizedPnl() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.001")
+            val position = database.paperDao().findOpenPositions().single()
+
+            paperRepository.closeDemoPositionPartially(position.id, "0.0005")
+
+            val partiallyClosed = database.paperDao().findPosition(position.id)
+            assertEquals("OPEN", partiallyClosed?.status)
+            assertEquals("0.0005", partiallyClosed?.quantity)
+            assertEquals("-0.10", partiallyClosed?.realizedPnl)
+            assertEquals("9966.22", database.paperDao().findAccount()?.cashBalance)
+            assertEquals("PAPER_PARTIAL_CLOSE", paperRepository.recentEvents.first().first().eventType)
+
+            paperRepository.closeDemoPosition(position.id)
+            val fullyClosed = database.paperDao().findPosition(position.id)
+            assertEquals("CLOSED", fullyClosed?.status)
+            assertEquals("-0.20", fullyClosed?.realizedPnl)
+            assertEquals("9999.79", database.paperDao().findAccount()?.cashBalance)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun partialCloseRejectsQuantityAboveOpenAmountWithoutMutation() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.001")
+            val position = database.paperDao().findOpenPositions().single()
+
+            var rejected = false
+            try {
+                paperRepository.closeDemoPositionPartially(position.id, "0.0011")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+
+            assertTrue("Cannot partially close more than the open quantity.", rejected)
+            assertEquals("0.001", database.paperDao().findPosition(position.id)?.quantity)
+            assertEquals("9932.65", database.paperDao().findAccount()?.cashBalance)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun stopLossClosesPositionWhenMarketPriceCrossesLevel() = runBlocking {
         val database = newInMemoryDatabase()
         try {
