@@ -20,6 +20,18 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
+/** Server-side revocation records for the single configured administrator. */
+export const adminSessions = mysqlTable("admin_sessions", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  email: varchar("email", { length: 320 }).notNull(),
+  expiresAt: bigint("expiresAt", { mode: "number", unsigned: true }).notNull(),
+  revokedAt: bigint("revokedAt", { mode: "number", unsigned: true }),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+}, table => ({
+  expiryIndex: index("admin_sessions_expires_at_idx").on(table.expiresAt),
+  emailIndex: index("admin_sessions_email_idx").on(table.email),
+}));
+
 /** Decimal exchange values are strings; no floating-point conversion is performed. */
 export const historicalCandles = mysqlTable("historical_candles", {
   id: bigint("id", { mode: "number", unsigned: true }).autoincrement().primaryKey(),
