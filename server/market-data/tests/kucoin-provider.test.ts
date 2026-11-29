@@ -27,10 +27,14 @@ describe("KuCoin Spot public provider", () => {
   it("paginates longer history by time range and deduplicates boundary candles", async () => {
     const now = Math.floor(Date.now() / 60_000) * 60_000;
     const firstPage = Array.from({ length: 500 }, (_, index) => {
-      const seconds = String(Math.floor((now - index * 60_000) / 1000));
+      const seconds = String(Math.floor((now - (index + 1) * 60_000) / 1000));
       return [seconds, "100", "101", "102", "99", "1", "100"];
     });
-    const secondPage = [[String(Math.floor((now - 500 * 60_000) / 1000)), "99", "100", "101", "98", "2", "199"]];
+    const boundary = String(Math.floor((now - 500 * 60_000) / 1000));
+    const secondPage = [
+      [boundary, "100", "101", "102", "99", "1", "100"],
+      [String(Math.floor((now - 501 * 60_000) / 1000)), "99", "100", "101", "98", "2", "199"],
+    ];
     const request = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: "200000", data: firstPage }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: "200000", data: secondPage }), { status: 200 }));
@@ -43,7 +47,8 @@ describe("KuCoin Spot public provider", () => {
     const firstUrl = new URL(String(request.mock.calls[0][0]));
     const secondUrl = new URL(String(request.mock.calls[1][0]));
     expect(Number(firstUrl.searchParams.get("startAt"))).toBeGreaterThan(Number(secondUrl.searchParams.get("startAt")));
-    expect(Number(secondUrl.searchParams.get("endAt"))).toBeLessThan(Number(firstUrl.searchParams.get("startAt")));
+    // Adjacent time windows intentionally share their boundary second; the provider deduplicates that candle.
+    expect(Number(secondUrl.searchParams.get("endAt"))).toBe(Number(firstUrl.searchParams.get("startAt")));
   });
 
   it("rejects unsupported intervals before network access", async () => {
