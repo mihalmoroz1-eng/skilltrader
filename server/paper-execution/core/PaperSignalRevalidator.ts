@@ -9,6 +9,14 @@ import {
   type MultiTimeframeSignalGate,
 } from "../../signal-validation/core/MultiTimeframeSignalGate";
 
+export const PAPER_SIGNAL_MARKET_DATA_SOURCES = [
+  "binance-spot",
+  "okx-spot",
+  "bybit-spot",
+  "kucoin-spot",
+] as const;
+export type PaperSignalMarketDataSource = (typeof PAPER_SIGNAL_MARKET_DATA_SOURCES)[number];
+
 const MAX_DATA_AGE_MS = 30_000;
 const MIN_CLOSED_CANDLES = 50;
 
@@ -45,6 +53,7 @@ export type PaperSignalRevalidationResult = {
 
 export interface PaperSignalMarketDataProvider {
   getCandles(
+    source: PaperSignalMarketDataSource,
     symbol: string,
     interval: string,
     limit?: number,
@@ -108,12 +117,13 @@ function inspectProcessedSnapshot(
   snapshot: MarketDataSnapshot,
   expectedSymbol: string,
   expectedInterval: MarketInterval,
+  expectedSource: PaperSignalMarketDataSource,
   checkedAt: number,
 ): ProcessedMarketData | null {
   if (
     snapshot.symbol !== expectedSymbol ||
     snapshot.interval !== expectedInterval ||
-    snapshot.source !== "binance-spot" ||
+    snapshot.source !== expectedSource ||
     (snapshot.freshness !== "live" && snapshot.freshness !== "cached") ||
     !Number.isSafeInteger(snapshot.fetchedAt) ||
     snapshot.fetchedAt < 0 ||
@@ -224,7 +234,7 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         requestStartedAt < signal.createdAt || requestStartedAt >= signal.expiresAt) {
       return result("rejected", "signal_expired", requestStartedAt);
     }
-    if (signal.marketDataSource !== "binance-spot") {
+    if (!(PAPER_SIGNAL_MARKET_DATA_SOURCES as readonly string[]).includes(signal.marketDataSource)) {
       return result("rejected", "unsupported_market_source", requestStartedAt);
     }
     if (!isMarketInterval(signal.interval)) {
@@ -240,7 +250,8 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
     }
 
     try {
-      const primarySnapshot = await this.marketData.getCandles(signal.symbol, interval, 100);
+      const source = signal.marketDataSource as PaperSignalMarketDataSource;
+      const primarySnapshot = await this.marketData.getCandles(source, signal.symbol, interval, 100);
       const primaryCheckedAt = this.now();
       if (!Number.isSafeInteger(primaryCheckedAt) || primaryCheckedAt < requestStartedAt || primaryCheckedAt < 0) {
         return result("inconclusive", "market_data_unavailable", requestStartedAt, {
@@ -255,6 +266,7 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         primarySnapshot,
         signal.symbol,
         interval,
+        source,
         primaryCheckedAt,
       );
       if (!initialPrimary) {
@@ -287,7 +299,7 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
       }
 
       const confirmationSnapshots = await Promise.all(
-        confirmationIntervals.map(item => this.marketData.getCandles(signal.symbol, item, 100)),
+        confirmationIntervals.map(item => this.marketData.getCandles(source, signal.symbol, item, 100)),
       );
       // Validate every snapshot against a timestamp captured after all network
       // responses; otherwise a slow confirmation request could reuse stale data.
@@ -305,6 +317,7 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         primarySnapshot,
         signal.symbol,
         interval,
+        source,
         checkedAt,
       );
       if (!primaryProcessed) {
@@ -337,7 +350,7 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
       }
 
       const confirmationProcessed = confirmationSnapshots.map((snapshot, index) =>
-        inspectProcessedSnapshot(snapshot, signal.symbol, confirmationIntervals[index], checkedAt),
+        inspectProcessedSnapshot(snapshot, signal.symbol, confirmationIntervals[index], source, checkedAt),
       );
       if (confirmationProcessed.some(item => item === null)) {
         return result("inconclusive", "multi_timeframe_insufficient", checkedAt, {
