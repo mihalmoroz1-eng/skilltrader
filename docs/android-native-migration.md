@@ -33,6 +33,12 @@ Linux:
 
 Expected debug APK: app/build/outputs/apk/debug/app-debug.apk.
 
+Run the on-device Room/PAPER integration suite on an API 36 emulator:
+
+    .\gradlew.bat --no-daemon connectedDebugAndroidTest
+
+The GitHub workflow runs this test using an x86_64 Google APIs emulator after enabling KVM.
+
 Debug builds use Google's official test AdMob app and ad-unit IDs. They must never be treated as monetized production builds.
 
 ## Release signing

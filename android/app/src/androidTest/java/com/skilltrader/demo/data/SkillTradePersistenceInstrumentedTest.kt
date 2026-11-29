@@ -1,0 +1,80 @@
+package com.skilltrader.demo.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.skilltrader.demo.data.local.SkillTradeDatabase
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SkillTradePersistenceInstrumentedTest {
+    private val context: Context
+        get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun jsonCatalogSeedsRoomAndPaperPositionSettlesLocally() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            val marketRepository = MarketRepository(context, database.marketDao())
+            marketRepository.seedDemoCatalogIfEmpty()
+
+            assertEquals(3, database.marketDao().countInstruments())
+            val bitcoin = database.marketDao().findInstrument("BTCUSDT")
+            assertNotNull(bitcoin)
+            assertEquals("SYNTHETIC_DEMO", bitcoin?.dataMode)
+            assertEquals("67250", bitcoin?.lastPrice)
+
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            assertEquals("10000.00", database.paperDao().findAccount()?.cashBalance)
+
+            paperRepository.openDemoPosition("BTCUSDT", "0.001")
+            val opened = database.paperDao().observeOpenPositions().first().single()
+            assertEquals("0.001", opened.quantity)
+            assertEquals("9932.75", database.paperDao().findAccount()?.cashBalance)
+
+            paperRepository.closeDemoPosition(opened.id)
+            assertTrue(database.paperDao().observeOpenPositions().first().isEmpty())
+
+            val closed = database.paperDao().findPosition(opened.id)
+            assertEquals("CLOSED", closed?.status)
+            assertEquals("0.00", closed?.realizedPnl)
+            assertEquals("10000.00", database.paperDao().findAccount()?.cashBalance)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun oversizedPaperPositionIsRejectedWithoutChangingAccount() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+
+            var rejected = false
+            try {
+                paperRepository.openDemoPosition("BTCUSDT", "0.02")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+
+            assertTrue("Position above 10% of starting balance must be rejected.", rejected)
+            assertTrue(database.paperDao().observeOpenPositions().first().isEmpty())
+            assertEquals("10000.00", database.paperDao().findAccount()?.cashBalance)
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun newInMemoryDatabase(): SkillTradeDatabase =
+        Room.inMemoryDatabaseBuilder(context, SkillTradeDatabase::class.java).build()
+}
