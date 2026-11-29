@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { TRADER_ASSISTANT_MODEL } from "@shared/traderAssistant";
+import { AI_AGENT_REGISTRY } from "@shared/agentRegistry";
 import {
   RESEARCH_EVIDENCE_CODES, RESEARCH_RISK_FLAGS, researchAgentOutputSchema,
   type ResearchAgentOutput,
@@ -221,6 +222,7 @@ export class ResearchAgent {
     const facts = buildFacts(processed, futures, now);
     let response: InvokeResult;
     try {
+      const definition = AI_AGENT_REGISTRY.research;
       response = await this.modelCall({
         model: TRADER_ASSISTANT_MODEL,
         messages: [
@@ -230,12 +232,12 @@ export class ResearchAgent {
             JSON.stringify(facts),
           ].join("\n") },
         ] as Message[],
-        maxCompletionTokens: 220,
-        timeoutMs: 20_000,
-        maxRetries: 0,
+        maxCompletionTokens: definition.maxCompletionTokens,
+        timeoutMs: definition.timeoutMs,
+        maxRetries: definition.maxRetries,
         reasoning: { effort: "low" },
         responseFormat: RESPONSE_FORMAT,
-        toolChoice: "none",
+        toolChoice: definition.toolsAllowed ? "auto" : "none",
       });
     } catch (error) {
       throw new ResearchAgentCallError(error);
@@ -268,6 +270,7 @@ export class ResearchAgent {
         futuresFetchedAt: futures.fetchedAt,
         generatedAt: now,
         model: response.model || TRADER_ASSISTANT_MODEL,
+        promptVersion: AI_AGENT_REGISTRY.research.promptVersion,
         evidenceDigest,
         researchDigest,
       },
