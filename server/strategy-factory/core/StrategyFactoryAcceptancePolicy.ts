@@ -53,6 +53,7 @@ export type StrategyFactoryAcceptancePolicyInput = {
       windowCount: number;
       medianValidationReturnPct: number;
       positiveValidationWindowPct: number;
+      positiveValidationWindows: number;
       worstValidationDrawdownPct: number;
     };
   };
@@ -107,6 +108,10 @@ export function evaluateStrategyAcceptancePolicy(
   const enoughWindows = Number.isSafeInteger(metrics.windowCount) &&
     metrics.windowCount >= thresholds.minimumOutOfSampleWindows;
   const enoughOutOfSampleEvidence = enoughTrades && enoughWindows;
+  const requiredPositiveWindows = Number.isSafeInteger(metrics.windowCount)
+    ? Math.ceil(metrics.windowCount * thresholds.minimumPositiveOutOfSampleWindowsPct / 100)
+    : Number.POSITIVE_INFINITY;
+  const hasPositiveWindowCount = Number.isSafeInteger(metrics.positiveValidationWindows);
 
   const checks: StrategyFactoryAcceptanceCheck[] = [
     check(
@@ -145,15 +150,15 @@ export function evaluateStrategyAcceptancePolicy(
     ),
     check(
       "positive_oos_windows",
-      enoughOutOfSampleEvidence && isFiniteNumber(metrics.positiveValidationWindowPct)
-        ? metrics.positiveValidationWindowPct >= thresholds.minimumPositiveOutOfSampleWindowsPct ? "passed" : "failed"
+      enoughOutOfSampleEvidence && hasPositiveWindowCount && isFiniteNumber(metrics.positiveValidationWindowPct)
+        ? metrics.positiveValidationWindows >= requiredPositiveWindows ? "passed" : "failed"
         : "insufficient",
       isFiniteNumber(metrics.positiveValidationWindowPct) ? metrics.positiveValidationWindowPct : null,
       "percent",
-      `≥ ${thresholds.minimumPositiveOutOfSampleWindowsPct}%`,
-      !enoughOutOfSampleEvidence
+      `≥ ${requiredPositiveWindows} / ${metrics.windowCount} окон (${thresholds.minimumPositiveOutOfSampleWindowsPct}%)`,
+      !enoughOutOfSampleEvidence || !hasPositiveWindowCount
         ? "Доля положительных окон не оценивается при недостаточной OOS-выборке."
-        : metrics.positiveValidationWindowPct >= thresholds.minimumPositiveOutOfSampleWindowsPct
+        : metrics.positiveValidationWindows >= requiredPositiveWindows
           ? "Достаточная доля независимых OOS-окон завершилась положительно."
           : "Доля положительных OOS-окон ниже заранее установленного порога.",
     ),
@@ -205,6 +210,7 @@ export function evaluateStrategyAcceptancePolicy(
       `≥ ${thresholds.minimumMonteCarloTrades} OOS-сделок и медиана > ${thresholds.minimumMonteCarloMedianReturnPct}%`,
       !enoughOutOfSampleEvidence ||
         input.monteCarlo.status !== "completed" ||
+        !Number.isSafeInteger(input.monteCarlo.sampleTrades) ||
         input.monteCarlo.sampleTrades < thresholds.minimumMonteCarloTrades
         ? "Недостаточно закрытых OOS-сделок для Monte Carlo research screen."
         : input.monteCarlo.finalReturnPct.median !== null &&
