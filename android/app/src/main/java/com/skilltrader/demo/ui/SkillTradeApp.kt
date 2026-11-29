@@ -20,6 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -101,6 +102,13 @@ fun SkillTradeApp(
             paperRepository.initializeAccount()
         }.onFailure { error ->
             message = error.message ?: "Не удалось инициализировать локальные DEMO-данные."
+        }
+    }
+
+    LaunchedEffect(markets) {
+        if (markets.isNotEmpty()) {
+            runCatching { paperRepository.evaluateProtectionTriggers() }
+                .onFailure { error -> message = error.message ?: "Не удалось проверить уровни PAPER-защиты." }
         }
     }
 
@@ -222,13 +230,16 @@ fun SkillTradeApp(
                         },
                         onClosePosition = { positionId ->
                             scope.launch {
-                                runCatching {
-                                    paperRepository.closeDemoPosition(positionId)
-                                }.onSuccess {
-                                    message = "PAPER-позиция закрыта по локальной DEMO-цене."
-                                }.onFailure { error ->
-                                    message = error.message ?: "Не удалось закрыть PAPER-позицию."
-                                }
+                                runCatching { paperRepository.closeDemoPosition(positionId) }
+                                    .onSuccess { message = "PAPER-позиция закрыта по локальной DEMO-цене." }
+                                    .onFailure { error -> message = error.message ?: "Не удалось закрыть PAPER-позицию." }
+                            }
+                        },
+                        onSetProtection = { positionId, stopLoss, takeProfit ->
+                            scope.launch {
+                                runCatching { paperRepository.setProtection(positionId, stopLoss, takeProfit) }
+                                    .onSuccess { message = "Уровни Stop-Loss / Take-Profit сохранены." }
+                                    .onFailure { error -> message = error.message ?: "Не удалось сохранить уровни защиты." }
                             }
                         }
                     )
@@ -324,7 +335,8 @@ private fun PaperScreen(
     recentEvents: List<PaperEventEntity>,
     currentPrices: Map<String, String>,
     onOpenPosition: () -> Unit,
-    onClosePosition: (Long) -> Unit
+    onClosePosition: (Long) -> Unit,
+    onSetProtection: (Long, String?, String?) -> Unit
 ) {
     Text("Виртуальный портфель", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122438))) {
@@ -342,6 +354,8 @@ private fun PaperScreen(
         Text("Открытых PAPER-позиций нет.", color = Color(0xFF9FB2C5))
     }
     positions.forEach { position ->
+        var stopLoss by rememberSaveable(position.id) { mutableStateOf(position.stopLossPrice.orEmpty()) }
+        var takeProfit by rememberSaveable(position.id) { mutableStateOf(position.takeProfitPrice.orEmpty()) }
         val price = currentPrices[position.symbol]
         val unrealized = runCatching {
             val last = BigDecimal(price ?: position.entryPrice)
@@ -353,9 +367,26 @@ private fun PaperScreen(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(position.symbol, fontWeight = FontWeight.Bold)
                 Text("Количество: ${position.quantity} · вход: $${position.entryPrice}")
-                Text("Демо PnL: $${unrealized.toPlainString()}")
-                Button(onClick = { onClosePosition(position.id) }) {
-                    Text("Закрыть по DEMO-цене")
+                Text("Демо PnL: $" + unrealized.toPlainString())
+                OutlinedTextField(
+                    value = stopLoss,
+                    onValueChange = { stopLoss = it },
+                    label = { Text("Stop-Loss (USD)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = takeProfit,
+                    onValueChange = { takeProfit = it },
+                    label = { Text("Take-Profit (USD)") },
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onSetProtection(position.id, stopLoss, takeProfit) }) {
+                        Text("Сохранить защиту")
+                    }
+                    Button(onClick = { onClosePosition(position.id) }) {
+                        Text("Закрыть")
+                    }
                 }
             }
         }
@@ -374,7 +405,7 @@ private fun PaperScreen(
         }
     }
     Text(
-        "Виртуальный учёт не отправляет ордера на биржу. Комиссии и проскальзывание пока не моделируются.",
+        "Только локальный PAPER: без биржевых ордеров. Комиссия DEMO 0,10% и проскальзывание 0,05% на сторону. SL/TP проверяются при обновлении рыночных данных.",
         color = Color(0xFF9FB2C5),
         style = MaterialTheme.typography.bodySmall
     )
