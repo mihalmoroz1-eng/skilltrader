@@ -4,7 +4,9 @@ import { COOKIE_NAME } from "@shared/const";
 import { appRouter } from "./routers";
 import { sdk } from "./_core/sdk";
 
-afterEach(() => { vi.restoreAllMocks(); });\n\nfunction anonymousCaller() {
+afterEach(() => { vi.restoreAllMocks(); });
+
+function anonymousCaller() {
   const clearCookie = vi.fn();
   const context = {
     req: { ip: "127.0.0.1", path: "/api/trpc" },
