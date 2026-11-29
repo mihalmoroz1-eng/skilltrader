@@ -5,7 +5,9 @@ import { ENV } from "./_core/env";
 import { AdminMfaAlreadyEnabledError, adminMfaStore } from "./adminMfaStore";
 import {
   consumeAdminAccountLoginAttempt,
+  consumeAdminMfaVerificationAttempt,
   resetAdminAccountLoginAttempts,
+  resetAdminMfaVerificationAttempts,
 } from "./adminLoginAttempts";
 import { sdk } from "./_core/sdk";
 import { traderAssistantInputSchema } from "@shared/traderAssistant";
@@ -196,7 +198,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminAccountLoginAttempt();
+          withinLimit = await consumeAdminMfaVerificationAttempt();
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Проверка второго фактора временно недоступна." });
         }
@@ -218,6 +220,7 @@ export const appRouter = router({
         let token: string;
         try {
           token = await sdk.createAdminSessionToken(ENV.adminEmail, { mfaVerified: true });
+          await resetAdminMfaVerificationAttempts();
           await resetAdminAccountLoginAttempts();
         } catch {
           console.error(JSON.stringify({ event: "admin_mfa_session_create_failed", timestamp: new Date().toISOString() }));
@@ -295,7 +298,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminAccountLoginAttempt();
+          withinLimit = await consumeAdminMfaVerificationAttempt();
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
         }
@@ -312,7 +315,7 @@ export const appRouter = router({
             throw new TRPCError({ code: "UNAUTHORIZED", message: "Повторная проверка владельца не пройдена." });
           }
           const codes = await adminMfaStore.generateRecoveryCodes();
-          await resetAdminAccountLoginAttempts();
+          await resetAdminMfaVerificationAttempts();
           return { codes };
         } catch (error) {
           if (error instanceof TRPCError) throw error;
@@ -324,7 +327,7 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminAccountLoginAttempt();
+          withinLimit = await consumeAdminMfaVerificationAttempt();
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
         }
@@ -334,7 +337,7 @@ export const appRouter = router({
         try {
           const codes = await adminMfaStore.confirmEnrollment(input.code);
           if (!codes) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Код неверен или настройка MFA уже изменилась." });
-          await resetAdminAccountLoginAttempts();
+          await resetAdminMfaVerificationAttempts();
           return { success: true as const, codes };
         } catch (error) {
           if (error instanceof TRPCError) throw error;
