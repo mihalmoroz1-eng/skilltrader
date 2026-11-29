@@ -89,7 +89,7 @@ export class AdminMfaStore {
     };
   }
 
-  async confirmEnrollment(code: string, now = Date.now()): Promise<boolean> {
+  async confirmEnrollment(code: string, now = Date.now()): Promise<string[] | null> {
     const db = await requireDatabase();
     const rows = await db.select()
       .from(adminMfa)
@@ -113,7 +113,8 @@ export class AdminMfaStore {
         eq(adminMfa.secretCiphertext, rows[0].secretCiphertext),
         eq(adminMfa.secretNonce, rows[0].secretNonce),
       ));
-    return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+    const activated = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+    return activated ? this.generateRecoveryCodes(now) : null;
   }
 
   async verifyAndConsumeCode(code: string, now = Date.now()): Promise<boolean> {
