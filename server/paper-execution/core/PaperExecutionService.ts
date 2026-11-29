@@ -219,9 +219,10 @@ export class PaperExecutionService {
         return [symbol, null] as const;
       }
     }));
+    const quoteCheckedAt = this.now();
     const markPrices = Object.fromEntries(markSnapshots.map(([symbol, snapshot]) => [
       symbol,
-      inspectMarketQuote(snapshot, symbol, this.futuresProvider.id, now),
+      inspectMarketQuote(snapshot, symbol, this.futuresProvider.id, quoteCheckedAt),
     ]));
     if (Object.values(markPrices).some(status => status.status !== "fresh")) {
       throw new PaperMarketDataFreshnessError(markPrices);
@@ -311,7 +312,6 @@ export class PaperExecutionService {
   }
 
   async closePosition(userOpenId: string, positionId: number, reason: "manual" | "stop_loss" | "take_profit" = "manual") {
-    const now = this.now();
     const [account, position] = await Promise.all([
       this.store.getAccount(userOpenId),
       this.store.getPosition(userOpenId, positionId),
@@ -320,7 +320,8 @@ export class PaperExecutionService {
       throw new PaperExecutionError("Open PAPER position was not found");
     }
     const market = await this.futuresProvider.fetchSnapshot(position.symbol, 5);
-    assertFreshMarketQuote(market, position.symbol, this.futuresProvider.id, this.now());
+    const now = this.now();
+    assertFreshMarketQuote(market, position.symbol, this.futuresProvider.id, now);
     const day = utcDate(now);
     const dailyLossForToday = account.dailyLossDate === day ? account.realizedDailyLoss : "0";
     const result = closePaperPosition({
