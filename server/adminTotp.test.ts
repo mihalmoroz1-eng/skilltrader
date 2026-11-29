@@ -28,6 +28,21 @@ describe("administrator TOTP primitives", () => {
     }
   });
 
+  it("matches the RFC 6238 six-digit SHA-1 vectors used by authenticator apps", () => {
+    const vectors: Array<[number, string]> = [
+      [59, "287082"],
+      [1_111_111_109, "081804"],
+      [1_111_111_111, "050471"],
+      [1_234_567_890, "005924"],
+      [2_000_000_000, "279037"],
+      [20_000_000_000, "353130"],
+    ];
+
+    for (const [timestampSeconds, expected] of vectors) {
+      expect(generateTotpCode(RFC_SECRET, timestampSeconds * 1_000)).toBe(expected);
+    }
+  });
+
   it("generates a 160-bit Base32 secret", () => {
     const secret = generateTotpSecret();
     expect(secret).toMatch(/^[A-Z2-7]{32}$/u);
