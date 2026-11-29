@@ -74,3 +74,5 @@
 - [x] KuCoin Spot adapter CI validation: GitHub Actions run #1040 (`46245897171`) passed on Node 22 and Node 24, including type check, tests, production build, production dependency audit and license review. Secret Scanning run `46245897170` passed. Commit: `a76a6298d460add2fc727fee825103da28bf93ee`.
 - [x] Live Market Data panel: added selectors for five common Spot pairs (BTC, ETH, SOL, XRP, DOGE against USDT) and 13 intervals shared by Binance, OKX, Bybit and KuCoin. The query key follows the selected exchange, symbol and interval. Offline Android demo remains network-disabled.
 - [x] Selector implementation CI validation: GitHub Actions run `46246235006` passed on Node 22 and Node 24; Secret Scanning run `46246234998` passed. Commit: `bbb5f38a847b58707430462429d12b8b3ffdd390`.
+- [x] Replaced the live market panel's close-price sparkline with a responsive OHLC candlestick chart using actual provider candle open/high/low/close values; displays the latest 60 candles.
+- [x] OHLC chart CI validation: GitHub Actions run `46246388941` passed on Node 22 and Node 24; Secret Scanning run `46246388954` passed. Commit: `b4deef3dcac7c8b7e24cd9fc152da8fdab9ad71d`.
