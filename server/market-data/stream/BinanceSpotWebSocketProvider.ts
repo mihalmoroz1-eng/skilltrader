@@ -29,7 +29,7 @@ function safeTimestamp(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function nextOpenTime(openTime: number, interval: string): number | null {
+export function nextOpenTime(openTime: number, interval: string): number | null {
   const match = /^(\d+)([mhdwM])$/.exec(interval);
   if (!match) return null;
   const amount = Number(match[1]);
