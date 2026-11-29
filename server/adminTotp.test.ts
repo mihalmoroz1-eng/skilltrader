@@ -58,10 +58,13 @@ describe("administrator TOTP primitives", () => {
   });
 
   it("rejects a tampered ciphertext and invalid key length", () => {
-    const encrypted = encryptTotpSecret(generateTotpSecret(), randomBytes(32));
-    const tampered = { ...encrypted, ciphertext: `${encrypted.ciphertext.slice(0, -2)}AA` };
+    const key = randomBytes(32);
+    const encrypted = encryptTotpSecret(generateTotpSecret(), key);
+    const ciphertext = Buffer.from(encrypted.ciphertext, "base64");
+    ciphertext[0] ^= 1;
+    const tampered = { ...encrypted, ciphertext: ciphertext.toString("base64") };
 
-    expect(() => decryptTotpSecret(tampered, randomBytes(32))).toThrow();
+    expect(() => decryptTotpSecret(tampered, key)).toThrow();
     expect(() => encryptTotpSecret(generateTotpSecret(), Buffer.alloc(16))).toThrow();
   });
 
