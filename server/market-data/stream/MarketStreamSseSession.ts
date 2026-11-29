@@ -48,8 +48,16 @@ export class MarketStreamSseSession {
       return false;
     }
 
-    this.response.write(chunk);
-    return true;
+    const accepted = this.response.write(chunk);
+    // Node may cross the buffer limit because of this write, so check again
+    // after enqueueing. A false write result alone is normal backpressure;
+    // only terminate when the configured memory bound is exceeded.
+    if (this.response.writableLength > this.maxBufferedBytes) {
+      this.close();
+      this.response.end();
+      return false;
+    }
+    return accepted;
   }
 
   close(): void {
