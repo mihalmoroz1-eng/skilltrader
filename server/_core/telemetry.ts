@@ -5,6 +5,17 @@ export type ProcessMetricSnapshot = {
 };
 
 const LATENCY_BUCKETS_MS = [50, 100, 250, 500, 1_000, 2_500, 5_000] as const;
+const ALLOWED_HTTP_METHODS = new Set([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+  "TRACE",
+  "CONNECT",
+]);
 
 type MetricSeries = {
   requests: number;
@@ -15,7 +26,7 @@ type MetricSeries = {
 
 function normalizeMethod(method: string): string {
   const normalized = method.toUpperCase().replace(/[^A-Z]/g, "");
-  return normalized || "OTHER";
+  return ALLOWED_HTTP_METHODS.has(normalized) ? normalized : "OTHER";
 }
 
 function normalizeStatusClass(statusCode: number): string {
