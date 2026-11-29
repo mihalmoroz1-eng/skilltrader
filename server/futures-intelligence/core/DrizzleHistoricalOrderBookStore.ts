@@ -22,22 +22,22 @@ export class DrizzleHistoricalOrderBookStore implements HistoricalOrderBookStore
     });
   }
 
-  async list(symbol: string, startTime: number, endTime: number, limit: number) {
+  async list(symbol: string, source: string, startTime: number, endTime: number, limit: number) {
     const db = await getDb();
     if (!db) throw new Error("Historical order-book database is unavailable");
     const rows = await db.select().from(futuresOrderBookSnapshots).where(and(
-      eq(futuresOrderBookSnapshots.symbol, symbol),
+      eq(futuresOrderBookSnapshots.symbol, symbol), eq(futuresOrderBookSnapshots.source, source),
       gte(futuresOrderBookSnapshots.observedAt, startTime),
       lte(futuresOrderBookSnapshots.observedAt, endTime),
     )).orderBy(asc(futuresOrderBookSnapshots.observedAt)).limit(limit);
     return rows.map(({ id: _id, ...record }) => record);
   }
 
-  async latestAtOrBefore(symbol: string, timestamp: number) {
+  async latestAtOrBefore(symbol: string, source: string, timestamp: number) {
     const db = await getDb();
     if (!db) throw new Error("Historical order-book database is unavailable");
     const rows = await db.select().from(futuresOrderBookSnapshots).where(and(
-      eq(futuresOrderBookSnapshots.symbol, symbol),
+      eq(futuresOrderBookSnapshots.symbol, symbol), eq(futuresOrderBookSnapshots.source, source),
       lte(futuresOrderBookSnapshots.observedAt, timestamp),
     )).orderBy(desc(futuresOrderBookSnapshots.observedAt)).limit(1);
     if (rows.length === 0) return null;
