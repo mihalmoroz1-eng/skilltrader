@@ -246,10 +246,10 @@ strength отражает качество текущих наблюдений, 
 Не вызывай инструменты. Верни только JSON по схеме без свободного текста и chain-of-thought.`,
 };
 
-const CRITIC_SYSTEM_PROMPT = `Ты — Critic Agent системы Skill Trader. Проверь согласованность Market, Strategy Context и Risk с серверными фактами и разрешёнными evidence-кодами.
-Если переданы Bull Case и Bear Case, помни: это намеренно противоположные гипотезы. Само их расхождение не является конфликтом; проверь, что каждый тезис использует только допустимые подтверждения. Не выбирай победителя и не создавай направление сделки.
+const CRITIC_SYSTEM_PROMPT = `Ты — Critic Agent системы Skill Trader. Независимо проверь, согласуются ли три базовых структурированных вывода Market, Strategy Context и Risk с переданными серверными фактами и разрешёнными evidence-кодами.
+Не оценивай optional Bull/Bear hypotheses: это отдельное аналитическое представление, которое уже прошло собственную строгую схему и server evidence allow-list. Его наличие или содержание не должно влиять на verdict базового анализа.
 Не создавай новые факты, не пересчитывай значения и не превращай вывод в торговую рекомендацию. Наличие согласия агентов не доказывает точность прогноза.
-Если находишь противоречие или unsupported evidence, верни подходящий conflict code и verdict=contradictory. Если данных недостаточно — insufficient_evidence.
+Если находишь противоречие или unsupported evidence в трёх базовых ролях, верни подходящий conflict code и verdict=contradictory. Если данных недостаточно — insufficient_evidence.
 Не вызывай инструменты. Не выдавай chain-of-thought. Верни только JSON по схеме.`;
 
 function intervalMilliseconds(interval: string): number | null {
@@ -575,7 +575,6 @@ function criticMessages(
   market: MarketAgentOutput,
   strategy: StrategyAgentOutput,
   risk: RiskAgentOutput,
-  debate?: { bull: BullCaseAgentOutput; bear: BearCaseAgentOutput },
 ): Message[] {
   return [
     { role: "system", content: CRITIC_SYSTEM_PROMPT },
@@ -583,8 +582,8 @@ function criticMessages(
       role: "user",
       content: JSON.stringify({
         canonicalFacts: facts,
-        agentOutputs: { market, strategy, risk, ...(debate ? { bullCase: debate.bull, bearCase: debate.bear } : {}) },
-        instruction: "Inspect core-agent consistency and evidence support; when debate exists, verify each side's evidence without selecting a winner. Do not create a trade signal.",
+        agentOutputs: { market, strategy, risk },
+        instruction: "Inspect only the three core-agent outputs for consistency and evidence support. Do not create a trade signal.",
       }),
     },
   ];
@@ -596,13 +595,12 @@ async function invokeCritic(
   strategy: StrategyAgentOutput,
   risk: RiskAgentOutput,
   modelCall: AgentCall,
-  debate?: { bull: BullCaseAgentOutput; bear: BearCaseAgentOutput },
 ): Promise<{ output: CriticAgentOutput; model: string }> {
   let response: InvokeResult;
   try {
     response = await modelCall({
       model: TRADER_ASSISTANT_MODEL,
-      messages: criticMessages(facts, market, strategy, risk, debate),
+      messages: criticMessages(facts, market, strategy, risk),
       maxCompletionTokens: AGENT_MAX_COMPLETION_TOKENS,
       timeoutMs: AGENT_TIMEOUT_MS,
       maxRetries: 0,
@@ -669,7 +667,6 @@ export class MarketIntelligenceOrchestrator {
       strategyOutput,
       riskOutput,
       this.modelCall,
-      debate,
     );
 
     const consistent = critic.output.verdict === "consistent" && critic.output.conflictCodes.length === 0;
