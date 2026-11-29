@@ -102,7 +102,7 @@ function extractText(content: unknown): string {
   return content.filter((part): part is { type: "text"; text: string } =>
     typeof part === "object" && part !== null && "type" in part && part.type === "text" &&
     "text" in part && typeof part.text === "string"
-  ).map(part => part.text).join("\n").trim();
+  ).map(part => part.text).join("\n").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
 function digest(value: unknown): string {
