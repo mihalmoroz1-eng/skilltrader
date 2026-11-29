@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { jwtVerify, SignJWT } from "jose";
 import { ADMIN_SESSION_TTL_MS, ONE_YEAR_MS } from "@shared/const";
 import { ENV } from "./env";
-import { sdk } from "./sdk";
+import { SDKServer, sdk } from "./sdk";
+import type { AdminSessionRecord, AdminSessionStore } from "../adminSessions";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -28,7 +29,17 @@ describe("administrator session security", () => {
     vi.stubEnv("MANUS_PROJECT_ID", "skilltrader-test");
 
     const issuedAt = Math.floor(Date.now() / 1_000);
-    const token = await sdk.createAdminSessionToken("Admin@Example.com");
+    const sessions = new Map<string, AdminSessionRecord>();
+    const store: AdminSessionStore = {
+      async create(session) { sessions.set(session.id, session); },
+      async isActive(id, now) {
+        const session = sessions.get(id);
+        return Boolean(session && session.expiresAt > now);
+      },
+      async revoke() {},
+    };
+    const testSdk = new SDKServer(undefined, store);
+    const token = await testSdk.createAdminSessionToken("Admin@Example.com");
     const verified = await jwtVerify(token, new TextEncoder().encode(secret), {
       algorithms: ["HS256"],
     });
@@ -40,7 +51,7 @@ describe("administrator session security", () => {
     expect(verified.payload.exp! - verified.payload.iat!).toBeLessThanOrEqual(ADMIN_SESSION_TTL_MS / 1_000);
     expect(verified.payload.exp! - issuedAt).toBeLessThanOrEqual(ADMIN_SESSION_TTL_MS / 1_000);
     expect(verified.payload.exp! - issuedAt).toBeGreaterThan(ADMIN_SESSION_TTL_MS / 1_000 - 2);
-    await expect(sdk.verifySession(token)).resolves.toMatchObject({ role: "admin", email: "admin@example.com" });
+    await expect(testSdk.verifySession(token)).resolves.toMatchObject({ role: "admin", email: "admin@example.com" });
   });
 
   it("rejects older long-lived administrator tokens", async () => {
