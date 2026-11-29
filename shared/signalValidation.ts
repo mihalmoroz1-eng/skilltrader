@@ -53,6 +53,7 @@ export const signalCandidateSchema = z.object({
   direction: z.enum(SIGNAL_DIRECTIONS),
   symbol: z.string().regex(/^[A-Z0-9]{2,20}$/),
   interval: z.string().min(1).max(8),
+  marketDataSource: z.string().min(1).max(40).regex(/^[a-z0-9-]+$/),
   thesisCodes: z.array(z.enum(MARKET_EVIDENCE_CODES)).min(3).max(8),
   marketRunId: z.string().min(1).max(128),
   createdAt: z.number().int().nonnegative(),
@@ -66,6 +67,7 @@ export const signalValidationResultSchema = z.object({
   warnings: z.array(z.string().max(400)).max(12),
   provenance: z.object({
     marketRunId: z.string().min(1).max(128),
+    marketDataSource: z.string().min(1).max(40).regex(/^[a-z0-9-]+$/),
     marketEvidenceDigest: z.string().regex(/^[a-f0-9]{64}$/),
     validationDigest: z.string().regex(/^[a-f0-9]{64}$/),
     validatedAt: z.number().int().nonnegative(),
