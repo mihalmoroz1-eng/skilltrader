@@ -238,6 +238,8 @@ jobs:
           test -d "$generated_notices"
           mkdir -p "$notices_dir"
           cp -R "$generated_notices/." "$notices_dir/"
+          mkdir -p "$notices_dir/victory-vendor"
+          cp third-party-licenses/victory-vendor-MIT-LICENSE.txt "$notices_dir/victory-vendor/MIT-LICENSE.txt"
 
           vendor_root="$(find node_modules/.pnpm -type d -path '*/node_modules/victory-vendor/lib-vendor' -print -quit)"
           if [ -z "$vendor_root" ]; then
