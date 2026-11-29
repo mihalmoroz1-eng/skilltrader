@@ -121,7 +121,7 @@ Run the backend and web client in development mode:
 pnpm dev
 ```
 
-The full server requires a valid environment configuration. Owner authentication uses `SKILL_TRADER_ADMIN_EMAIL`, `SKILL_TRADER_ADMIN_PASSWORD_HASH` and a dedicated `AUTH_SESSION_SECRET`; database-backed services require `DATABASE_URL`. AI analysis also requires the configured server-side model provider. Do not put credentials in the client or commit them to Git.
+The full server requires a valid environment configuration. Owner authentication uses `SKILL_TRADER_ADMIN_EMAIL`, `SKILL_TRADER_ADMIN_PASSWORD_HASH` and a dedicated `AUTH_SESSION_SECRET`; database-backed services require `DATABASE_URL`. Administrator MFA additionally requires `ADMIN_MFA_ENCRYPTION_KEY`, a canonical Base64-encoded 32-byte key. Generate one with `node --input-type=module -e 'import { randomBytes } from "node:crypto"; console.log(randomBytes(32).toString("base64"));'` and store it only in the server secret manager. AI analysis also requires the configured server-side model provider. Do not put credentials in the client or commit them to Git.
 
 The static client can be run separately:
 
@@ -145,8 +145,8 @@ Do not treat a source change as complete until type checks, relevant automated t
 
 - A single configured owner account is the target access model. There is no public registration.
 - Password verification uses scrypt; administrator sessions have server-side revocation records and shared login throttling.
-- MFA/TOTP is specified but not yet implemented.
-- Database migrations for administrator sessions and login throttling are present in the repository but have not been applied to a production database.
+- MFA implementation is in progress: RFC 6238 TOTP, AES-256-GCM secret encryption, password-then-TOTP login challenges, and hashed single-use recovery codes are present. Enrollment/recovery UI and server integration are partial; see the MFA design document for remaining acceptance gates.
+- Database migrations for administrator sessions, login throttling, MFA state, and recovery codes are present in the repository but have not been applied to a production database.
 - Hosting, database provisioning, restore-tested backups, deployed authentication and physical Android device smoke tests are separate release gates.
 - The Android demo build is offline-only.
 - No LIVE trading route, exchange trading key, private exchange account API or real order submission is in scope.
