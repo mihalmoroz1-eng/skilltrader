@@ -27,11 +27,7 @@ SkillTrader объединяет рыночные данные из публич
 
 [▶ Открыть демонстрационный ролик SkillTrader (MP4)](skill-trader-presentation.mp4)
 
-**Актуальная запись интерфейса:** создаётся из собранного приложения с реальными действиями в браузере. Для Windows используйте [однокомандный скрипт записи](scripts/record-demo.ps1). Результат: `docs/demo/skilltrader-offline-demo.webm`.
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\record-demo.ps1
-```
+**Актуальная запись интерфейса:** создаётся автоматически в GitHub Actions на облачном Linux runner (Ubuntu). Локальный компьютер и Windows не требуются. После успешного запуска файл появится в `docs/demo/skilltrader-offline-demo.webm`, а копия будет доступна в Artifacts соответствующего запуска. Сценарий записи: [scripts/record-demo.py](scripts/record-demo.py); workflow: [Record SkillTrader DEMO video](.github/workflows/record-demo-video.yml).
 
 > Это автономный DEMO-режим: синтетические данные; серверный Market Intelligence, Ollama и серверный PAPER-контур в этой сборке отключены; LIVE выключен.
 
