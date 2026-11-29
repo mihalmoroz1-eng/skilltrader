@@ -415,15 +415,45 @@ export class DrizzlePaperExecutionStore {
   async listSignals(userOpenId: string, limit = 50): Promise<PaperSignalRecord[]> {
     const db = await getDb();
     if (!db) throw new Error("PAPER database is unavailable");
+    const now = Date.now();
+    await db.transaction(async tx => {
+      const activeRows = await tx.select().from(paperSignalReviews).where(and(
+        eq(paperSignalReviews.userOpenId, userOpenId),
+        inArray(paperSignalReviews.status, ["pending", "accepted"]),
+      )).for("update");
+      for (const row of activeRows) {
+        const createdAt = row.createdAt.getTime();
+        const expiresAt = row.expiresAt.getTime();
+        if (Number.isSafeInteger(createdAt) && Number.isSafeInteger(expiresAt) &&
+            now >= createdAt && now < expiresAt) continue;
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.insert(paperEvents).values({
+          userOpenId, eventType: "signal_expired", entityId: row.signalId,
+          eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "review_ttl_elapsed" }),
+          occurredAt: now,
+        });
+      }
+    });
     const rows = await db.select().from(paperSignalReviews).where(eq(paperSignalReviews.userOpenId, userOpenId))
-      .orderBy(asc(paperSignalReviews.createdAt)).limit(limit);
+      .orderBy(desc(paperSignalReviews.createdAt)).limit(limit);
     return rows.map(mapSignal);
   }
 
+  async listSignalEvents(userOpenId: string, limit = 100): Promise<PaperSignalEventRecord[]> {
+    const db = await getDb();
+    if (!db) throw new Error("PAPER database is unavailable");
+    const rows = await db.select().from(paperEvents).where(eq(paperEvents.userOpenId, userOpenId))
+      .orderBy(desc(paperEvents.occurredAt)).limit(limit);
+    return rows.map(mapPaperEvent).filter((event): event is PaperSignalEventRecord => event !== null);
+  }
+
   async getPortfolio(userOpenId: string) {
-    const [account, positions, signals] = await Promise.all([
-      this.getAccount(userOpenId), this.listPositions(userOpenId), this.listSignals(userOpenId),
+    const [account, positions, signals, events] = await Promise.all([
+      this.getAccount(userOpenId),
+      this.listPositions(userOpenId),
+      this.listSignals(userOpenId),
+      this.listSignalEvents(userOpenId),
     ]);
-    return { account, positions, signals };
+    return { account, positions, signals, events };
   }
 }
