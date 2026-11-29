@@ -11,6 +11,7 @@ Implemented on `feature/market-data-intelligence`:
 - RFC 6238 HMAC-SHA1 TOTP generation and verification, 30-second steps, ±1 step tolerance, and monotonic replay-step protection.
 - AES-256-GCM encryption of TOTP secrets using a dedicated Base64-encoded 32-byte `ADMIN_MFA_ENCRYPTION_KEY`.
 - Database-backed MFA enrollment state and short-lived hashed login challenges (5-minute expiry, five failed attempts per challenge).
+- A separate MySQL-backed MFA attempt bucket (10 attempts per 15-minute window) shared across application instances; it is independent from the password-login bucket and covers login verification, enrollment confirmation, and recovery-code regeneration.
 - Password login requests a second factor after enrollment; only a verified TOTP or unused recovery code can complete that login.
 - Admin session creation serializes against MFA activation in a MySQL transaction with a row lock; a password-only login that races enrollment is rejected or revoked before it can survive activation.
 - Ten 128-bit recovery codes are generated after enrollment, stored as SHA-256 hashes, and consumed with an atomic update. Regeneration requires both the current password and a fresh, unused TOTP code.
@@ -19,8 +20,7 @@ Implemented on `feature/market-data-intelligence`:
 Not yet complete:
 - Local QR-code generation and automated browser/UI coverage.
 - Secure MFA rotation and operator-assisted recovery procedures.
-- Dedicated account-wide MFA verification throttle distinct from the general login limiter.
-- Database/store concurrency tests for the MFA activation/session-creation lock, expiry/replay integration tests, and browser/UI coverage.
+- Database/store concurrency tests for the MFA activation/session-creation lock and challenge consumption, expiry/replay integration tests, and browser/UI coverage.
 - Staging verification and a verified database backup/restore procedure.
 
 The new migrations are committed but **not applied**. Before enabling MFA in any hosted environment, configure `ADMIN_MFA_ENCRYPTION_KEY`, take and verify a restorable backup, apply the migrations only with explicit approval, then complete staging verification.
@@ -65,7 +65,7 @@ The migration must be registered in Drizzle and covered by schema/store tests. I
 
 ## Abuse controls and audit
 
-- Reuse the shared MySQL-backed account-wide login throttle, but add a separate shared MFA verification budget to prevent repeated OTP guessing.
+- Use a separate shared MySQL-backed MFA verification budget (10 attempts per 15 minutes) in addition to the password-login throttle. It must cover TOTP, recovery-code, and enrollment-confirmation attempts, and fail closed when storage is unavailable.
 - Apply generic authentication errors so the login UI does not disclose whether the password, TOTP, or recovery code was wrong.
 - Log only event type, timestamp, and coarse outcome. Never log codes, recovery tokens, encrypted/plaintext secrets, or provisioning URIs.
 - Ensure MFA challenges expire, are one-time, are invalidated on successful use, and cannot be used from a different owner identity.
