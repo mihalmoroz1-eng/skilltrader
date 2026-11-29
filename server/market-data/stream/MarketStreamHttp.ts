@@ -1,0 +1,52 @@
+import { isMarketInterval, type MarketInterval } from "../core/MarketDataTypes";
+import type { MarketStreamKey } from "./MarketStreamTypes";
+
+export type MarketStreamRequestInput = {
+  exchange: string | null;
+  symbol: string | null;
+  interval: string | null;
+};
+
+export function parseMarketStreamRequest(input: MarketStreamRequestInput): MarketStreamKey | null {
+  if (input.exchange !== "binance") return null;
+  if (!input.symbol || !/^[A-Z0-9]{2,20}$/.test(input.symbol)) return null;
+  if (!input.interval || !isMarketInterval(input.interval)) return null;
+
+  return {
+    exchange: "binance",
+    symbol: input.symbol,
+    interval: input.interval as MarketInterval,
+  };
+}
+
+export type MarketStreamOriginInput = {
+  origin?: string;
+  requestHost?: string;
+  fetchSite?: string;
+  production: boolean;
+};
+
+/**
+ * EventSource is a read-only GET, so the mutation guard does not apply.
+ * Still require an exact same-origin browser request before accepting the
+ * cookie-authenticated stream. No cross-site or merely same-site requests.
+ */
+export function isSameOriginMarketStreamAllowed(input: MarketStreamOriginInput): boolean {
+  const requestHost = input.requestHost?.trim().toLowerCase();
+  if (!requestHost) return false;
+
+  if (input.origin) {
+    try {
+      const origin = new URL(input.origin);
+      if (origin.username || origin.password || origin.host.toLowerCase() !== requestHost) return false;
+      if (origin.protocol === "https:") return true;
+      return !input.production &&
+        origin.protocol === "http:" &&
+        /^(localhost|127\.0\.0\.1)(:\\d+)?$/.test(requestHost);
+    } catch {
+      return false;
+    }
+  }
+
+  return input.fetchSite?.toLowerCase() === "same-origin";
+}
