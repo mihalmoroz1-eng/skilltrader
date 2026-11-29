@@ -9,6 +9,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -39,7 +41,9 @@ data class PaperPositionEntity(
     val status: String = "OPEN",
     val exitPrice: String? = null,
     val realizedPnl: String? = null,
-    val closedAt: Long? = null
+    val closedAt: Long? = null,
+    val stopLossPrice: String? = null,
+    val takeProfitPrice: String? = null
 )
 
 @Entity(tableName = "paper_events")
@@ -108,7 +112,7 @@ interface PaperDao {
         PaperPositionEntity::class,
         PaperEventEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class SkillTradeDatabase : RoomDatabase() {
@@ -116,6 +120,13 @@ abstract class SkillTradeDatabase : RoomDatabase() {
     abstract fun paperDao(): PaperDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE paper_positions ADD COLUMN stopLossPrice TEXT")
+                database.execSQL("ALTER TABLE paper_positions ADD COLUMN takeProfitPrice TEXT")
+            }
+        }
+
         @Volatile
         private var instance: SkillTradeDatabase? = null
 
@@ -125,7 +136,7 @@ abstract class SkillTradeDatabase : RoomDatabase() {
                     context.applicationContext,
                     SkillTradeDatabase::class.java,
                     "skilltrade-local.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }
