@@ -200,7 +200,39 @@ describe("PAPER execution service", () => {
     expect(h.getSignal().status).toBe("consumed");
     expect(h.store.openPositionAtomic).toHaveBeenCalledOnce();
     expect(vi.mocked(h.store.openPositionAtomic).mock.calls[0][0].expectedSignalExpiresAt).toBe(signal.expiresAt);
+    expect(vi.mocked(h.store.openPositionAtomic).mock.calls[0][0].revalidationAudit).toMatchObject({
+      digest: "d".repeat(64),
+      multiTimeframeStatus: "aligned",
+    });
+    expect(h.signalRevalidator.revalidate).toHaveBeenCalledOnce();
     expect(result.exchangeOrderSent).toBe(false);
+  });
+
+  it("supersedes an accepted signal when the thesis changes before PAPER opening", async () => {
+    const h = makeHarness({
+      revalidationStatus: "rejected",
+      revalidationReason: "primary_thesis_changed",
+    });
+
+    await expect(h.service.openPosition("user-1", {
+      signalId: signal.signalId, stopPrice: "98", targetPrice: "104",
+    })).rejects.toBeInstanceOf(PaperSignalRevalidationError);
+
+    expect(h.getSignal().status).toBe("superseded");
+    expect(h.store.supersedeSignal).toHaveBeenCalledOnce();
+    expect(h.store.openPositionAtomic).not.toHaveBeenCalled();
+  });
+
+  it("blocks PAPER opening without changing an accepted signal when fresh data is inconclusive", async () => {
+    const h = makeHarness({ revalidationStatus: "inconclusive" });
+
+    await expect(h.service.openPosition("user-1", {
+      signalId: signal.signalId, stopPrice: "98", targetPrice: "104",
+    })).rejects.toMatchObject({ status: "inconclusive" });
+
+    expect(h.getSignal().status).toBe("accepted");
+    expect(h.store.supersedeSignal).not.toHaveBeenCalled();
+    expect(h.store.openPositionAtomic).not.toHaveBeenCalled();
   });
 
   it("rejects expired signals before querying market or instrument providers", async () => {
