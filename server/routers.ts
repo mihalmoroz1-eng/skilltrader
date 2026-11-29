@@ -277,9 +277,19 @@ export const appRouter = router({
     confirmEnrollment: adminProcedure
       .input(z.object({ code: z.string().regex(/^\d{6}$/u) }))
       .mutation(async ({ input }) => {
+        let withinLimit: boolean;
+        try {
+          withinLimit = await consumeAdminAccountLoginAttempt();
+        } catch {
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
+        }
+        if (!withinLimit) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток подтверждения MFA. Повторите через 15 минут." });
+        }
         try {
           const enabled = await adminMfaStore.confirmEnrollment(input.code);
           if (!enabled) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Код неверен или настройка MFA уже изменилась." });
+          await resetAdminAccountLoginAttempts();
           return { success: true as const };
         } catch (error) {
           if (error instanceof TRPCError) throw error;
