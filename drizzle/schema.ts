@@ -99,12 +99,15 @@ export const paperSignalReviews = mysqlTable("paper_signal_reviews", {
   marketDataSource: varchar("marketDataSource", { length: 40 }).default("binance-spot").notNull(),
   direction: mysqlEnum("direction", ["LONG", "SHORT"]).notNull(),
   thesisCodes: text("thesisCodes").notNull(),
-  status: mysqlEnum("status", ["pending", "accepted", "dismissed", "consumed"]).default("pending").notNull(),
+  status: mysqlEnum("status", ["pending", "accepted", "dismissed", "consumed", "expired", "superseded"]).default("pending").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
+  expiresAt: timestamp("expiresAt").notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => ({
   userSignalUnique: uniqueIndex("paper_signal_reviews_user_signal_unique").on(table.userOpenId, table.signalId),
   userStatusIndex: index("paper_signal_reviews_user_status_idx").on(table.userOpenId, table.status),
+  userMarketStatusIndex: index("paper_signal_reviews_user_market_status_idx")
+    .on(table.userOpenId, table.symbol, table.interval, table.status, table.createdAt),
 }));
 
 export const paperPositions = mysqlTable("paper_positions", {
@@ -145,7 +148,7 @@ export const paperPositions = mysqlTable("paper_positions", {
 export const paperEvents = mysqlTable("paper_events", {
   id: bigint("id", { mode: "number", unsigned: true }).autoincrement().primaryKey(),
   userOpenId: varchar("userOpenId", { length: 64 }).notNull(),
-  eventType: mysqlEnum("eventType", ["account_initialized", "signal_recorded", "signal_accepted", "signal_dismissed", "position_opened", "position_closed"]).notNull(),
+  eventType: mysqlEnum("eventType", ["account_initialized", "signal_recorded", "signal_accepted", "signal_dismissed", "signal_expired", "signal_superseded", "position_opened", "position_closed"]).notNull(),
   entityId: varchar("entityId", { length: 64 }),
   eventPayload: text("eventPayload").notNull(),
   occurredAt: bigint("occurredAt", { mode: "number" }).notNull(),
