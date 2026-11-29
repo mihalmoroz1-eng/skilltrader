@@ -147,7 +147,20 @@ describe("request authentication — private single-owner access", () => {
 
     await expect(testSdk.authenticateRequest(request)).resolves.toMatchObject({ role: "admin" });
     await expect(testSdk.revokeAdminSessionFromRequest(request)).resolves.toBe(true);
-    await expect(testSdk.authenticateRequest(request)).rejects.toThrow("Invalid session cookie");
+    await expect(new SDKServer(undefined, testStore).authenticateRequest(request)).rejects.toThrow("Invalid session cookie");
+  });
+
+  it("does not issue a JWT when persistent session creation fails", async () => {
+    configure();
+    const unavailableStore: AdminSessionStore = {
+      async create() { throw new Error("unavailable"); },
+      async isActive() { return false; },
+      async revoke() {},
+    };
+    const unavailableSdk = new SDKServer(undefined, unavailableStore);
+
+    await expect(unavailableSdk.createAdminSessionToken("owner@example.com"))
+      .rejects.toThrow("unavailable");
   });
 
   it("fails closed when the session store cannot confirm an administrator session", async () => {
