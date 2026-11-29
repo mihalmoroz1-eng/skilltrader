@@ -6,6 +6,8 @@ ALTER TABLE `historical_candles`
   ADD KEY `historical_candles_source_symbol_interval_time_idx`
     (`source`, `symbol`, `interval`, `openTime`);
 
+--> statement-breakpoint
+
 ALTER TABLE `futures_order_book_snapshots`
   DROP INDEX `futures_order_book_symbol_observed_update_unique`,
   DROP INDEX `futures_order_book_symbol_observed_idx`,
