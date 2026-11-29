@@ -25,8 +25,8 @@ export type OkxStreamOptions = {
 
 const CHANNELS: Partial<Record<string, string>> = {
   "1m": "candle1m", "3m": "candle3m", "5m": "candle5m", "15m": "candle15m", "30m": "candle30m",
-  "1h": "candle1H", "2h": "candle2H", "4h": "candle4H", "6h": "candle6Hutc",
-  "12h": "candle12Hutc", "1d": "candle1Dutc", "3d": "candle3Dutc", "1w": "candle1Wutc", "1M": "candle1Mutc",
+  "1h": "candle1H", "2h": "candle2H", "4h": "candle4H", "6h": "candle6H",
+  "12h": "candle12H", "1d": "candle1D", "3d": "candle3D", "1w": "candle1W", "1M": "candle1Mutc",
 };
 
 function decode(data: unknown): string | null {
@@ -169,7 +169,7 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
           try { socket.close(); } catch { /* ignore */ }
           rejectInitial(new Error("OKX rejected the public candle subscription"));
         } else {
-          scheduleReconnect();
+          try { socket.close(); } catch { scheduleReconnect(); }
         }
         return;
       }
