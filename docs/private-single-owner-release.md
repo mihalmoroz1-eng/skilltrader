@@ -92,10 +92,31 @@ On HEAD `c47a9018f8b1c0b5c08096cfec343a68cfd4790d`, `server/routers.auth-access.
 
 A logout-followed-by-request test also verifies that a subsequent request without the cleared cookie is rejected by `sdk.authenticateRequest`. These are caller-level regression tests; they are not a deployed-host penetration test and do not exhaustively exercise every HTTP route or middleware combination.
 
-**Important session limitation:** logout clears the browser cookie but does not revoke a copied stateless JWT on the server. A stolen/replayed token can remain valid until its 12-hour expiry or until the signing secret is rotated. Do not describe logout as immediate token revocation. A durable per-session revocation mechanism requires a persistent session/revocation store and its own migration/operational review; it has not been implemented.
+**Session revocation status:** the stateless-token limitation described in the original review was addressed in the follow-up implementation documented below.
 
 ## CI and Android artifact — HEAD `c47a9018f8b1c0b5c08096cfec343a68cfd4790d`
 
 GitHub Actions completed successfully for Node 22/24 CI, Secret Scanning, Docker Image Smoke, and Android Offline Demo APK. Android artifact: `skilltrader-android-offline-demo-183` (8,397,024 bytes; SHA-256 `fdf877add8aa44ce5f363f5e7bff6ae74af34086fba85068c50de58daa3e38d6`; expiry 2026-12-13). Workflow: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46269698810 .
 
 These results establish repository checks and offline APK packaging only. They do not establish physical-device installation, online Android functionality, live exchange connectivity, staging-host security, or production readiness.
+
+
+## Persistent administrator session revocation — 2026-11-29
+
+Implemented on branch HEAD `b0dbc65528daa6b72ff42d65e8bf496037cc716b`.
+
+- New MySQL table: `admin_sessions`, keyed by random UUID JWT `jti`, with configured owner email, Unix-second expiry, optional revocation timestamp, and creation timestamp.
+- `server/adminSessions.ts` provides the database-backed store. Database errors propagate; authentication checks fail closed.
+- Admin login persists the session before returning the JWT. If persistence fails, login returns service unavailable and no token is issued.
+- Every administrator authentication verifies the JWT and checks that its `jti` exists, is unexpired, and is not revoked. This works across server instances sharing the same database.
+- Logout revokes the current server-side session and clears the browser cookie. If revocation storage is unavailable, the cookie is still cleared but the API reports service unavailable rather than claiming server-side logout succeeded.
+- Legacy stateless administrator JWTs without a persisted `jti` are rejected. After rollout, the owner must sign in again.
+- Regression tests cover revocation and replay rejection through a second SDK instance, legacy-token rejection, database failure/fail-closed behavior, login persistence failure, and logout error handling.
+
+**Migration gate:** `drizzle/0006_admin_sessions.sql` is registered in the migration journal but has **not** been applied to any real database. Do not deploy the new authentication code to an online host until the migration is applied after a verified database backup. Required runtime configuration includes `DATABASE_URL` and a dedicated `AUTH_SESSION_SECRET` of at least 32 characters. The in-memory login limiter remains unsuitable for multi-instance production and must move to shared storage before horizontal scaling.
+
+## CI evidence — HEAD `b0dbc65528daa6b72ff42d65e8bf496037cc716b`
+
+GitHub Actions passed on Node 22 and Node 24: type checks, production builds, 78 test files / 482 tests on both versions, and Node 24 V8 coverage. Docker Image Smoke and Secret Scanning passed. Android Offline Demo APK artifact: `skilltrader-android-offline-demo-222` (8,396,903 bytes; SHA-256 `47cbc594e8130493902fe412e7f4ae92294332c881b07e31c6a387f7375a352f`; expires 2026-12-13). Workflow: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46270874410 .
+
+The APK is still an offline demo. CI does not establish a physical-device test, live exchange connectivity, staging-host penetration test, or Production readiness.
