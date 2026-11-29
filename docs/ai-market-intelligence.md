@@ -99,6 +99,14 @@ Each completed result contains:
 
 The digest is a fingerprint for comparing returned evidence. It is not a persistent, tamper-evident audit log. Run history is not currently stored in a durable database table. Persistent append-only audit storage, retention policy and external hash anchoring are separate future work.
 
+### Request-scoped agent missions
+
+Market Intelligence uses the central registry in `shared/agentRegistry.ts`. It declares the immutable role ID, prompt version, permitted input scope, output contract, timeout, maximum model-call count, retry policy and capability restrictions for each agent. Market, Strategy, Risk, Critic, Bull, Bear and Research have no private account access, no exchange trading tools and no signal/PAPER/LIVE execution authority.
+
+Each successful Market Intelligence call creates a mission with a UUID, queued/running/completed lifecycle, bounded attempt count, model identifier, prompt version, source digest and result digest. The client receives these safe mission summaries in `agentMissions`; the owner-facing Mission Control panel displays the missions completed by the current request.
+
+The mission state machine also defines rejected, failed and cancelled terminal states with safe failure codes. It does not currently run a persistent queue, retain failed missions, cancel an in-flight provider request or store missions between requests. Those capabilities require a durable store and a separately approved persistence/deployment design.
+
 The current implementation uses the same configured model for each specialist call. Separate roles and prompts do not equal cross-provider model diversity or independent verification.
 
 ## Rate limits and operational constraints

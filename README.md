@@ -36,7 +36,8 @@ The repository is currently public. The application workspace is designed for on
 - Optional Bull Case Agent and Bear Case Agent — compare opposing technical hypotheses against one server-derived evidence set. This adds two model calls and is enabled explicitly by the owner.
 - Research Agent — read-only qualitative review of validated Spot and Futures facts.
 - Deterministic Signal Validation Engine — may produce a directional candidate for manual analytical review; it does not generate an exchange order.
-- Every agent is constrained by a trust gate, bounded input facts, strict JSON Schema, Zod validation, evidence allow-lists, timeout and disabled tool access.
+- Every agent is governed by a central registry with immutable role IDs, prompt versions, permitted input scope, output contract, timeout and a one-call budget; tool, private-account, signal, PAPER-mutation and LIVE-execution authorities are disabled.
+- Each Market Intelligence run records successful request-scoped agent missions with status, model, call count, timestamps and SHA-256 input/output fingerprints. The owner-facing Mission Control panel shows this audit summary.
 
 **Important:** specialist roles currently use the same configured model. Separate prompts do not constitute independent model-provider verification. No agent can override deterministic account risk rules or invoke exchange trading operations.
 
@@ -68,7 +69,8 @@ The synthetic terminal remains separate from public market intelligence. It incl
 The following are planned, not complete product claims:
 
 - Persistent per-agent memory and a durable server-side run journal.
-- Agent registry, mission queue, lifecycle control and owner-facing Agent Mission Control.
+- Durable per-agent memory and persistent server-side mission history.
+- Background mission queue, worker scheduling, and cancellation of in-flight missions across requests.
 - AI Strategy Factory that produces a declarative, allow-listed strategy specification (not arbitrary executable code), then runs static validation, unit fixtures, backtests, benchmarks, out-of-sample and walk-forward tests.
 - Supervised ML training/retraining, calibration and drift evaluation.
 - Versioned forecast/outcome evaluation for every agent and prompt.
@@ -84,7 +86,7 @@ See [AI Trading Brain roadmap](docs/ai-trading-brain-roadmap.md) and [competitor
 | Server API | `server/routers.ts`, `server/_core` — Express, tRPC, authentication and service composition. |
 | Market data | `server/market-data`, `shared/marketData.ts` — adapters, validators, indicators, stream services and contracts. |
 | Futures intelligence | `server/futures-intelligence`, `shared/futuresIntelligence.ts`. |
-| AI market intelligence | `server/market-intelligence`, `server/research-agent`, `shared/marketIntelligence.ts`, `shared/researchAgent.ts`. |
+| AI market intelligence | `server/market-intelligence`, `server/research-agent`, `server/agent-control`, `shared/marketIntelligence.ts`, `shared/researchAgent.ts`, `shared/agentRegistry.ts`, `shared/agentMissions.ts`. |
 | Signal validation | `server/signal-validation`, `shared/signalValidation.ts`. |
 | Backtesting and strategies | `server/backtesting`, `shared/backtest.ts`. |
 | PAPER and account risk | `server/paper-execution`, `server/account-risk`, `shared/paperExecution.ts`, `shared/accountRisk.ts`. |

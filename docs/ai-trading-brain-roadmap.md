@@ -16,13 +16,15 @@ This is not an autonomous live-trading bot. AI agents never receive exchange tra
 | Futures liquidity intelligence | Implemented | Public Binance USD-M funding, mark/index, open interest and order-book analysis. |
 | Historical market data | Implemented | Historical candles and order-book stores, provenance and query services. |
 | AI market analysis | Implemented | Market, Strategy Context and Risk agents plus Critic; strict JSON, allow-lists and Trust Gate. |
-| Bull/Bear debate | In progress | Optional evidence-bounded Bull Case and Bear Case roles; tests and CI verification are required. |
+| Bull/Bear debate | Implemented and CI-verified | Optional evidence-bounded Bull Case and Bear Case roles; the debate is isolated from the core Critic and Signal Validation. |
 | Signal validation | Implemented | Deterministic LONG/SHORT candidate eligibility for manual analytical review only. |
 | Account-level PAPER risk and ledger | Implemented in code | Decimal-string accounting, transaction-scoped risk checks, owner approval and virtual positions. Database deployment remains gated. |
 | Backtesting and strategy evaluation | Implemented in code | Strategy backtests, benchmarks, robustness, walk-forward and regime analytics. |
 | Portfolio intelligence | Implemented in code | Correlations, concentration, drawdown and stress analytics. |
 | Durable AI agent memory | Not implemented | Current model runs are not saved to a dedicated durable agent journal. |
-| Agent mission control / reusable agent registry | Not implemented | The current orchestrator is request-driven, not a persistent agent scheduler. |
+| Agent registry | Implemented | Immutable role IDs, prompt version, permitted input scope, output contract, timeout, one-call budget and explicit authority restrictions in `shared/agentRegistry.ts`. |
+| Run-scoped mission lifecycle | Implemented for Market Intelligence | State machine, attempt limits, safe failure codes and per-run mission summaries in `shared/agentMissions.ts`; the UI shows successful missions for the current request only. |
+| Persistent mission queue and journal | Not implemented | No durable queue, background worker, cross-request cancellation or persisted failure journal exists. |
 | AI Strategy Factory | Not implemented | No guarded AI-to-strategy-spec-to-test pipeline exists yet. |
 | ML retraining and model drift governance | Not implemented | No production training, calibration or drift-monitoring pipeline is connected. |
 | Owner-only hosted release and Android online | Gated | Hosting, DB migrations, staging auth, CORS/WebView and deployment approvals remain open. |
@@ -32,14 +34,30 @@ This is not an autonomous live-trading bot. AI agents never receive exchange tra
 ### Phase 1 — AI Brain and multi-agent control
 
 - [x] Preserve the Trust Gate, structured outputs, per-agent role constraints and Critic.
-- [ ] Verify and complete optional Bull/Bear debate with evidence allow-lists and tests.
-- [ ] Add an agent registry with immutable role IDs, prompt versions, permitted inputs, output schemas, timeout and budget per role.
-- [ ] Add a deterministic mission orchestrator with explicit states: queued, running, completed, rejected, failed, cancelled.
-- [ ] Add per-run budgets and cancellation; no hidden or automatic extra model calls.
-- [ ] Add owner-facing Agent Mission Control showing role, status, timestamps, model, input provenance, output digest and safe errors.
-- [ ] Add durable per-agent journals only after a database backup/restore and migration approval gate is completed.
+- [x] Verify and complete optional Bull/Bear debate with evidence allow-lists and tests.
+- [x] Add an agent registry with immutable role IDs, prompt versions, permitted inputs, output schemas, timeout and budget per role.
+- [x] Add a deterministic request-scoped mission state machine with queued, running, completed, rejected, failed and cancelled states.
+- [x] Enforce one model call per mission, zero automatic retries, and a four-call base / six-call optional debate budget.
+- [x] Add current-run Agent Mission Control showing role, status, timestamps, model, source/result fingerprints and call counts.
+- [ ] Add durable per-agent journals and a persistent mission queue only after database backup/restore review and explicit migration approval.
+- [ ] Add real cancellation of in-flight calls and background worker scheduling; the current cancelled state is a lifecycle contract, not a persistent job scheduler.
 
 Acceptance: every agent call has a registered role, bounded input, strict output schema, timeout and observable cost/call count; invalid or stale input fails closed; no tool access can place or simulate a real exchange order.
+
+### Phase 1 verified delivery — 2026-11-29
+
+Code validation was completed against commit `cac954a204ff1e1fbb7296082431a30770b298bd`.
+
+- The registry contains seven roles: Market, Strategy Context, Risk Context, Critic, Bull Case, Bear Case and Research.
+- Each role has a versioned prompt contract, an explicit input scope, a structured output contract, a maximum call budget, timeout and disabled tool/private-account/trade/PAPER/LIVE authority.
+- Every successful Market Intelligence model call produces a request-scoped mission record. The state machine validates legal transitions, monotonic timestamps, a one-call budget and safe failure codes.
+- Mission Control exposes the successful missions for that request only. It is not a permanent audit store; failed mission details are not durably recorded.
+- Base Market Intelligence uses four model calls; an explicitly requested Bull/Bear debate uses six. Automatic retries remain disabled.
+- CI: Node 22 and Node 24 success; 80 test files and 489 tests passed; production builds passed. Docker Image Smoke and Secret Scanning passed.
+- Android Offline Demo APK passed build and offline-manifest verification. Artifact: `skilltrader-android-offline-demo-315` (8,397,666 bytes; SHA-256 `b008bf7cccabbae139ea2a807729392482527e2779656322682454301d7e7faa`; expires 2026-12-13).
+
+Still outstanding in Phase 1: a persistent queue, a durable agent journal, true cancellation of in-flight work and durable capture of failed missions. No database or migration was touched to implement the request-scoped lifecycle.
+
 
 ### Phase 2 — AI Trading Signals
 
