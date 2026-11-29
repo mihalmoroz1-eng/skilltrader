@@ -393,7 +393,7 @@ export class PaperExecutionService {
     await assertFreshSignal(nowAfterRevalidation, "after fresh market revalidation");
     assertFreshMarketQuote(market, signal.symbol, this.futuresProvider.id, nowAfterRevalidation);
 
-    const refreshedMarkPrices = Object.fromEntries(Object.entries(snapshot.markPrices).map(([symbol, status]) => {
+    const refreshedMarkPrices: Record<string, PaperMarketQuoteStatus> = Object.fromEntries(Object.entries(snapshot.markPrices).map(([symbol, status]) => {
       const dataAgeMs = status.fetchedAt === null ? null : nowAfterRevalidation - status.fetchedAt;
       if (dataAgeMs === null || dataAgeMs < 0 || dataAgeMs > PAPER_MAX_MARKET_DATA_AGE_MS) {
         return [symbol, { ...status, status: "stale" as const, reasonCode: "quote_stale" as const, dataAgeMs }];
