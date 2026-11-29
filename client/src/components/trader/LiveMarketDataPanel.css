@@ -306,3 +306,24 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.live-market-exchange-select {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted-foreground, #8b93a1);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.live-market-exchange-select select {
+  min-width: 128px;
+  border: 1px solid var(--border, rgba(255,255,255,0.12));
+  border-radius: 8px;
+  background: var(--card, #10151c);
+  color: var(--foreground, #f1f3f5);
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: normal;
+}
