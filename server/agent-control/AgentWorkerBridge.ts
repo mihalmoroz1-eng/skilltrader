@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   agentWorkerRequestSchema,
   agentWorkerResponseSchema,
-  sha256Json,
   type AgentWorkerRequest,
   type AgentWorkerResponse,
 } from "@shared/agentWorkerContract";
 
 const MAX_RESPONSE_BYTES = 300 * 1024;
+
+function sha256Json(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
+}
 const MAX_TIMEOUT_MS = 120_000;
 
 export class AgentWorkerBridgeError extends Error {
@@ -82,7 +85,7 @@ export class AgentWorkerBridge {
       const contentLength = Number(response.headers.get("content-length") ?? "0");
       if (contentLength > MAX_RESPONSE_BYTES) throw new AgentWorkerBridgeError("invalid_response");
       const body = await response.text();
-      if (Buffer.byteLength(body, "utf8") > MAX_RESPONSE_BYTES) {
+      if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
         throw new AgentWorkerBridgeError("invalid_response");
       }
 
