@@ -13,7 +13,8 @@ function sufficientResearchInput(): StrategyFactoryAcceptancePolicyInput {
         totalValidationTrades: 36,
         windowCount: 3,
         medianValidationReturnPct: 1.4,
-        positiveValidationWindowPct: 66.6667,
+        positiveValidationWindowPct: 66.66666666666666,
+        positiveValidationWindows: 2,
         worstValidationDrawdownPct: 18,
       },
     },
@@ -50,7 +51,8 @@ describe("StrategyFactoryAcceptancePolicy", () => {
   it("fails a sufficiently sampled strategy when any risk or robustness threshold is breached", () => {
     const input = sufficientResearchInput();
     input.walkForward.metrics.medianValidationReturnPct = -0.1;
-    input.walkForward.metrics.positiveValidationWindowPct = 33.3333;
+    input.walkForward.metrics.positiveValidationWindowPct = 33.33333333333333;
+    input.walkForward.metrics.positiveValidationWindows = 1;
     input.walkForward.metrics.worstValidationDrawdownPct = 31;
     input.costSensitivity.worstCostStressReturnPct = -0.05;
     input.monteCarlo.finalReturnPct.median = -1;
