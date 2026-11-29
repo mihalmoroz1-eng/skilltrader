@@ -21,6 +21,6 @@ export const ENV = {
   get forgeApiKey() { return process.env.MANUS_API_KEY ?? ""; },
   get llmProvider() { return process.env.LLM_PROVIDER === "manus" ? "manus" : "ollama"; },
   get ollamaApiUrl() { return process.env.OLLAMA_API_URL ?? "http://127.0.0.1:11434/v1"; },
-  get ollamaModel() { return process.env.OLLAMA_MODEL?.trim() || "deepseek-r1:8b"; },
-  get ollamaCriticModel() { return process.env.OLLAMA_CRITIC_MODEL?.trim() || "qwen3:8b"; },
+  get ollamaModel() { return process.env.OLLAMA_MODEL === undefined ? "deepseek-r1:8b" : process.env.OLLAMA_MODEL.trim(); },
+  get ollamaCriticModel() { return process.env.OLLAMA_CRITIC_MODEL === undefined ? "qwen3:8b" : process.env.OLLAMA_CRITIC_MODEL.trim(); },
 };
