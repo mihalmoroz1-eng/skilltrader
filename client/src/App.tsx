@@ -25,12 +25,14 @@ function Router() {
 //   to keep consistent foreground/background color across components
 // - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
 
+const OFFLINE_MODE = import.meta.env.VITE_APP_MODE === "android-demo";
+
 function AuthGate({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState("");
   const utils = trpc.useUtils();
-  const me = trpc.auth.me.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
+  const me = trpc.auth.me.useQuery(undefined, { enabled: !OFFLINE_MODE, retry: false, refetchOnWindowFocus: false });
   const login = trpc.auth.login.useMutation({
     onSuccess: async () => {
       setPassword("");
@@ -39,6 +41,8 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     },
     onError: error => setFormError(error.message),
   });
+
+  if (OFFLINE_MODE) return <>{children}</>;
 
   if (me.isLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-background text-muted-foreground">Проверка сессии…</div>;
