@@ -20,7 +20,7 @@ describe("administrator TOTP primitives", () => {
       [1_111_111_111, "14050471"],
       [1_234_567_890, "89005924"],
       [2_000_000_000, "69279037"],
-      [2_000_000_000 + 59, "65353130"],
+      [20_000_000_000, "65353130"],
     ];
 
     for (const [timestampSeconds, expected] of vectors) {
