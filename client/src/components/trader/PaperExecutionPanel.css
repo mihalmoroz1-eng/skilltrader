@@ -280,3 +280,16 @@
 .paper-signal-event-row code {
   overflow-wrap: anywhere;
 }
+
+.paper-market-warning { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border: 1px solid rgba(226, 169, 82, .35); border-radius: 7px; background: rgba(130, 82, 19, .14); color: #f0c77e; font-size: 11px; line-height: 1.5; }
+.paper-market-warning svg { flex: 0 0 auto; margin-top: 1px; }
+.paper-market-quotes { display: grid; gap: 7px; margin: 10px 0 14px; padding: 11px 12px; border: 1px solid rgba(128, 159, 197, .15); border-radius: 7px; background: rgba(13, 26, 43, .48); }
+.paper-market-quotes-heading { color: #b7cbe1; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.paper-market-quote-row { display: grid; grid-template-columns: minmax(75px, auto) auto minmax(0, 1fr); align-items: center; gap: 8px; border-top: 1px solid rgba(128, 159, 197, .12); padding-top: 7px; }
+.paper-market-quote-row strong { color: #dce9f8; font-size: 10px; }
+.paper-market-quote-row small { min-width: 0; color: #8fa4be; font-size: 9px; overflow-wrap: anywhere; }
+.paper-quote-status { font-size: 9px; font-weight: 800; }
+.paper-quote-status.is-fresh { color: #7ce2b8; }
+.paper-quote-status.is-stale { color: #f0c77e; }
+.paper-quote-status.is-unavailable { color: #ff9b9b; }
+@media (max-width: 520px) { .paper-market-quote-row { grid-template-columns: minmax(65px, auto) auto; } .paper-market-quote-row small { grid-column: 1 / -1; } }
