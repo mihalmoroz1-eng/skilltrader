@@ -241,6 +241,13 @@ fun SkillTradeApp(
                                     .onSuccess { message = "Уровни Stop-Loss / Take-Profit сохранены." }
                                     .onFailure { error -> message = error.message ?: "Не удалось сохранить уровни защиты." }
                             }
+                        },
+                        onPartialClose = { positionId, quantity ->
+                            scope.launch {
+                                runCatching { paperRepository.closeDemoPositionPartially(positionId, quantity) }
+                                    .onSuccess { message = "Частичное закрытие PAPER-позиции выполнено." }
+                                    .onFailure { error -> message = error.message ?: "Не удалось частично закрыть PAPER-позицию." }
+                            }
                         }
                     )
                     AppTab.PRIVACY -> PrivacyScreen(
@@ -336,7 +343,8 @@ private fun PaperScreen(
     currentPrices: Map<String, String>,
     onOpenPosition: () -> Unit,
     onClosePosition: (Long) -> Unit,
-    onSetProtection: (Long, String?, String?) -> Unit
+    onSetProtection: (Long, String?, String?) -> Unit,
+    onPartialClose: (Long, String) -> Unit
 ) {
     Text("Виртуальный портфель", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122438))) {
@@ -356,6 +364,7 @@ private fun PaperScreen(
     positions.forEach { position ->
         var stopLoss by rememberSaveable(position.id) { mutableStateOf(position.stopLossPrice.orEmpty()) }
         var takeProfit by rememberSaveable(position.id) { mutableStateOf(position.takeProfitPrice.orEmpty()) }
+        var partialQuantity by rememberSaveable(position.id) { mutableStateOf("") }
         val price = currentPrices[position.symbol]
         val unrealized = runCatching {
             val last = BigDecimal(price ?: position.entryPrice)
@@ -380,12 +389,24 @@ private fun PaperScreen(
                     label = { Text("Take-Profit (USD)") },
                     singleLine = true
                 )
+                OutlinedTextField(
+                    value = partialQuantity,
+                    onValueChange = { partialQuantity = it },
+                    label = { Text("Количество для частичного закрытия") },
+                    singleLine = true
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onSetProtection(position.id, stopLoss, takeProfit) }) {
                         Text("Сохранить защиту")
                     }
+                    Button(
+                        onClick = { onPartialClose(position.id, partialQuantity) },
+                        enabled = partialQuantity.isNotBlank()
+                    ) {
+                        Text("Закрыть часть")
+                    }
                     Button(onClick = { onClosePosition(position.id) }) {
-                        Text("Закрыть")
+                        Text("Закрыть всё")
                     }
                 }
             }
