@@ -2,19 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import { COOKIE_NAME } from "@shared/const";
 import { ENV } from "./env";
-import { sdk } from "./sdk";
+import { SDKServer } from "./sdk";
+import type { AdminSessionRecord, AdminSessionStore } from "../adminSessions";
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function requestWithCookie(token?: string) {
+let testSdk: SDKServer;\n\nfunction requestWithCookie(token?: string) {
   return {
     path: "/api/trpc",
     headers: {
       cookie: token ? `${COOKIE_NAME}=${token}` : "",
     },
-  } as Parameters<typeof sdk.authenticateRequest>[0];
+  } as Parameters<SDKServer["authenticateRequest"]>[0];
 }
 
 describe("request authentication — private single-owner access", () => {
@@ -25,19 +26,33 @@ describe("request authentication — private single-owner access", () => {
     vi.stubEnv("MANUS_PROJECT_ID", "skilltrader-test");
     vi.stubEnv("AUTH_SESSION_SECRET", secret);
     vi.stubEnv("SKILL_TRADER_ADMIN_EMAIL", email);
+
+    const sessions = new Map<string, AdminSessionRecord & { revokedAt?: number }>();
+    const store: AdminSessionStore = {
+      async create(session) { sessions.set(session.id, session); },
+      async isActive(id, now) {
+        const session = sessions.get(id);
+        return Boolean(session && session.expiresAt > now && session.revokedAt === undefined);
+      },
+      async revoke(id, now) {
+        const session = sessions.get(id);
+        if (session && session.revokedAt === undefined) session.revokedAt = now;
+      },
+    };
+    testSdk = new SDKServer(undefined, store);
   }
 
   it("rejects requests without a session cookie", async () => {
     configure();
 
-    await expect(sdk.authenticateRequest(requestWithCookie()))
+    await expect(testSdk.authenticateRequest(requestWithCookie()))
       .rejects.toThrow("Invalid session cookie");
   });
 
   it("rejects a validly signed non-admin session", async () => {
     configure();
     vi.stubEnv("MANUS_JWT_SECRET", secret);
-    const token = await sdk.signSession({
+    const token = await testSdk.signSession({
       openId: "ordinary-user",
       appId: ENV.appId,
       name: "Ordinary user",
@@ -49,7 +64,7 @@ describe("request authentication — private single-owner access", () => {
 
   it("rejects an administrator token when its email differs from the configured owner", async () => {
     configure("owner@example.com");
-    const token = await sdk.createAdminSessionToken("attacker@example.com");
+    const token = await testSdk.createAdminSessionToken("attacker@example.com");
 
     await expect(sdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Administrator session required");
@@ -100,6 +115,30 @@ describe("request authentication — private single-owner access", () => {
       .sign(new TextEncoder().encode(secret));
 
     await expect(sdk.authenticateRequest(requestWithCookie(token)))
+      .rejects.toThrow("Invalid session cookie");
+  });
+
+  it("revokes the server-side session and rejects replay of the same signed JWT", async () => {
+    configure();
+    const token = await testSdk.createAdminSessionToken("owner@example.com");
+    const request = requestWithCookie(token);
+
+    await expect(testSdk.authenticateRequest(request)).resolves.toMatchObject({ role: "admin" });
+    await expect(testSdk.revokeAdminSessionFromRequest(request)).resolves.toBe(true);
+    await expect(testSdk.authenticateRequest(request)).rejects.toThrow("Invalid session cookie");
+  });
+
+  it("fails closed when the session store cannot confirm an administrator session", async () => {
+    configure();
+    const token = await testSdk.createAdminSessionToken("owner@example.com");
+    const unavailableStore: AdminSessionStore = {
+      async create() { throw new Error("unavailable"); },
+      async isActive() { throw new Error("unavailable"); },
+      async revoke() { throw new Error("unavailable"); },
+    };
+    testSdk = new SDKServer(undefined, unavailableStore);
+
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Invalid session cookie");
   });
 
