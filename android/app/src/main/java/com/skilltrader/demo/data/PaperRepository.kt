@@ -73,7 +73,8 @@ class PaperRepository(
                     symbol = symbol,
                     quantity = quantity.stripTrailingZeros().toPlainString(),
                     entryPrice = executionPrice.stripTrailingZeros().toPlainString(),
-                    openedAt = now
+                    openedAt = now,
+                    entryCostRemaining = notional.toPlainString()
                 )
             )
             paperDao.updateCashBalance(
@@ -202,20 +203,30 @@ class PaperRepository(
         }
         val remainingQuantity = openQuantity.subtract(quantityToClose).stripTrailingZeros()
         val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа с издержками")
+        val remainingEntryCost = position.entryCostRemaining?.let(::BigDecimal)
+            ?: entryPrice.multiply(openQuantity).setScale(2, RoundingMode.HALF_UP)
+        val fullyClosed = remainingQuantity.compareTo(BigDecimal.ZERO) == 0
+        val allocatedEntryCost = if (fullyClosed) {
+            remainingEntryCost
+        } else {
+            remainingEntryCost.multiply(quantityToClose)
+                .divide(openQuantity, 2, RoundingMode.HALF_UP)
+        }
+        val nextEntryCost = remainingEntryCost.subtract(allocatedEntryCost).setScale(2, RoundingMode.HALF_UP)
         val proceeds = executionPrice.multiply(quantityToClose).setScale(2, RoundingMode.HALF_UP)
-        val fillPnl = executionPrice.subtract(entryPrice).multiply(quantityToClose).setScale(2, RoundingMode.HALF_UP)
+        val fillPnl = proceeds.subtract(allocatedEntryCost).setScale(2, RoundingMode.HALF_UP)
         val accumulatedPnl = (position.realizedPnl?.let(::BigDecimal) ?: BigDecimal.ZERO)
             .add(fillPnl).setScale(2, RoundingMode.HALF_UP)
         val currentAccount = paperDao.findAccount()
             ?: throw IllegalStateException("PAPER-счёт не найден.")
         val updatedCash = BigDecimal(currentAccount.cashBalance).add(proceeds).setScale(2, RoundingMode.HALF_UP)
-        val fullyClosed = remainingQuantity.compareTo(BigDecimal.ZERO) == 0
         val now = System.currentTimeMillis()
         paperDao.updatePosition(position.copy(
             quantity = if (fullyClosed) position.quantity else remainingQuantity.toPlainString(),
             status = if (fullyClosed) "CLOSED" else "OPEN",
             exitPrice = executionPrice.stripTrailingZeros().toPlainString(),
             realizedPnl = accumulatedPnl.toPlainString(),
+            entryCostRemaining = nextEntryCost.toPlainString(),
             closedAt = if (fullyClosed) now else null
         ))
         paperDao.updateCashBalance(updatedCash.toPlainString())
