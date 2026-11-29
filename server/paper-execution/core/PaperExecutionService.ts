@@ -70,6 +70,7 @@ export class PaperExecutionService {
       marketRunId: candidate.marketRunId,
       validationDigest: validation.provenance.validationDigest,
       marketEvidenceDigest: validation.provenance.marketEvidenceDigest,
+      marketDataSource: candidate.marketDataSource,
       symbol: candidate.symbol,
       interval: candidate.interval,
       direction: candidate.direction,
@@ -163,7 +164,9 @@ export class PaperExecutionService {
     snapshot.snapshot.snapshotAt = nowAfterSnapshot;
     const result = preparePaperPosition({
       userOpenId, account: snapshot.snapshot, signal, instrument,
-      markPrice: market.markPrice, stopPrice: input.stopPrice, targetPrice: input.targetPrice,
+      markPrice: market.markPrice, executionPriceSource: market.source,
+      instrumentRulesSource: this.rulesProvider.id,
+      stopPrice: input.stopPrice, targetPrice: input.targetPrice,
       currentOpenPositions: snapshot.openPositions.length, now: nowAfterSnapshot,
     });
     if (result.status !== "opened" || !result.position || !result.accountCashBalanceAfter) return result;
