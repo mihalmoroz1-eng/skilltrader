@@ -5,6 +5,7 @@ import {
   BacktestInputError,
   runBacktest,
   validateBacktestCandleSeries,
+  type BacktestConfig,
 } from "../../backtesting/core/BacktestEngine";
 import {
   runWalkForwardValidation,
@@ -15,6 +16,7 @@ import {
   type StrategyBenchmarkResult,
 } from "../../backtesting/core/StrategyBenchmarkEngine";
 import { compileStrategySpec } from "./StrategySpecCompiler";
+import type { StrategySpec } from "@shared/strategyFactory";
 
 const MONTE_CARLO_SIMULATIONS = 1_000;
 const MIN_MONTE_CARLO_TRADES = 10;
@@ -28,6 +30,31 @@ export type StrategyFactoryCostScenario = {
   medianOutOfSampleReturnPct: number;
   worstOutOfSampleDrawdownPct: number;
   totalOutOfSampleTrades: number;
+};
+
+export type StrategyFactoryParameterScenario = {
+  id: string;
+  parameterOverrides: Record<string, number>;
+  medianOutOfSampleReturnPct: number;
+  worstOutOfSampleReturnPct: number;
+  medianOutOfSampleDrawdownPct: number;
+  worstOutOfSampleDrawdownPct: number;
+  positiveOutOfSampleWindows: number;
+  totalOutOfSampleTrades: number;
+  windowCount: number;
+  runIds: string[];
+};
+
+export type StrategyFactoryParameterSensitivity = {
+  methodology: string[];
+  scenarios: StrategyFactoryParameterScenario[];
+  metrics: {
+    medianReturnSpreadPct: number;
+    profitableVariantsPct: number;
+    worstVariantOutOfSampleDrawdownPct: number;
+    totalOutOfSampleTradesAcrossVariants: number;
+  };
+  executionEligible: false;
 };
 
 export type StrategyFactoryMonteCarloResult = {
@@ -73,6 +100,7 @@ export type StrategyFactoryEvaluationResult = {
     returnChangeAt2xPctPoints: number;
   };
   monteCarlo: StrategyFactoryMonteCarloResult;
+  parameterSensitivity: StrategyFactoryParameterSensitivity;
   researchAssessment: {
     status: "promising" | "mixed" | "weak" | "insufficient";
     reasons: string[];
@@ -214,6 +242,220 @@ function monteCarloBootstrap(
   };
 }
 
+type StrategyParameterKey =
+  | "fastEmaPeriod"
+  | "slowEmaPeriod"
+  | "rsiPeriod"
+  | "rsiOversoldLevel"
+  | "rsiOverboughtLevel"
+  | "macdFastPeriod"
+  | "macdSlowPeriod"
+  | "macdSignalPeriod"
+  | "breakoutLookbackPeriod"
+  | "breakoutBufferBps";
+
+type StrategyParameterVariant = {
+  id: string;
+  parameterOverrides: Partial<Pick<BacktestConfig, StrategyParameterKey>>;
+};
+
+function createParameterVariants(spec: StrategySpec): StrategyParameterVariant[] {
+  const values = spec.parameters;
+  const variants: StrategyParameterVariant[] = [];
+  const add = (key: StrategyParameterKey, value: number, minimum: number, maximum: number) => {
+    if (!Number.isInteger(value) || value < minimum || value > maximum) return;
+    const parameterOverrides = { [key]: value } as Partial<Pick<BacktestConfig, StrategyParameterKey>>;
+    const existing = variants.find(item =>
+      JSON.stringify(item.parameterOverrides) === JSON.stringify(parameterOverrides),
+    );
+    if (!existing) variants.push({
+      id: `${key}_${value}`,
+      parameterOverrides,
+    });
+  };
+
+  switch (spec.strategyId) {
+    case "ema_crossover": {
+      const fast = values.fastEmaPeriod;
+      const slow = values.slowEmaPeriod;
+      if (fast === null || slow === null) throw new StrategyFactoryEvaluationInputError("EMA parameters are incomplete");
+      for (const delta of [-2, -1, 1, 2]) {
+        const candidate = fast + delta;
+        if (candidate < slow) add("fastEmaPeriod", candidate, 2, 100);
+      }
+      for (const delta of [-5, 5]) {
+        const candidate = slow + delta;
+        if (candidate > fast) add("slowEmaPeriod", candidate, 3, 300);
+      }
+      break;
+    }
+    case "rsi_mean_reversion": {
+      const period = values.rsiPeriod;
+      const oversold = values.rsiOversoldLevel;
+      const overbought = values.rsiOverboughtLevel;
+      if (period === null || oversold === null || overbought === null) {
+        throw new StrategyFactoryEvaluationInputError("RSI parameters are incomplete");
+      }
+      for (const delta of [-2, 2]) add("rsiPeriod", period + delta, 2, 100);
+      for (const delta of [-5, 5]) {
+        const candidate = oversold + delta;
+        if (overbought - candidate >= 10) add("rsiOversoldLevel", candidate, 5, 45);
+      }
+      for (const delta of [-5, 5]) {
+        const candidate = overbought + delta;
+        if (candidate - oversold >= 10) add("rsiOverboughtLevel", candidate, 55, 95);
+      }
+      break;
+    }
+    case "macd_momentum": {
+      const fast = values.macdFastPeriod;
+      const slow = values.macdSlowPeriod;
+      const signal = values.macdSignalPeriod;
+      if (fast === null || slow === null || signal === null) {
+        throw new StrategyFactoryEvaluationInputError("MACD parameters are incomplete");
+      }
+      for (const delta of [-2, 2]) {
+        const candidate = fast + delta;
+        if (candidate < slow) add("macdFastPeriod", candidate, 2, 100);
+      }
+      for (const delta of [-3, 3]) {
+        const candidate = slow + delta;
+        if (candidate > fast) add("macdSlowPeriod", candidate, 3, 300);
+      }
+      for (const delta of [-2, 2]) add("macdSignalPeriod", signal + delta, 2, 100);
+      break;
+    }
+    case "breakout": {
+      const lookback = values.breakoutLookbackPeriod;
+      const buffer = values.breakoutBufferBps;
+      if (lookback === null || buffer === null) {
+        throw new StrategyFactoryEvaluationInputError("Breakout parameters are incomplete");
+      }
+      for (const delta of [-10, -5, 5, 10]) {
+        add("breakoutLookbackPeriod", lookback + delta, 2, 500);
+      }
+      for (const delta of [-5, 5]) {
+        add("breakoutBufferBps", buffer + delta, 0, 500);
+      }
+      break;
+    }
+  }
+
+  return variants.slice(0, 6);
+}
+
+function strategyMinimumHistory(
+  strategyId: StrategySpec["strategyId"],
+  parameters: StrategySpec["parameters"],
+  overrides: Partial<Pick<BacktestConfig, StrategyParameterKey>>,
+): number {
+  const effective = { ...parameters, ...overrides };
+  switch (strategyId) {
+    case "ema_crossover":
+      return (effective.slowEmaPeriod ?? 0) + 2;
+    case "rsi_mean_reversion":
+      return (effective.rsiPeriod ?? 0) + 3;
+    case "macd_momentum":
+      return (effective.macdSlowPeriod ?? 0) + (effective.macdSignalPeriod ?? 0) + 1;
+    case "breakout":
+      return (effective.breakoutLookbackPeriod ?? 0) + 2;
+  }
+}
+
+function calculateParameterSensitivity(
+  candles: MarketCandle[],
+  spec: StrategySpec,
+  config: BacktestConfig,
+  walkForward: StrategyFactoryEvaluationRequest["walkForward"],
+): StrategyFactoryParameterSensitivity {
+  const variants = createParameterVariants(spec);
+  const requiredCandles = walkForward.trainingCandles +
+    (walkForward.windowCount - 1) * walkForward.stepCandles +
+    walkForward.validationCandles;
+  const evaluationCandles = candles.slice(candles.length - requiredCandles);
+  const methodology = [
+    "Uses a fixed, bounded set of neighboring parameter perturbations for the selected built-in strategy template.",
+    "Every parameter variant is scored only on the same chronological out-of-sample validation windows used by Walk-Forward; training candles are retained for indicator warm-up only.",
+    "Each fold starts with a fresh virtual account. No parameter is fitted, optimized, ranked or automatically selected.",
+    "Only variants whose required warm-up fits inside the owner-supplied training window are included.",
+    "This is parameter sensitivity research, not a hyperparameter search or a promotion gate.",
+  ];
+
+  const scenarios: StrategyFactoryParameterScenario[] = [];
+  for (const variant of variants) {
+    if (strategyMinimumHistory(spec.strategyId, spec.parameters, variant.parameterOverrides) >
+        walkForward.trainingCandles) {
+      continue;
+    }
+    const foldResults: Array<{
+      returnPct: number;
+      drawdownPct: number;
+      totalTrades: number;
+      runId: string;
+    }> = [];
+
+    for (let fold = 0; fold < walkForward.windowCount; fold += 1) {
+      const trainingStartIndex = fold * walkForward.stepCandles;
+      const validationStartIndex = trainingStartIndex + walkForward.trainingCandles;
+      const validationEndIndex = validationStartIndex + walkForward.validationCandles;
+      const trainingAndValidation = evaluationCandles.slice(trainingStartIndex, validationEndIndex);
+      if (trainingAndValidation.length !== walkForward.trainingCandles + walkForward.validationCandles) {
+        throw new StrategyFactoryEvaluationInputError("Parameter sensitivity fold is incomplete");
+      }
+      const result = runBacktest(trainingAndValidation, {
+        ...config,
+        ...variant.parameterOverrides,
+        evaluationStartIndex: walkForward.trainingCandles,
+      });
+      foldResults.push({
+        returnPct: result.metrics.totalReturnPct,
+        drawdownPct: result.metrics.maxDrawdownPct,
+        totalTrades: result.metrics.totalTrades,
+        runId: result.runId,
+      });
+    }
+
+    const returns = foldResults.map(item => item.returnPct).sort((a, b) => a - b);
+    const drawdowns = foldResults.map(item => item.drawdownPct).sort((a, b) => a - b);
+    scenarios.push({
+      id: variant.id,
+      parameterOverrides: Object.fromEntries(
+        Object.entries(variant.parameterOverrides).filter((entry): entry is [string, number] =>
+          typeof entry[1] === "number",
+        ),
+      ),
+      medianOutOfSampleReturnPct: percentile(returns, 0.5),
+      worstOutOfSampleReturnPct: Math.min(...returns),
+      medianOutOfSampleDrawdownPct: percentile(drawdowns, 0.5),
+      worstOutOfSampleDrawdownPct: Math.max(...drawdowns),
+      positiveOutOfSampleWindows: foldResults.filter(item => item.returnPct > 0).length,
+      totalOutOfSampleTrades: foldResults.reduce((sum, item) => sum + item.totalTrades, 0),
+      windowCount: foldResults.length,
+      runIds: foldResults.map(item => item.runId),
+    });
+  }
+
+  if (scenarios.length === 0) {
+    throw new StrategyFactoryEvaluationInputError(
+      "No neighboring parameter variants fit inside the configured training warm-up window",
+    );
+  }
+
+  const medianReturns = scenarios.map(item => item.medianOutOfSampleReturnPct).sort((a, b) => a - b);
+  return {
+    methodology,
+    scenarios,
+    metrics: {
+      medianReturnSpreadPct: Math.max(...medianReturns) - Math.min(...medianReturns),
+      profitableVariantsPct: scenarios.filter(item => item.medianOutOfSampleReturnPct > 0).length /
+        scenarios.length * 100,
+      worstVariantOutOfSampleDrawdownPct: Math.max(...scenarios.map(item => item.worstOutOfSampleDrawdownPct)),
+      totalOutOfSampleTradesAcrossVariants: scenarios.reduce((sum, item) => sum + item.totalOutOfSampleTrades, 0),
+    },
+    executionEligible: false,
+  };
+}
+
 function assessResearch(
   walkForward: WalkForwardValidationResult,
   costScenarios: StrategyFactoryCostScenario[],
@@ -350,6 +592,7 @@ export function evaluateStrategyDraft(
     backtestConfig.stopLossBps,
     createSeed(sha256({ specDigest, dataDigest, backtestConfig, source: "walk-forward-oos" })),
   );
+  const parameterSensitivity = calculateParameterSensitivity(selectedCandles, request.spec, backtestConfig, request.walkForward);
   const researchAssessment = assessResearch(walkForward, costScenarios, monteCarlo);
   const runId = sha256({
     specDigest,
@@ -383,12 +626,14 @@ export function evaluateStrategyDraft(
         costScenarios[2].medianOutOfSampleReturnPct - costScenarios[0].medianOutOfSampleReturnPct,
     },
     monteCarlo,
+    parameterSensitivity,
     researchAssessment,
     warnings: [
       "Training-window results are diagnostic only. The existing Walk-Forward engine does not optimize strategy parameters.",
       "Each out-of-sample window starts with a fresh virtual account; validation windows are non-overlapping.",
       "Monte Carlo samples only closed-trade returns from the non-overlapping out-of-sample validation folds using a moving-block bootstrap; it is not a forecast.",
       "The baseline and strategy benchmark are full-period in-sample references. Cost stress scenarios are evaluated through the same non-overlapping out-of-sample walk-forward folds; their median validation returns are compared.",
+      "Parameter sensitivity perturbs neighboring values inside the same OOS folds; variants are not optimized or selected, and the output is not a promotion gate.",
       "The output is research-only. Promotion, PAPER mutation, signals and exchange orders are not available in this evaluation path.",
     ],
     executionEligible: false,
