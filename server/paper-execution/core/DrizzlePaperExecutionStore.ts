@@ -39,7 +39,7 @@ function mapSignal(row: typeof paperSignalReviews.$inferSelect): PaperSignalReco
     userOpenId: row.userOpenId, signalId: row.signalId, marketRunId: row.marketRunId,
     validationDigest: row.validationDigest, marketEvidenceDigest: row.marketEvidenceDigest,
     symbol: row.symbol, interval: row.interval, marketDataSource: row.marketDataSource, direction: row.direction,
-    thesisCodes, createdAt: row.createdAt.getTime(), expiresAt: row.expiresAt.getTime(), status: row.status,
+    thesisCodes, createdAt: row.createdAtMs, expiresAt: row.expiresAtMs, status: row.status,
   };
 }
 
@@ -139,10 +139,10 @@ export class DrizzlePaperExecutionStore {
         eq(paperSignalReviews.userOpenId, scan.userOpenId),
         eq(paperSignalReviews.symbol, scan.symbol),
         eq(paperSignalReviews.interval, scan.interval),
-      )).orderBy(desc(paperSignalReviews.createdAt)).limit(1).for("update");
+      )).orderBy(desc(paperSignalReviews.createdAtMs)).limit(1).for("update");
       const latest = latestRows[0];
       if (latest) {
-        const latestCreatedAt = latest.createdAt.getTime();
+        const latestCreatedAt = latest.createdAtMs;
         if (!Number.isSafeInteger(latestCreatedAt) ||
             latestCreatedAt >= scan.scannedAt ||
             latest.marketRunId === scan.marketRunId) {
@@ -164,8 +164,8 @@ export class DrizzlePaperExecutionStore {
       )).for("update");
 
       for (const row of activeRows) {
-        const createdAt = row.createdAt.getTime();
-        const expiresAt = row.expiresAt.getTime();
+        const createdAt = row.createdAtMs;
+        const expiresAt = row.expiresAtMs;
         const invalidClock = !Number.isSafeInteger(createdAt) || !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt;
         const expired = invalidClock || now < createdAt || now >= expiresAt;
         const superseded = !expired &&
@@ -206,7 +206,8 @@ export class DrizzlePaperExecutionStore {
         thesisCodes: JSON.stringify(candidate.thesisCodes),
         status: "pending",
         createdAt: new Date(candidate.createdAt),
-        expiresAt: new Date(candidate.expiresAt),
+        createdAtMs: candidate.createdAt,
+        expiresAtMs: candidate.expiresAt,
       });
       await tx.insert(paperEvents).values({
         userOpenId: scan.userOpenId,
@@ -238,8 +239,8 @@ export class DrizzlePaperExecutionStore {
       const row = rows[0];
       if (!row || row.status !== "pending") throw new PaperStateConflictError("Signal is missing or no longer pending");
 
-      const createdAt = row.createdAt.getTime();
-      const expiresAt = row.expiresAt.getTime();
+      const createdAt = row.createdAtMs;
+      const expiresAt = row.expiresAtMs;
       if (!Number.isSafeInteger(now) || now < createdAt || !Number.isSafeInteger(expiresAt) || now >= expiresAt) {
         await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
         await tx.insert(paperEvents).values({
@@ -274,8 +275,8 @@ export class DrizzlePaperExecutionStore {
       )).limit(1).for("update");
       const row = rows[0];
       if (!row || (row.status !== "pending" && row.status !== "accepted")) return;
-      const createdAt = row.createdAt.getTime();
-      const expiresAt = row.expiresAt.getTime();
+      const createdAt = row.createdAtMs;
+      const expiresAt = row.expiresAtMs;
       if (now < createdAt || now < expiresAt) return;
       await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
       await tx.insert(paperEvents).values({
@@ -339,8 +340,8 @@ export class DrizzlePaperExecutionStore {
       if (!account || !signal || signal.status !== "accepted") {
         throw new PaperStateConflictError("PAPER account or accepted signal changed before position open");
       }
-      const signalCreatedAt = signal.createdAt.getTime();
-      const signalExpiresAt = signal.expiresAt.getTime();
+      const signalCreatedAt = signal.createdAtMs;
+      const signalExpiresAt = signal.expiresAtMs;
       if (signalCreatedAt !== input.expectedSignalCreatedAt ||
           signalExpiresAt !== input.expectedSignalExpiresAt ||
           input.now < signalCreatedAt) {
@@ -456,8 +457,8 @@ export class DrizzlePaperExecutionStore {
         inArray(paperSignalReviews.status, ["pending", "accepted"]),
       )).for("update");
       for (const row of activeRows) {
-        const createdAt = row.createdAt.getTime();
-        const expiresAt = row.expiresAt.getTime();
+        const createdAt = row.createdAtMs;
+        const expiresAt = row.expiresAtMs;
         if (Number.isSafeInteger(createdAt) && Number.isSafeInteger(expiresAt) &&
             now >= createdAt && now < expiresAt) continue;
         await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
@@ -469,7 +470,7 @@ export class DrizzlePaperExecutionStore {
       }
     });
     const rows = await db.select().from(paperSignalReviews).where(eq(paperSignalReviews.userOpenId, userOpenId))
-      .orderBy(desc(paperSignalReviews.createdAt)).limit(limit);
+      .orderBy(desc(paperSignalReviews.createdAtMs)).limit(limit);
     return rows.map(mapSignal);
   }
 
