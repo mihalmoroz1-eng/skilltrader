@@ -261,3 +261,40 @@ export const agentMissions = mysqlTable("agent_missions", {
   runIndex: index("agent_missions_run_idx").on(table.runId),
   agentStatusIndex: index("agent_missions_agent_status_idx").on(table.agentId, table.status),
 }));
+
+
+/** Owner-approved AI decisions. The payload is immutable after proposal creation. */
+export const agentDecisionProposals = mysqlTable("agent_decision_proposals", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  ownerOpenId: varchar("ownerOpenId", { length: 64 }).notNull(),
+  runId: varchar("runId", { length: 36 }).notNull(),
+  actionType: mysqlEnum("actionType", ["paper_open_position", "paper_close_position", "strategy_change", "risk_limit_change"]).notNull(),
+  payloadJson: mediumtext("payloadJson").notNull(),
+  decisionDigest: varchar("decisionDigest", { length: 64 }).notNull(),
+  rationale: text("rationale").notNull(),
+  consensusJson: mediumtext("consensusJson").notNull(),
+  status: mysqlEnum("status", ["pending", "approved", "rejected", "expired", "executing", "executed", "failed"]).default("pending").notNull(),
+  idempotencyKey: varchar("idempotencyKey", { length: 64 }).notNull(),
+  expiresAt: bigint("expiresAt", { mode: "number", unsigned: true }).notNull(),
+  approvedAt: bigint("approvedAt", { mode: "number", unsigned: true }),
+  executedAt: bigint("executedAt", { mode: "number", unsigned: true }),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+}, table => ({
+  ownerIdempotencyUnique: uniqueIndex("agent_decision_owner_idempotency_unique").on(table.ownerOpenId, table.idempotencyKey),
+  ownerStatusExpiryIndex: index("agent_decision_owner_status_expiry_idx").on(table.ownerOpenId, table.status, table.expiresAt),
+  runIndex: index("agent_decision_run_idx").on(table.runId),
+}));
+
+/** Append-only owner decision and execution audit trail. */
+export const agentDecisionAudit = mysqlTable("agent_decision_audit", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  proposalId: varchar("proposalId", { length: 36 }).notNull(),
+  ownerOpenId: varchar("ownerOpenId", { length: 64 }).notNull(),
+  eventType: mysqlEnum("eventType", ["proposed", "approved", "rejected", "expired", "execution_claimed", "executed", "execution_failed"]).notNull(),
+  decisionDigest: varchar("decisionDigest", { length: 64 }).notNull(),
+  detailJson: mediumtext("detailJson").notNull(),
+  occurredAt: bigint("occurredAt", { mode: "number", unsigned: true }).notNull(),
+}, table => ({
+  proposalTimeIndex: index("agent_decision_audit_proposal_time_idx").on(table.proposalId, table.occurredAt),
+  ownerTimeIndex: index("agent_decision_audit_owner_time_idx").on(table.ownerOpenId, table.occurredAt),
+}));
