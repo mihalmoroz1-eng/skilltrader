@@ -2,7 +2,7 @@ import { ADMIN_SESSION_TTL_MS, COOKIE_NAME } from "@shared/const";
 import { z } from "zod";
 import { verifyAdminCredentials } from "./_core/adminAuth";
 import { ENV } from "./_core/env";
-import { adminMfaStore } from "./adminMfaStore";
+import { AdminMfaAlreadyEnabledError, adminMfaStore } from "./adminMfaStore";
 import {
   consumeAdminAccountLoginAttempt,
   resetAdminAccountLoginAttempts,
@@ -260,13 +260,33 @@ export const appRouter = router({
         throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Состояние MFA временно недоступно." });
       }
     }),
-    beginEnrollment: adminProcedure.mutation(async ({ ctx }) => {
-      try {
-        return await adminMfaStore.beginEnrollment(ctx.user.email ?? ENV.adminEmail);
-      } catch {
-        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подготовить настройку MFA. Проверьте конфигурацию шифрования и БД." });
-      }
-    }),
+    beginEnrollment: adminProcedure
+      .input(z.object({ password: z.string().min(1).max(256) }))
+      .mutation(async ({ ctx, input }) => {
+        let withinLimit: boolean;
+        try {
+          withinLimit = await consumeAdminAccountLoginAttempt();
+        } catch {
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
+        }
+        if (!withinLimit) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток. Повторите через 15 минут." });
+        }
+        const passwordValid = await verifyAdminCredentials(ctx.user.email ?? ENV.adminEmail, input.password);
+        if (!passwordValid) {
+          throw new TRPCError({ code: "UNAUTHORIZED", message: "Повторная проверка владельца не пройдена." });
+        }
+        try {
+          const enrollment = await adminMfaStore.beginEnrollment(ctx.user.email ?? ENV.adminEmail);
+          await resetAdminAccountLoginAttempts();
+          return enrollment;
+        } catch (error) {
+          if (error instanceof AdminMfaAlreadyEnabledError) {
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "MFA уже включена. Безопасная ротация второго фактора пока не поддерживается." });
+          }
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подготовить настройку MFA. Проверьте конфигурацию шифрования и БД." });
+        }
+      }),
     generateRecoveryCodes: adminProcedure
       .input(z.object({
         password: z.string().min(1).max(256),
