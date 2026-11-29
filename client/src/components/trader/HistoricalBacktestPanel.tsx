@@ -318,10 +318,16 @@ export default function HistoricalBacktestPanel() {
                       <strong>Чувствительность к издержкам</strong>
                       <div className="history-ai-parameters">
                         {strategyEvaluation.data.costSensitivity.scenarios.map(item => (
-                          <span key={item.multiplier}>{item.multiplier}× · {item.returnPct.toFixed(2)}%</span>
+                          <span key={item.multiplier}>
+                            {item.multiplier}× · медиана OOS {item.medianOutOfSampleReturnPct.toFixed(2)}%
+                          </span>
                         ))}
                       </div>
-                      <p>Изменение доходности при 2× комиссиях и проскальзывании: {strategyEvaluation.data.costSensitivity.returnChangeAt2xPctPoints.toFixed(2)} п.п.</p>
+                      <p>
+                        Худшая просадка OOS при максимальных издержках: {strategyEvaluation.data.costSensitivity.scenarios[2].worstOutOfSampleDrawdownPct.toFixed(2)}%
+                        · сделок 1×: {strategyEvaluation.data.costSensitivity.scenarios[0].totalOutOfSampleTrades}
+                      </p>
+                      <p>Изменение медианной доходности OOS при 2× комиссиях и проскальзывании: {strategyEvaluation.data.costSensitivity.returnChangeAt2xPctPoints.toFixed(2)} п.п.</p>
                     </div>
                     <div className="history-ai-cost-table">
                       <strong>Monte Carlo · {strategyEvaluation.data.monteCarlo.status === "completed" ? strategyEvaluation.data.monteCarlo.simulations + " симуляций" : "недостаточная выборка"}</strong>
