@@ -166,3 +166,5 @@
 - [ ] Затем добавить durable agent outcome evaluation/calibration/drift monitoring. Никакого автономного самоизменения prompt policies, permissions, risk rules или production strategies.
 
 **Safety boundary остаётся неизменным:** public read-only exchange data only; no trading API keys, private account endpoints, live orders or LIVE mode. Owner-only access; no main merge, migration, hosting, production deployment or online Android without separate explicit approval.
+
+- [x] **Multi-timeframe signal confirmation — HEAD `918920d649199309cd5d5d35c15507e9b0838346`, 2026-11-29.** Server-owned timeframe ladder, deterministic closed-candle EMA20/EMA50/MACD direction, freshness/quality/gap checks, conflict rejection and fail-closed inconclusive state; integrated into Market Intelligence before PAPER review. UI displays timeframe evidence and provenance digest. 84 test files / 514 tests pass on Node 22; Node 24 coverage/typecheck/build pass; Docker Image Smoke and Secret Scanning pass. Android APK check on this SHA was still running. Подробнее: `docs/ai-trading-brain-roadmap.md`.
