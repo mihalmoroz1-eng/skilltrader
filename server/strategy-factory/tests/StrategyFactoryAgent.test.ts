@@ -64,6 +64,18 @@ describe("StrategyFactoryAgent", () => {
     expect(JSON.stringify(paramsSeen?.messages)).toContain("allowedStrategies");
   });
 
+  it("parses DeepSeek strategy output after discarding its reasoning block", async () => {
+    const call = vi.fn(async () => ({
+      ...modelResult(goodSpec),
+      choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\\n" + JSON.stringify(goodSpec) }, finish_reason: "stop" }],
+      model: "deepseek-r1:8b",
+    }));
+    const agent = new StrategyFactoryAgent(call, () => now);
+    const result = await agent.propose(request);
+    expect(result.status).toBe("draft");
+    expect(result.model).toBe("deepseek-r1:8b");
+  });
+
   it("rejects a strategy not allowed by the owner request", async () => {
     const call = vi.fn(async () => modelResult({
       ...goodSpec,
