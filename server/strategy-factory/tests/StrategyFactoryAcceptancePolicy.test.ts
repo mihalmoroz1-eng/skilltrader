@@ -88,7 +88,8 @@ describe("StrategyFactoryAcceptancePolicy", () => {
   it("uses fixed, versioned thresholds instead of fitting them to the evaluated sample", () => {
     expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.minimumOutOfSampleTrades).toBe(30);
     expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.minimumOutOfSampleWindows).toBe(3);
-    expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.minimumPositiveOutOfSampleWindowsPct).toBe(66.6667);
+    expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.minimumPositiveOutOfSampleWindowsNumerator).toBe(2);
+    expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.minimumPositiveOutOfSampleWindowsDenominator).toBe(3);
     expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.maximumWorstOutOfSampleDrawdownPct).toBe(30);
     expect(STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS.minimumProfitableParameterVariantsPct).toBe(50);
   });
