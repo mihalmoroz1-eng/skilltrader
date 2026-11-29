@@ -80,6 +80,27 @@ class SkillTradePersistenceInstrumentedTest {
     }
 
     @Test
+    fun takeProfitClosesPositionWhenMarketPriceCrossesLevel() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            val marketRepository = MarketRepository(context, database.marketDao())
+            marketRepository.seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.001")
+            val position = database.paperDao().findOpenPositions().single()
+            paperRepository.setProtection(position.id, null, "68000")
+            val current = database.marketDao().findInstrument("BTCUSDT")!!
+            database.marketDao().replaceAll(listOf(current.copy(lastPrice = "68100")))
+            assertEquals(1, paperRepository.evaluateProtectionTriggers())
+            assertEquals("CLOSED", database.paperDao().findPosition(position.id)?.status)
+            assertTrue(paperRepository.recentEvents.first().any { it.summary.contains("TAKE_PROFIT") })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun invalidLongProtectionLevelsAreRejected() = runBlocking {
         val database = newInMemoryDatabase()
         try {
