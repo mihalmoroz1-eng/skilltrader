@@ -468,7 +468,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     messages: messages.map(normalizeMessage),
   };
 
-  const resolvedModel = model ?? (ENV.llmProvider === "ollama" ? ENV.ollamaModel : undefined);
+  const resolvedModel = ENV.llmProvider === "ollama" ? ENV.ollamaModel : model;
   if (resolvedModel) {
     payload.model = resolvedModel;
   }
