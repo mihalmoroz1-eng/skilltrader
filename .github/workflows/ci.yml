@@ -62,14 +62,16 @@ jobs:
           pnpm dlx license-checker-rseidelsohn@5.0.1 \
             --production \
             --limitAttributes licenses \
-            --json > "$report_dir/production-licenses.json"
+            --out "$report_dir/production-licenses.json" \
+            --json
 
           pnpm dlx license-checker-rseidelsohn@5.0.1 \
             --production \
             --onlyunknown \
             --unknown \
             --limitAttributes licenses \
-            --json > "$report_dir/unknown-or-inferred-licenses.json"
+            --out "$report_dir/unknown-or-inferred-licenses.json" \
+            --json
 
           REPORT_DIR="$report_dir" node --input-type=module <<'NODE'
           import fs from "node:fs";
@@ -93,7 +95,7 @@ jobs:
           const csv = [
             "package_version,scanner_license_value",
             ...rows.map((row) => [row.packageVersion, row.licenses].map(csvCell).join(","))
-          ].join("\\n") + "\\n";
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
           fs.writeFileSync(path.join(dir, "unknown-or-inferred-licenses.csv"), csv);
 
           const counts = new Map();
@@ -116,7 +118,7 @@ jobs:
             ...(summaryRows.length ? summaryRows : ["| (none) | 0 |"]),
             "",
             "See the JSON and CSV files in this artifact for the complete package/version review queue."
-          ].join("\\n") + "\\n";
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
           fs.writeFileSync(path.join(dir, "README.md"), markdown);
           NODE
 
