@@ -77,6 +77,12 @@ import {
   agentMissionListSchema,
 } from "@shared/agentMemory";
 import { agentBrainStore } from "./agent-control/AgentBrainStore";
+import {
+  agentDecisionListSchema,
+  agentDecisionOwnerActionSchema,
+  agentDecisionProposalCreateSchema,
+} from "@shared/agentDecisions";
+import { agentDecisionStore } from "./agent-control/AgentDecisionStore";
 
 
 const marketDataService = new MarketDataService(new BinanceSpotProvider());
@@ -351,6 +357,40 @@ export const appRouter = router({
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подтвердить MFA. Повторите попытку." });
         }
       }),
+  }),
+
+  agentDecisions: router({
+    list: adminProcedure.input(agentDecisionListSchema).query(async ({ ctx, input }) => {
+      try {
+        return await agentDecisionStore.list(ctx.user.openId, input);
+      } catch (error) {
+        console.error("[AI Decisions] List unavailable", error instanceof Error ? error.name : "unknown");
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Журнал решений недоступен. Проверьте БД и миграцию 0012." });
+      }
+    }),
+    propose: adminProcedure.input(agentDecisionProposalCreateSchema).mutation(async ({ ctx, input }) => {
+      try {
+        return await agentDecisionStore.create(ctx.user.openId, input);
+      } catch (error) {
+        console.error("[AI Decisions] Proposal write failed", error instanceof Error ? error.name : "unknown");
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось сохранить решение агентов. Проверьте БД и миграцию 0012." });
+      }
+    }),
+    decide: adminProcedure.input(agentDecisionOwnerActionSchema).mutation(async ({ ctx, input }) => {
+      try {
+        const result = await agentDecisionStore.decide(
+          ctx.user.openId, input.proposalId, input.expectedDigest, input.action,
+        );
+        if (!result.success) {
+          throw new TRPCError({ code: "CONFLICT", message: "Решение уже обработано, просрочено или изменилось. Запросите новый анализ." });
+        }
+        return result;
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        console.error("[AI Decisions] Owner action failed", error instanceof Error ? error.name : "unknown");
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось зафиксировать одобрение. Проверьте БД и миграцию 0012." });
+      }
+    }),
   }),
 
   agentBrain: router({
