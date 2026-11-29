@@ -27,9 +27,9 @@ SkillTrader объединяет рыночные данные из публич
 
 [▶ Открыть демонстрационный ролик SkillTrader (MP4)](skill-trader-presentation.mp4)
 
-[▶ Смотреть запись реального интерфейса SkillTrader (WebM)](docs/demo/skilltrader-offline-demo.webm)
+**Актуальная запись интерфейса:** создаётся из собранного приложения с реальными действиями в браузере. Для Windows используйте [однокомандный скрипт записи](scripts/record-demo.ps1). Результат: `docs/demo/skilltrader-offline-demo.webm`.
 
-> Запись создаётся из собранного приложения через реальные действия в браузере. Это автономный DEMO-режим: синтетические данные; серверный Market Intelligence, Ollama и PAPER-контур в этой сборке отключены; LIVE выключен.
+> Это автономный DEMO-режим: синтетические данные; серверный Market Intelligence, Ollama и серверный PAPER-контур в этой сборке отключены; LIVE выключен.
 
 
 **Trading boundary:** DEMO and PAPER only. Exchange integrations are public-data/read-only. The application does not store exchange trading keys, query private exchange accounts, submit real exchange orders, withdraw funds, or provide a LIVE trading mode.
