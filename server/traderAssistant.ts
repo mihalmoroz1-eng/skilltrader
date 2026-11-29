@@ -342,7 +342,7 @@ export function buildTraderAssistantExplanationMessages(
 }
 
 function extractText(content: unknown): string {
-  if (typeof content === "string") return content.replace(/<think>[\\s\\S]*?<\\/think>/gi, "").trim();
+  if (typeof content === "string") return content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   if (!Array.isArray(content)) return "";
   return content
     .filter((part): part is { type: "text"; text: string } =>
