@@ -263,7 +263,7 @@ export class AdminMfaStore {
       if (challenges.length !== 1) return false;
 
       const consumeTotp = async (): Promise<boolean> => {
-        if (!/^\\d{6}$/u.test(code)) return false;
+        if (!/^\d{6}$/u.test(code)) return false;
         const records = await tx.select()
           .from(adminMfa)
           .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 1)))
@@ -306,7 +306,7 @@ export class AdminMfaStore {
         return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
       };
 
-      const accepted = /^\\d{6}$/u.test(code)
+      const accepted = /^\d{6}$/u.test(code)
         ? await consumeTotp()
         : await consumeRecoveryCode();
 
