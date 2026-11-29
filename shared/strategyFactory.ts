@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { MARKET_DATA_INTERVALS } from "./marketData";
 
+export const STRATEGY_FACTORY_PROMPT_VERSION = "strategy-factory-v1";
+
 export const STRATEGY_FACTORY_STRATEGY_IDS = [
   "ema_crossover",
   "rsi_mean_reversion",
