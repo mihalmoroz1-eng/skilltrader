@@ -7,6 +7,7 @@ describe("market data request schema", () => {
       symbol: "BTCUSDT",
       interval: "1m",
       limit: 500,
+      exchange: "binance",
     });
   });
 
