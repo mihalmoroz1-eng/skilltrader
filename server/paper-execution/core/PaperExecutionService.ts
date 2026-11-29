@@ -5,7 +5,7 @@ import type { PaperInstrumentRulesProvider } from "../providers/BinanceUsdMInstr
 import {
   calculatePaperMarkedNotional, calculatePaperUnrealizedPnl, closePaperPosition, PaperExecutionError,
   preparePaperPosition, sumPaperDecimals,
-  type PaperAccountConfig, type PaperAccountSnapshot, type PaperSignalRecord, type PaperSignalReviewScan,
+  type PaperAccountConfig, type PaperAccountSnapshot, type PaperSignalReviewScan,
 } from "./PaperExecutionEngine";
 import { DrizzlePaperExecutionStore } from "./DrizzlePaperExecutionStore";
 
@@ -71,7 +71,11 @@ export class PaperExecutionService {
     }
     const candidate = validation.status === "reviewable" ? validation.candidate : null;
     if (candidate && (
+      !Number.isSafeInteger(candidate.createdAt) ||
+      !Number.isSafeInteger(candidate.expiresAt) ||
+      candidate.createdAt < 0 ||
       candidate.createdAt !== validation.provenance.validatedAt ||
+      candidate.expiresAt <= candidate.createdAt ||
       candidate.expiresAt <= now ||
       candidate.symbol !== validation.provenance.symbol ||
       candidate.interval !== validation.provenance.interval ||
