@@ -27,7 +27,7 @@ const snapshot: FuturesRawSnapshot = {
   markPrice: "100.05", indexPrice: "100", fundingRate: "0.0001", nextFundingTime: now + 1000, openInterest: "1000",
 };
 
-function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSignalRecord; positions?: PaperPosition[]; marketSnapshot?: FuturesRawSnapshot; marketError?: Error } = {}) {
+function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSignalRecord; positions?: PaperPosition[]; marketSnapshot?: FuturesRawSnapshot; marketSnapshots?: FuturesRawSnapshot[]; marketError?: Error; clock?: () => number } = {}) {
   let currentAccount = { ...(options.account ?? account) };
   let currentSignal = { ...(options.signal ?? signal) };
   let positions = [...(options.positions ?? [])];
@@ -61,8 +61,9 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
   const rulesProvider: PaperInstrumentRulesProvider = {
     id: "binance-usdm-instrument-rules", getRules: vi.fn(async () => rules),
   };
-  const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => { if (options.marketError) throw options.marketError; return options.marketSnapshot ?? snapshot; }) };
-  const service = new PaperExecutionService(store, rulesProvider, futuresProvider, () => now);
+  let marketSnapshotIndex = 0;
+  const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => { if (options.marketError) throw options.marketError; const current = options.marketSnapshots?.[marketSnapshotIndex] ?? options.marketSnapshot ?? snapshot; marketSnapshotIndex += 1; return current; }) };
+  const service = new PaperExecutionService(store, rulesProvider, futuresProvider, options.clock ?? (() => now));
   return { service, store, rulesProvider, futuresProvider, getAccount: () => currentAccount, getSignal: () => currentSignal, getPositions: () => positions };
 }
 
@@ -196,6 +197,35 @@ describe("PAPER execution service", () => {
     expect(portfolio.currentOpenNotional).toBe("1100");
     expect(portfolio.equity).toBe("10097.9505");
     expect(portfolio.markToMarketAvailable).toBe(true);
+  });
+
+  it("checks account mark-price freshness after the provider fetch completes", async () => {
+    const existingPosition: PaperPosition = {
+      id: 25, userOpenId: "user-1", signalId: "2".repeat(24), marketRunId: "run",
+      symbol: "ETHUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "1", notional: "100",
+      entryPrice: "100", stopPrice: "98", targetPrice: "120", contractMultiplier: "1",
+      tickSize: "0.1", entryFee: "0.05", status: "open", openedAt: now - 60_000, feesPaid: "0.05",
+    };
+    let clockCall = 0;
+    const clockTimes = [now, now + 10, now + 20, now + 30];
+    const h = makeHarness({
+      positions: [existingPosition],
+      marketSnapshots: [
+        { ...snapshot, fetchedAt: now + 5 },
+        { ...snapshot, symbol: "ETHUSDT", fetchedAt: now + 15 },
+      ],
+      clock: () => clockTimes[Math.min(clockCall++, clockTimes.length - 1)],
+    });
+
+    const result = await h.service.openPosition("user-1", {
+      signalId: signal.signalId, stopPrice: "98", targetPrice: "104",
+    });
+
+    expect(result.status).toBe("opened");
+    expect(h.futuresProvider.fetchSnapshot).toHaveBeenCalledTimes(2);
+    expect(h.store.openPositionAtomic).toHaveBeenCalledOnce();
   });
 
   it("blocks opening a PAPER position when the current mark quote is stale", async () => {
