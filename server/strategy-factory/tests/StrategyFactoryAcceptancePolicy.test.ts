@@ -98,7 +98,7 @@ describe("StrategyFactoryAcceptancePolicy", () => {
 
     const result = evaluateStrategyAcceptancePolicy(input);
 
-    expect(result.status).toBe("screening_failed");
+    expect(result.status).toBe("insufficient_evidence");
     expect(result.checks.find(item => item.key === "median_oos_return")?.status).toBe("insufficient");
     expect(result.checks.find(item => item.key === "worst_oos_drawdown")?.status).toBe("insufficient");
   });
