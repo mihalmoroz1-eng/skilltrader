@@ -5,6 +5,7 @@ import type { PaperExecutionStore } from "../core/PaperExecutionService";
 import { PaperExecutionService } from "../core/PaperExecutionService";
 import type { PaperAccountRecord } from "../core/DrizzlePaperExecutionStore";
 import type { PaperPosition, PaperSignalRecord } from "../core/PaperExecutionEngine";
+import type { SignalValidationResult } from "@shared/signalValidation";
 
 const now = Date.UTC(2027, 0, 15, 12);
 const account: PaperAccountRecord = {
@@ -17,7 +18,7 @@ const signal: PaperSignalRecord = {
   userOpenId: "user-1", signalId: "a".repeat(24), marketRunId: "market-run",
   validationDigest: "b".repeat(64), marketEvidenceDigest: "c".repeat(64),
   marketDataSource: "binance-spot", symbol: "BTCUSDT", interval: "15m", direction: "LONG",
-  thesisCodes: ["close_above_ema20"], createdAt: now - 60_000, status: "accepted",
+  thesisCodes: ["close_above_ema20"], createdAt: now - 60_000, expiresAt: now + 240_000, status: "accepted",
 };
 const rules = { symbol: "BTCUSDT", contractMultiplier: "1", tickSize: "0.1", quantityStep: "0.001", minimumQuantity: "0.001" };
 const snapshot: FuturesRawSnapshot = {
@@ -34,7 +35,8 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
     createAccount: vi.fn(async () => currentAccount),
     getAccount: vi.fn(async () => currentAccount),
     getSignal: vi.fn(async () => currentSignal),
-    recordSignalReview: vi.fn(async () => undefined),
+    recordSignalReview: vi.fn(async (_scan: Parameters<PaperExecutionStore["recordSignalReview"]>[0], _now: number) => false),
+    expireSignal: vi.fn(async () => undefined),
     setSignalStatus: vi.fn(async (_user: string, _id: string, status: "accepted" | "dismissed") => {
       currentSignal = { ...currentSignal, status };
       return currentSignal;
@@ -54,7 +56,7 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
       positions = positions.map(position => position.id === input.positionId ? input.closedPosition : position);
       return input.closedPosition;
     }),
-    getPortfolio: vi.fn(async () => ({ account: currentAccount, positions, signals: [currentSignal] })),
+    getPortfolio: vi.fn(async () => ({ account: currentAccount, positions, signals: [currentSignal], events: [] })),
   } as unknown as PaperExecutionStore;
   const rulesProvider: PaperInstrumentRulesProvider = {
     id: "binance-usdm-instrument-rules", getRules: vi.fn(async () => rules),
@@ -62,6 +64,47 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
   const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => options.marketSnapshot ?? snapshot) };
   const service = new PaperExecutionService(store, rulesProvider, futuresProvider, () => now);
   return { service, store, rulesProvider, futuresProvider, getAccount: () => currentAccount, getSignal: () => currentSignal, getPositions: () => positions };
+}
+
+
+function createSignalValidation(status: "reviewable" | "no_candidate"): SignalValidationResult {
+  const candidate = status === "reviewable" ? {
+    signalId: "f".repeat(24),
+    direction: "LONG" as const,
+    symbol: "BTCUSDT",
+    interval: "15m",
+    marketDataSource: "binance-spot",
+    thesisCodes: ["close_above_ema20", "ema20_above_ema50", "trend_structure_up"],
+    marketRunId: "market-run-next",
+    createdAt: now,
+    expiresAt: now + 5 * 60_000,
+  } : null;
+  return {
+    status,
+    candidate,
+    checks: [
+      { key: "market_data_integrity", state: "passed", reasonCode: "approved_source_and_fresh_data" },
+      { key: "agent_consensus", state: "passed", reasonCode: "critic_consensus_confirmed" },
+      { key: "directional_evidence", state: status === "reviewable" ? "passed" : "failed", reasonCode: status === "reviewable" ? "uptrend_evidence_aligned" : "directional_evidence_incomplete" },
+      { key: "strategy_alignment", state: status === "reviewable" ? "passed" : "failed", reasonCode: status === "reviewable" ? "strategy_alignment_confirmed" : "strategy_context_not_trend_aligned" },
+      { key: "technical_risk_gate", state: "passed", reasonCode: "technical_risk_clear" },
+      { key: "account_risk_engine", state: "not_connected", reasonCode: "account_risk_engine_not_integrated" },
+    ],
+    rejectedReasonCodes: status === "reviewable" ? [] : ["no_supported_directional_candidate"],
+    warnings: ["Review only"],
+    provenance: {
+      marketRunId: "market-run-next",
+      marketDataSource: "binance-spot",
+      symbol: "BTCUSDT",
+      interval: "15m",
+      marketEvidenceDigest: "a".repeat(64),
+      validationDigest: "b".repeat(64),
+      validatedAt: now,
+    },
+    executionEligible: false,
+    requiresSeparateAccountRiskEngine: true,
+    manualReviewOnly: true,
+  };
 }
 
 describe("PAPER execution service", () => {
@@ -81,13 +124,43 @@ describe("PAPER execution service", () => {
   });
 
   it("rejects expired signals before querying market or instrument providers", async () => {
-    const expired = { ...signal, createdAt: now - 5 * 60_000 - 1 };
+    const expired = { ...signal, createdAt: now - 5 * 60_000 - 1, expiresAt: now - 1 };
     const h = makeHarness({ signal: expired });
     await expect(h.service.openPosition("user-1", {
       signalId: signal.signalId, stopPrice: "98", targetPrice: "104",
     })).rejects.toThrow(/approval expired/);
+    expect(h.store.expireSignal).toHaveBeenCalledWith("user-1", signal.signalId, now);
     expect(h.rulesProvider.getRules).not.toHaveBeenCalled();
     expect(h.futuresProvider.fetchSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("persists a reviewable candidate with the exact server-issued expiry", async () => {
+    const h = makeHarness();
+    vi.mocked(h.store.recordSignalReview).mockResolvedValue(true);
+
+    const stored = await h.service.recordSignalReview("user-1", createSignalValidation("reviewable"));
+
+    expect(stored).toBe(true);
+    expect(h.store.recordSignalReview).toHaveBeenCalledOnce();
+    const [scan, recordedAt] = vi.mocked(h.store.recordSignalReview).mock.calls[0];
+    expect(recordedAt).toBe(now);
+    expect(scan.candidate?.createdAt).toBe(now);
+    expect(scan.candidate?.expiresAt).toBe(now + 5 * 60_000);
+    expect(scan.validationStatus).toBe("reviewable");
+    expect(scan.symbol).toBe("BTCUSDT");
+    expect(scan.interval).toBe("15m");
+  });
+
+  it("records a fresh no-candidate scan so the store can supersede an older approval", async () => {
+    const h = makeHarness();
+
+    const stored = await h.service.recordSignalReview("user-1", createSignalValidation("no_candidate"));
+
+    expect(stored).toBe(false);
+    const [scan] = vi.mocked(h.store.recordSignalReview).mock.calls[0];
+    expect(scan.validationStatus).toBe("no_candidate");
+    expect(scan.candidate).toBeNull();
+    expect(scan.marketRunId).toBe("market-run-next");
   });
 
   it("resets only the new UTC day's realized loss when opening after rollover", async () => {
