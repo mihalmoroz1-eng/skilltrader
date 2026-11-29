@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SignJWT } from "jose";
 import { COOKIE_NAME } from "@shared/const";
 import { ENV } from "./env";
 import { sdk } from "./sdk";
@@ -65,4 +66,51 @@ describe("request authentication — private single-owner access", () => {
         role: "admin",
       });
   });
+  it("rejects an expired administrator session", async () => {
+    configure();
+    const now = Math.floor(Date.now() / 1000);
+    const token = await new SignJWT({
+      openId: "admin_expired",
+      appId: ENV.appId,
+      name: "Administrator",
+      email: "owner@example.com",
+      role: "admin",
+    })
+      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(now - 7_200)
+      .setExpirationTime(now - 3_600)
+      .sign(new TextEncoder().encode(secret));
+
+    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+      .rejects.toThrow("Invalid session cookie");
+  });
+
+  it("rejects a token whose role claim is changed to a non-admin value", async () => {
+    configure();
+    const token = await new SignJWT({
+      openId: "admin_owner",
+      appId: ENV.appId,
+      name: "Administrator",
+      email: "owner@example.com",
+      role: "user",
+    })
+      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt()
+      .setExpirationTime("12h")
+      .sign(new TextEncoder().encode(secret));
+
+    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+      .rejects.toThrow("Invalid session cookie");
+  });
+
+  it("does not fall back to the legacy platform secret for application sessions in production", async () => {
+    configure();
+    const token = await sdk.createAdminSessionToken("owner@example.com");
+    vi.stubEnv("AUTH_SESSION_SECRET", "");
+    vi.stubEnv("MANUS_JWT_SECRET", secret);
+
+    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+      .rejects.toThrow("Invalid session cookie");
+  });
+
 });
