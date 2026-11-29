@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { strategyFactoryEvaluationRequestSchema, type StrategyFactoryEvaluationRequest } from "@shared/strategyFactory";
 import type { MarketCandle } from "../../market-data/core/MarketDataTypes";
 import {
+  BacktestInputError,
   runBacktest,
   validateBacktestCandleSeries,
 } from "../../backtesting/core/BacktestEngine";
@@ -298,7 +299,14 @@ export function evaluateStrategyDraft(
       request.walkForward.validationCandles) {
     throw new StrategyFactoryEvaluationInputError("Insufficient contiguous historical candles for the requested out-of-sample windows");
   }
-  validateBacktestCandleSeries(selectedCandles, backtestConfig.interval);
+  try {
+    validateBacktestCandleSeries(selectedCandles, backtestConfig.interval);
+  } catch (error) {
+    if (error instanceof BacktestInputError) {
+      throw new StrategyFactoryEvaluationInputError(error.message);
+    }
+    throw error;
+  }
 
   const baseline = runBacktest(selectedCandles, backtestConfig);
   const walkForward = runWalkForwardValidation(selectedCandles, {
