@@ -4,9 +4,11 @@ import {
   verifyAdminCredentials,
   consumeAdminLoginAttempt,
   resetAdminLoginAttempts,
+} from "./_core/adminAuth";
+import {
   consumeAdminAccountLoginAttempt,
   resetAdminAccountLoginAttempts,
-} from "./_core/adminAuth";
+} from "./adminLoginAttempts";
 import { sdk } from "./_core/sdk";
 import { traderAssistantInputSchema } from "@shared/traderAssistant";
 import { marketDataRequestSchema } from "@shared/marketData";
@@ -99,8 +101,20 @@ export const appRouter = router({
         // There is one configured administrator. Use a fixed account bucket so
         // attackers cannot evade it by cycling arbitrary email addresses.
         const withinIpLimit = consumeAdminLoginAttempt(ipKey);
-        const withinAccountLimit = consumeAdminAccountLoginAttempt();
-        if (!withinIpLimit || !withinAccountLimit) {
+        if (!withinIpLimit) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
+        }
+        let withinAccountLimit: boolean;
+        try {
+          withinAccountLimit = await consumeAdminAccountLoginAttempt();
+        } catch {
+          console.error(JSON.stringify({ event: "admin_login_limiter_unavailable", timestamp: new Date().toISOString() }));
+          throw new TRPCError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "Вход временно недоступен: общий ограничитель попыток не отвечает.",
+          });
+        }
+        if (!withinAccountLimit) {
           throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
         }
         const valid = await verifyAdminCredentials(input.email, input.password);
@@ -118,8 +132,16 @@ export const appRouter = router({
             message: "Вход временно недоступен: хранилище сессий не отвечает.",
           });
         }
+        try {
+          await resetAdminAccountLoginAttempts();
+        } catch {
+          console.error(JSON.stringify({ event: "admin_login_limiter_reset_failed", timestamp: new Date().toISOString() }));
+          throw new TRPCError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "Вход временно недоступен: не удалось обновить состояние ограничителя.",
+          });
+        }
         resetAdminLoginAttempts(ipKey);
-        resetAdminAccountLoginAttempts();
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: ADMIN_SESSION_TTL_MS,
