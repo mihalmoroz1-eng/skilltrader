@@ -11,6 +11,7 @@ export const ENV = {
   get legacySessionSecret() { return process.env.MANUS_JWT_SECRET ?? ""; },
   get adminEmail() { return process.env.SKILL_TRADER_ADMIN_EMAIL ?? ""; },
   get adminPasswordHash() { return process.env.SKILL_TRADER_ADMIN_PASSWORD_HASH ?? ""; },
+  get adminMfaEncryptionKey() { return process.env.ADMIN_MFA_ENCRYPTION_KEY ?? ""; },
   get databaseUrl() { return process.env.DATABASE_URL ?? ""; },
   get oAuthServerUrl() { return process.env.MANUS_OAUTH_API_URL ?? ""; },
   // Preserve the legacy hint when supplied; otherwise roles remain application data.
