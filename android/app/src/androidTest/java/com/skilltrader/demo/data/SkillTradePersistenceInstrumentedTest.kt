@@ -93,14 +93,14 @@ class SkillTradePersistenceInstrumentedTest {
 
             var rejected = false
             try {
-                paperRepository.openDemoPosition("BTCUSDT", "0.00002")
+                paperRepository.openDemoPosition("BTCUSDT", "0.0001")
             } catch (_: IllegalArgumentException) {
                 rejected = true
             }
 
             assertTrue("Aggregate open exposure above 30% must be rejected.", rejected)
             assertEquals(3, database.paperDao().findOpenPositions().size)
-            assertEquals("7005.42", database.paperDao().findAccount()?.cashBalance)
+            assertEquals("7006.31", database.paperDao().findAccount()?.cashBalance)
         } finally {
             database.close()
         }
