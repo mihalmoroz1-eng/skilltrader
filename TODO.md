@@ -112,3 +112,6 @@
 - [ ] Оставить staging single-instance: login/rate limit хранятся в памяти процесса. Не масштабировать на несколько экземпляров до shared limiter или доказанного platform-level ограничения.
 - [ ] После выбора first-party hostname перепроверить SameSite/CORS на браузере и Android WebView с exact-origin allow-list.
 - [ ] Проверить login, session expiry, logout и denied-access на одобренном staging URL. Hosting, database, migrations, API deployment и online Android требуют отдельных разрешений.
+
+
+- [x] Добавлен unit-level request-auth regression suite `server/_core/sdk.authenticateRequest.test.ts`: без cookie — отказ; корректно подписанная non-admin сессия — отказ; admin JWT с email, отличным от настроенного owner email — отказ; только admin JWT с совпадающим нормализованным email — допуск. CI для этого коммита запущен, результат ожидается.
