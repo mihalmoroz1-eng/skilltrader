@@ -16,6 +16,10 @@ import {
   type StrategyBenchmarkResult,
 } from "../../backtesting/core/StrategyBenchmarkEngine";
 import { compileStrategySpec } from "./StrategySpecCompiler";
+import {
+  evaluateStrategyAcceptancePolicy,
+  type StrategyFactoryAcceptancePolicyResult,
+} from "./StrategyFactoryAcceptancePolicy";
 import type { StrategySpec } from "@shared/strategyFactory";
 
 const MONTE_CARLO_SIMULATIONS = 1_000;
@@ -105,6 +109,7 @@ export type StrategyFactoryEvaluationResult = {
     status: "promising" | "mixed" | "weak" | "insufficient";
     reasons: string[];
   };
+  acceptancePolicy: StrategyFactoryAcceptancePolicyResult;
   warnings: string[];
   executionEligible: false;
   paperMutationEligible: false;
@@ -595,6 +600,13 @@ export function evaluateStrategyDraft(
   );
   const parameterSensitivity = calculateParameterSensitivity(selectedCandles, request.spec, backtestConfig, request.walkForward);
   const researchAssessment = assessResearch(walkForward, costScenarios, monteCarlo);
+  const worstCostStressReturnPct = Math.min(...costScenarios.map(item => item.medianOutOfSampleReturnPct));
+  const acceptancePolicy = evaluateStrategyAcceptancePolicy({
+    walkForward,
+    costSensitivity: { worstCostStressReturnPct },
+    monteCarlo,
+    parameterSensitivity,
+  });
   const runId = sha256({
     specDigest,
     dataDigest,
@@ -622,13 +634,14 @@ export function evaluateStrategyDraft(
     benchmark,
     costSensitivity: {
       scenarios: costScenarios,
-      worstCostStressReturnPct: Math.min(...costScenarios.map(item => item.medianOutOfSampleReturnPct)),
+      worstCostStressReturnPct,
       returnChangeAt2xPctPoints:
         costScenarios[2].medianOutOfSampleReturnPct - costScenarios[0].medianOutOfSampleReturnPct,
     },
     monteCarlo,
     parameterSensitivity,
     researchAssessment,
+    acceptancePolicy,
     warnings: [
       "Training-window results are diagnostic only. The existing Walk-Forward engine does not optimize strategy parameters.",
       "Each out-of-sample window starts with a fresh virtual account; validation windows are non-overlapping.",
