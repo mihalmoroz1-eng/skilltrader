@@ -228,11 +228,11 @@ export default function PaperExecutionPanel() {
           </div>
           {sync.error && <p className="paper-inline-error">{safeError(sync.error)}</p>}
           {sync.data && <p className="paper-panel-note">Проверено позиций: {sync.data.checked}. Закрыто по условиям: {sync.data.closed.length}. Отложено из-за данных: {sync.data.deferred.length}.</p>}
-          {sync.data?.deferred.length > 0 && (
+          {(sync.data?.deferred?.length ?? 0) > 0 && (
             <div className="paper-market-warning" role="alert">
               <AlertTriangle size={14} />
               <span>
-                Автоматическая PAPER-проверка отложена для: {sync.data.deferred.map(item => item.symbol + " (" + item.reasonCode + ")").join(", ")}.
+                Автоматическая PAPER-проверка отложена для: {(sync.data?.deferred ?? []).map(item => item.symbol + " (" + item.reasonCode + ")").join(", ")}.
                 Stop/Target не оценивались по устаревшей цене.
               </span>
             </div>
