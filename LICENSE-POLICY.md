@@ -12,11 +12,13 @@ The pull-request dependency review applies the same deny list to dependency chan
 
 ## Manual review required
 
-Unknown, guessed, missing or non-SPDX license declarations are printed by the CI inventory step and must be reviewed before approving a dependency change. The report uses the scanner's `--unknown` mode so a license inferred from a README or license file is visibly marked as UNKNOWN for review; this label means the value was inferred, not that the source license text is necessarily absent. A package must not be approved solely because the scanner could not identify its declared license.
+CI publishes the full production license inventory and derives review candidates directly from the JSON data. This avoids relying on the scanner's CLI-onlyunknown/unknown filtering switches. A trailing asterisk marks a license inferred from a LICENSE, LICENCE, COPYING or README file rather than read from the package manifest. UNKNOWN, UNLICENSED and NOASSERTION values are also flagged.
 
-The audit snapshot at commit `72b2a759dd020d320e135299dbc31631775c82e6` returned 539 production packages from the scanner's unknown-or-inferred filter. The extracted license values in that snapshot were predominantly MIT (445), ISC (45) and Apache-2.0 (31), with smaller counts of BSD, 0BSD, Unlicense and combined expressions. These are scanner findings, not legal clearance: the package metadata and underlying license text still require validation.
+The manual-review queue additionally flags reciprocal or source-available identifiers (LGPL, MPL, EPL, CDDL, SSPL, BUSL and related expressions), Unlicense declarations, and combined license expressions. These entries are not automatically prohibited; review the exact upstream license text, distribution and linking model, modifications, notices and applicable obligations before adoption.
 
-LGPL, MPL, EPL, CDDL, SSPL, BUSL and other source-available or reciprocal licenses are not treated as automatically safe or automatically prohibited by the current deny list. Review the exact SPDX expression, linking/distribution model, modifications, notices and applicable obligations before adoption.
+The earlier snapshot at commit `72b2a759dd020d320e135299dbc31631775c82e6` contained 539 production package/version records. That number described the full production inventory, not 539 unknown licenses. The extracted values were MIT (445), ISC (45), Apache-2.0 (31), BSD-3-Clause (9), BSD-2-Clause (2), Unlicense (2), 0BSD (2), one `(MPL-2.0 OR Apache-2.0)`, one `MIT AND ISC`, and one inferred `MIT*`. The updated report keeps the full inventory separate from the smaller review queue.
+
+A package must not be approved solely because the scanner found a recognizable license identifier. The package metadata and underlying license text still require validation, and required copyright and notice files must be preserved.
 
 ## Preferred licenses
 
@@ -28,8 +30,9 @@ Any exception must be recorded in the pull request with the package name and ver
 
 ## CI controls
 
-- pnpm audit --prod --audit-level high checks production dependency advisories.
+- `pnpm audit --prod --audit-level high` checks production dependency advisories.
 - The license inventory checks production dependencies and enforces the GPL/AGPL deny list.
-- Unknown or guessed production licenses are emitted for explicit review.
+- The report artifact contains the full JSON inventory, unknown/inferred records, additional manual-review records, a CSV queue and a Markdown summary.
+- GitHub Actions retains the report artifact for 30 days.
 - Dependency Review checks newly introduced dependency vulnerabilities and denied licenses.
 - The CI workflow runs these compliance checks on Node 24; type-check, tests and build run on Node 22 and 24.
