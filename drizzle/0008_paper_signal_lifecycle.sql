@@ -20,6 +20,7 @@ ALTER TABLE `paper_events`
     'signal_recorded',
     'signal_accepted',
     'signal_dismissed',
+    'signal_consumed',
     'signal_expired',
     'signal_superseded',
     'position_opened',
