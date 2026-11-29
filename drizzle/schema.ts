@@ -179,3 +179,26 @@ export const futuresOrderBookSnapshots = mysqlTable("futures_order_book_snapshot
   timeIndex: index("futures_order_book_source_symbol_observed_idx")
     .on(table.source, table.symbol, table.observedAt),
 }));
+
+
+/** Single-owner administrator MFA state. Secret material is AES-256-GCM encrypted. */
+export const adminMfa = mysqlTable("admin_mfa", {
+  id: varchar("id", { length: 32 }).primaryKey(),
+  secretCiphertext: text("secretCiphertext").notNull(),
+  secretNonce: varchar("secretNonce", { length: 24 }).notNull(),
+  secretAuthTag: varchar("secretAuthTag", { length: 24 }).notNull(),
+  enabled: int("enabled", { unsigned: true }).default(0).notNull(),
+  lastAcceptedStep: bigint("lastAcceptedStep", { mode: "number" }).default(-1).notNull(),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+  updatedAt: bigint("updatedAt", { mode: "number", unsigned: true }).notNull(),
+});
+
+/** Short-lived, hashed login challenges; the raw challenge never reaches the database. */
+export const adminMfaChallenges = mysqlTable("admin_mfa_challenges", {
+  tokenHash: varchar("tokenHash", { length: 64 }).primaryKey(),
+  attemptCount: int("attemptCount", { unsigned: true }).default(0).notNull(),
+  expiresAt: bigint("expiresAt", { mode: "number", unsigned: true }).notNull(),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+}, table => ({
+  expiryIndex: index("admin_mfa_challenges_expires_at_idx").on(table.expiresAt),
+}));
