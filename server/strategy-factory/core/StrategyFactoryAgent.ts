@@ -169,8 +169,8 @@ export class StrategyFactoryAgent {
       throw new StrategyFactoryAgentOutputError();
     }
     const raw = extractText(choice.message?.content)
-      .replace(/^```(?:json)?\\s*/i, "")
-      .replace(/\\s*```$/, "");
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
 
     let candidate: unknown;
     try {
