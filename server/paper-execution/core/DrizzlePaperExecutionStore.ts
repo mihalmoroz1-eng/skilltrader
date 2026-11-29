@@ -124,6 +124,10 @@ export class DrizzlePaperExecutionStore {
     const candidate = scan.validationStatus === "reviewable" ? scan.candidate : null;
     if (candidate && (
       candidate.createdAt !== scan.scannedAt ||
+      candidate.symbol !== scan.symbol ||
+      candidate.interval !== scan.interval ||
+      candidate.marketDataSource !== scan.marketDataSource ||
+      candidate.marketRunId !== scan.marketRunId ||
       !Number.isSafeInteger(candidate.expiresAt) ||
       candidate.expiresAt <= candidate.createdAt ||
       candidate.expiresAt <= now
