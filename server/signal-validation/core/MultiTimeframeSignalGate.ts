@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { MARKET_EVIDENCE_CODES } from "@shared/marketIntelligence";
 import type { SignalCandidate, SignalValidationResult } from "@shared/signalValidation";
-import type { MarketInterval } from "@shared/marketData";
+import type { MarketInterval } from "../../market-data/core/MarketDataTypes";
 import type { ProcessedMarketData } from "../../market-data/core/MarketDataProcessor";
 import { signalValidationResultSchema } from "@shared/signalValidation";
 
@@ -75,6 +75,7 @@ export function getHigherConfirmationIntervals(interval: MarketInterval): Market
     case "1w": return ["1M"];
     case "1M": return [];
   }
+  return [];
 }
 
 function inspectConfirmation(
@@ -126,23 +127,39 @@ function inspectConfirmation(
     };
   }
 
+  const ema20 = latestIndicators.ema20;
+  const ema50 = latestIndicators.ema50;
+  const macdHistogram = latestIndicators.macdHistogram;
+  if (ema20 === null || ema50 === null || macdHistogram === null ||
+      !Number.isFinite(ema20) || !Number.isFinite(ema50) || !Number.isFinite(macdHistogram)) {
+    return {
+      interval: processed.interval,
+      direction: "INSUFFICIENT",
+      source: processed.source,
+      freshness: processed.freshness,
+      qualityStatus: processed.quality.status,
+      dataAgeMs: Number.isFinite(dataAgeMs) ? dataAgeMs : null,
+      closedCandleCount: processed.quality.closedCandleCount,
+      gapCount: processed.quality.gapCount,
+      latestClosedCandleCloseTime: latestCandle.closeTime,
+      evidenceCodes: [],
+      reasonCode: "confirmation_data_untrusted",
+    };
+  }
+
   const close = Number(latestCandle.close);
   const evidenceCodes: MarketEvidenceCode[] = [];
-  if (close > latestIndicators.ema20) evidenceCodes.push("close_above_ema20");
-  else if (close < latestIndicators.ema20) evidenceCodes.push("close_below_ema20");
+  if (close > ema20) evidenceCodes.push("close_above_ema20");
+  else if (close < ema20) evidenceCodes.push("close_below_ema20");
 
-  if (latestIndicators.ema20 > latestIndicators.ema50) evidenceCodes.push("ema20_above_ema50");
-  else if (latestIndicators.ema20 < latestIndicators.ema50) evidenceCodes.push("ema20_below_ema50");
+  if (ema20 > ema50) evidenceCodes.push("ema20_above_ema50");
+  else if (ema20 < ema50) evidenceCodes.push("ema20_below_ema50");
 
-  if (latestIndicators.macdHistogram > 0) evidenceCodes.push("macd_histogram_positive");
-  else if (latestIndicators.macdHistogram < 0) evidenceCodes.push("macd_histogram_negative");
+  if (macdHistogram > 0) evidenceCodes.push("macd_histogram_positive");
+  else if (macdHistogram < 0) evidenceCodes.push("macd_histogram_negative");
 
-  const bullish = close > latestIndicators.ema20 &&
-    latestIndicators.ema20 > latestIndicators.ema50 &&
-    latestIndicators.macdHistogram > 0;
-  const bearish = close < latestIndicators.ema20 &&
-    latestIndicators.ema20 < latestIndicators.ema50 &&
-    latestIndicators.macdHistogram < 0;
+  const bullish = close > ema20 && ema20 > ema50 && macdHistogram > 0;
+  const bearish = close < ema20 && ema20 < ema50 && macdHistogram < 0;
   const direction = bullish ? "LONG" as const : bearish ? "SHORT" as const : "NEUTRAL" as const;
 
   return {
