@@ -9,6 +9,7 @@ export const SIGNAL_VALIDATION_STATUSES = [
 ] as const;
 
 export const SIGNAL_DIRECTIONS = ["LONG", "SHORT"] as const;
+export const SIGNAL_REVIEW_TTL_MS = 5 * 60_000;
 
 export const SIGNAL_VALIDATION_CHECK_KEYS = [
   "market_data_integrity",
@@ -57,7 +58,12 @@ export const signalCandidateSchema = z.object({
   thesisCodes: z.array(z.enum(MARKET_EVIDENCE_CODES)).min(3).max(8),
   marketRunId: z.string().min(1).max(128),
   createdAt: z.number().int().nonnegative(),
-}).strict();
+  expiresAt: z.number().int().positive(),
+}).strict().superRefine((candidate, ctx) => {
+  if (candidate.expiresAt <= candidate.createdAt) {
+    ctx.addIssue({ code: "custom", path: ["expiresAt"], message: "Signal expiry must follow its creation time" });
+  }
+});
 
 export const signalValidationResultSchema = z.object({
   status: z.enum(SIGNAL_VALIDATION_STATUSES),
@@ -68,6 +74,8 @@ export const signalValidationResultSchema = z.object({
   provenance: z.object({
     marketRunId: z.string().min(1).max(128),
     marketDataSource: z.string().min(1).max(40).regex(/^[a-z0-9-]+$/),
+    symbol: z.string().regex(/^[A-Z0-9]{2,20}$/),
+    interval: z.string().min(1).max(8),
     marketEvidenceDigest: z.string().regex(/^[a-f0-9]{64}$/),
     validationDigest: z.string().regex(/^[a-f0-9]{64}$/),
     validatedAt: z.number().int().nonnegative(),
