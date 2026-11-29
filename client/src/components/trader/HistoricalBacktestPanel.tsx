@@ -324,7 +324,7 @@ export default function HistoricalBacktestPanel() {
                       <p>Изменение доходности при 2× комиссиях и проскальзывании: {strategyEvaluation.data.costSensitivity.returnChangeAt2xPctPoints.toFixed(2)} п.п.</p>
                     </div>
                     <div className="history-ai-cost-table">
-                      <strong>Monte Carlo · {strategyEvaluation.data.monteCarlo.status === "completed" ? \`\${strategyEvaluation.data.monteCarlo.simulations} симуляций\` : "недостаточная выборка"}</strong>
+                      <strong>Monte Carlo · {strategyEvaluation.data.monteCarlo.status === "completed" ? strategyEvaluation.data.monteCarlo.simulations + " симуляций" : "недостаточная выборка"}</strong>
                       {strategyEvaluation.data.monteCarlo.status === "completed" ? (
                         <>
                           <div className="history-ai-parameters">
