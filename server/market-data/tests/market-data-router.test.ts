@@ -83,7 +83,7 @@ describe("protected market data tRPC query", () => {
     const rows = Array.from({ length: 96 }, (_, index) => {
       const openTime = base + index * 900_000;
       const close = String(100 + index / 10);
-      return [String(openTime), "100", "106", "99", close, "1", "1", "100", "1"];
+      return [String(openTime), "100", "120", "99", close, "1", "1", "100", "1"];
     });
     const request = vi.fn(async () => new Response(JSON.stringify({ code: "0", msg: "", data: rows }), { status: 200 }));
     vi.stubGlobal("fetch", request);
