@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import PriceChart from "@/components/trader/PriceChart";
 import Market3DScene from "@/components/trader/Market3DScene";
+import AgentGlobe from "@/components/trader/AgentGlobe";
 import LiveMarketDataPanel from "@/components/trader/LiveMarketDataPanel";
 import MarketIntelligencePanel from "@/components/trader/MarketIntelligencePanel";
 import PaperExecutionPanel from "@/components/trader/PaperExecutionPanel";
@@ -66,6 +67,7 @@ const NAV_ITEMS = [
   { label: "Рабочий стол", icon: LayoutDashboard, anchor: "top" },
   { label: "График цены", icon: BarChart3, anchor: "price-chart" },
   { label: "3D обзор рынка", icon: Box, anchor: "market-3d-scene" },
+  { label: "Глобус AI-агентов", icon: Network, anchor: "agent-network" },
   { label: "Машина времени", icon: Sparkles, anchor: "time-machine" },
   { label: "Риск и бюджет", icon: ShieldCheck, anchor: "risk-manager" },
   { label: "Журнал", icon: ClipboardList, anchor: "demo-journal" },
@@ -301,6 +303,7 @@ export default function Home() {
           </section>
 
           <Market3DScene candles={candles} symbol={market.symbol} timeframe={timeframe} formatPrice={priceFormatter} />
+          <AgentGlobe />
 
           <div className="market-and-form">
             <section className="panel quote-panel">
