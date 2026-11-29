@@ -293,7 +293,7 @@ export class DrizzlePaperExecutionStore {
     expectedCashBalance: string; expectedDailyLoss: string; expectedDailyLossDate: string;
     expectedOpenNotional: string; expectedOpenPositions: number;
     newCashBalance: string; newDailyLoss: string; dailyLossDate: string;
-    expectedSignalCreatedAt: number; now: number;
+    expectedSignalCreatedAt: number; expectedSignalExpiresAt: number; now: number;
   }): Promise<PaperPosition> {
     const db = await getDb();
     if (!db) throw new Error("PAPER database is unavailable");
@@ -312,7 +312,13 @@ export class DrizzlePaperExecutionStore {
         throw new PaperStateConflictError("PAPER account or accepted signal changed before position open");
       }
       const signalCreatedAt = signal.createdAt.getTime();
-      if (signalCreatedAt !== input.expectedSignalCreatedAt || input.now < signalCreatedAt || input.now - signalCreatedAt > 5 * 60_000) {
+      const signalExpiresAt = signal.expiresAt.getTime();
+      if (signalCreatedAt !== input.expectedSignalCreatedAt ||
+          signalExpiresAt !== input.expectedSignalExpiresAt ||
+          input.now < signalCreatedAt) {
+        throw new PaperStateConflictError("Signal approval changed before position open");
+      }
+      if (!Number.isSafeInteger(signalExpiresAt) || input.now >= signalExpiresAt) {
         throw new PaperStateConflictError("Signal approval expired before position open");
       }
       if (account.cashBalance !== input.expectedCashBalance ||
@@ -325,6 +331,13 @@ export class DrizzlePaperExecutionStore {
         cashBalance: input.newCashBalance, realizedDailyLoss: input.newDailyLoss, dailyLossDate: input.dailyLossDate,
       }).where(eq(paperAccounts.userOpenId, input.userOpenId));
       await tx.update(paperSignalReviews).set({ status: "consumed" }).where(eq(paperSignalReviews.id, signal.id));
+      await tx.insert(paperEvents).values({
+        userOpenId: input.userOpenId,
+        eventType: "signal_consumed",
+        entityId: input.signalId,
+        eventPayload: JSON.stringify({ positionSignalId: input.signalId, consumedAt: input.now }),
+        occurredAt: input.now,
+      });
       await tx.insert(paperPositions).values({
         userOpenId: input.userOpenId, signalId: input.position.signalId,
         marketRunId: input.position.marketRunId, symbol: input.position.symbol,
