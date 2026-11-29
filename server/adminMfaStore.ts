@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
-import { adminMfa, adminMfaChallenges, adminMfaRecoveryCodes } from "../drizzle/schema";
+import { adminMfa, adminMfaChallenges, adminMfaRecoveryCodes, adminSessions } from "../drizzle/schema";
 import { getDb } from "./db";
 import { ENV } from "./_core/env";
 import {
@@ -15,6 +15,13 @@ import {
 const ADMIN_MFA_ID = "owner";
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const CHALLENGE_MAX_ATTEMPTS = 5;
+
+export class AdminMfaAlreadyEnabledError extends Error {
+  constructor() {
+    super("MFA is already enabled; rotation requires a separate verified flow");
+    this.name = "AdminMfaAlreadyEnabledError";
+  }
+}
 
 function requireEncryptionKey(): Buffer {
   const encoded = ENV.adminMfaEncryptionKey;
@@ -61,6 +68,14 @@ export class AdminMfaStore {
 
   async beginEnrollment(accountName: string, now = Date.now()) {
     const db = await requireDatabase();
+    const existing = await db.select({ enabled: adminMfa.enabled })
+      .from(adminMfa)
+      .where(eq(adminMfa.id, ADMIN_MFA_ID))
+      .limit(1);
+    if (existing.length === 1 && existing[0].enabled === 1) {
+      throw new AdminMfaAlreadyEnabledError();
+    }
+
     const secret = generateTotpSecret();
     const encrypted = encryptTotpSecret(secret, requireEncryptionKey());
     await db.insert(adminMfa).values({
@@ -74,14 +89,22 @@ export class AdminMfaStore {
       updatedAt: now,
     }).onDuplicateKeyUpdate({
       set: {
-        secretCiphertext: encrypted.ciphertext,
-        secretNonce: encrypted.nonce,
-        secretAuthTag: encrypted.authTag,
-        enabled: 0,
-        lastAcceptedStep: -1,
-        updatedAt: now,
+        secretCiphertext: sql`IF(${adminMfa.enabled} = 0, ${encrypted.ciphertext}, ${adminMfa.secretCiphertext})`,
+        secretNonce: sql`IF(${adminMfa.enabled} = 0, ${encrypted.nonce}, ${adminMfa.secretNonce})`,
+        secretAuthTag: sql`IF(${adminMfa.enabled} = 0, ${encrypted.authTag}, ${adminMfa.secretAuthTag})`,
+        lastAcceptedStep: sql`IF(${adminMfa.enabled} = 0, -1, ${adminMfa.lastAcceptedStep})`,
+        updatedAt: sql`IF(${adminMfa.enabled} = 0, ${now}, ${adminMfa.updatedAt})`,
       },
     });
+
+    const current = await db.select({
+      enabled: adminMfa.enabled,
+      secretCiphertext: adminMfa.secretCiphertext,
+    }).from(adminMfa).where(eq(adminMfa.id, ADMIN_MFA_ID)).limit(1);
+    if (current.length !== 1 || current[0].enabled !== 0 ||
+        current[0].secretCiphertext !== encrypted.ciphertext) {
+      throw new AdminMfaAlreadyEnabledError();
+    }
 
     return {
       secret,
@@ -105,16 +128,39 @@ export class AdminMfaStore {
     const step = verifyTotpCode(secret, code, now);
     if (step === null) return null;
 
-    const result = await db.update(adminMfa)
-      .set({ enabled: 1, lastAcceptedStep: step, updatedAt: now })
-      .where(and(
-        eq(adminMfa.id, ADMIN_MFA_ID),
-        eq(adminMfa.enabled, 0),
-        eq(adminMfa.secretCiphertext, rows[0].secretCiphertext),
-        eq(adminMfa.secretNonce, rows[0].secretNonce),
-      ));
-    const activated = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
-    return activated ? this.generateRecoveryCodes(now) : null;
+    return db.transaction(async tx => {
+      const result = await tx.update(adminMfa)
+        .set({ enabled: 1, lastAcceptedStep: step, updatedAt: now })
+        .where(and(
+          eq(adminMfa.id, ADMIN_MFA_ID),
+          eq(adminMfa.enabled, 0),
+          eq(adminMfa.secretCiphertext, rows[0].secretCiphertext),
+          eq(adminMfa.secretNonce, rows[0].secretNonce),
+        ));
+      const activated = Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+      if (!activated) return null;
+
+      const codes = Array.from({ length: 10 }, () =>
+        randomBytes(16).toString("hex").toUpperCase().match(/.{1,4}/gu)!.join("-"),
+      );
+      await tx.delete(adminMfaRecoveryCodes)
+        .where(eq(adminMfaRecoveryCodes.ownerId, ADMIN_MFA_ID));
+      await tx.insert(adminMfaRecoveryCodes).values(codes.map(code => ({
+        codeHash: createHash("sha256").update(code.replace(/-/gu, ""), "utf8").digest("hex"),
+        ownerId: ADMIN_MFA_ID,
+        usedAt: null,
+        createdAt: now,
+      })));
+
+      // Enabling MFA invalidates every pre-MFA administrator session.
+      await tx.update(adminSessions)
+        .set({ revokedAt: Math.floor(now / 1_000) })
+        .where(and(
+          eq(adminSessions.email, ENV.adminEmail.trim().toLowerCase()),
+          isNull(adminSessions.revokedAt),
+        ));
+      return codes;
+    });
   }
 
   async verifyAndConsumeCode(code: string, now = Date.now()): Promise<boolean> {
