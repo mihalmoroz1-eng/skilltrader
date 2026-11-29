@@ -207,7 +207,7 @@ export class AdminMfaStore {
       .limit(1);
     if (rows.length !== 1) return false;
 
-    const accepted = /^\\d{6}$/u.test(code)
+    const accepted = /^\d{6}$/u.test(code)
       ? await this.verifyAndConsumeCode(code, now)
       : await this.consumeRecoveryCode(code, now);
     if (!accepted) {
