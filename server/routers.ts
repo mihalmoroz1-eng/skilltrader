@@ -216,7 +216,16 @@ export const appRouter = router({
                 ? { equity: portfolio.equity, maxGrossExposureBps: portfolio.account.maxGrossExposureBps }
                 : null,
               positions: openPositions,
-              markPrices: portfolio.markPrices,
+              markPrices: portfolio.markToMarketAvailable
+                ? Object.fromEntries(Object.entries(portfolio.markPrices ?? {})
+                    .filter(([, quote]) => quote.status === "fresh" &&
+                      quote.markPrice !== null && quote.fetchedAt !== null && quote.source !== null)
+                    .map(([symbol, quote]) => [symbol, {
+                      markPrice: quote.markPrice!,
+                      fetchedAt: quote.fetchedAt!,
+                      source: quote.source!,
+                    }])) as Record<string, { markPrice: string; fetchedAt: number; source: string }>
+                : null,
               markToMarketAvailable: portfolio.markToMarketAvailable,
             },
             now: Date.now(),
