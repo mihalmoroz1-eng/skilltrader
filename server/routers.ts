@@ -191,7 +191,7 @@ export const appRouter = router({
     verifyMfaLogin: publicProcedure
       .input(z.object({
         challengeToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
-        code: z.string().regex(/^\d{6}$/u),
+        code: z.string().regex(/^(?:\d{6}|[A-Fa-f0-9]{32})$/u),
       }))
       .mutation(async ({ ctx, input }) => {
         let withinLimit: boolean;
@@ -265,6 +265,13 @@ export const appRouter = router({
         return await adminMfaStore.beginEnrollment(ctx.user.email ?? ENV.adminEmail);
       } catch {
         throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подготовить настройку MFA. Проверьте конфигурацию шифрования и БД." });
+      }
+    }),
+    generateRecoveryCodes: adminProcedure.mutation(async () => {
+      try {
+        return { codes: await adminMfaStore.generateRecoveryCodes() };
+      } catch {
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось создать резервные коды MFA." });
       }
     }),
     confirmEnrollment: adminProcedure
