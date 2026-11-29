@@ -136,6 +136,13 @@ describe("Binance Spot WebSocket provider", () => {
       reason: "provider-ready",
     }));
 
+    // A quick second drop must continue the backoff instead of resetting it on open.
+    sockets[1].drop();
+    await vi.advanceTimersByTimeAsync(9);
+    expect(sockets).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sockets).toHaveLength(3);
+
     dispose();
     vi.useRealTimers();
   });
