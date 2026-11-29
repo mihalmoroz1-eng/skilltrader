@@ -10,6 +10,7 @@ export const marketDataRequestSchema = z.object({
   symbol: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9]+$/).transform((value) => value.toUpperCase()),
   interval: z.enum(MARKET_DATA_INTERVALS),
   limit: z.number().int().min(1).max(1000).default(500),
+  exchange: z.enum(["binance", "okx"]).default("binance"),
 }).strict();
 
 export type MarketDataRequest = z.infer<typeof marketDataRequestSchema>;
