@@ -243,38 +243,97 @@ export class AdminMfaStore {
 
   async verifyLoginChallenge(token: string, code: string, now = Date.now()): Promise<boolean> {
     if (!/^[A-Za-z0-9_-]{43}$/u.test(token)) return false;
+
     const db = await requireDatabase();
     const tokenHash = hashChallenge(token);
-    const rows = await db.select()
-      .from(adminMfaChallenges)
-      .where(and(
-        eq(adminMfaChallenges.tokenHash, tokenHash),
-        gt(adminMfaChallenges.expiresAt, now),
-        lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
-      ))
+
+    // Lock the challenge first so concurrent requests cannot validate against
+    // the same attempt counter or consume a second factor independently.
+    return db.transaction(async tx => {
+      const rows = await tx.select()
+        .from(adminMfaChallenges)
+        .where(and(
+          eq(adminMfaChallenges.tokenHash, tokenHash),
+          gt(adminMfaChallenges.expiresAt, now),
+          lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
+        ))
+        .limit(1)
+        .for("update");
+
+      if (rows.length !== 1) return false;
+
+      const accepted = /^\\d{6}$/u.test(code)
+        ? await this.verifyAndConsumeTotpInTransaction(tx, code, now)
+        : await this.consumeRecoveryCodeInTransaction(tx, code, now);
+
+      if (!accepted) {
+        await tx.update(adminMfaChallenges)
+          .set({ attemptCount: sql`${adminMfaChallenges.attemptCount} + 1` })
+          .where(eq(adminMfaChallenges.tokenHash, tokenHash));
+        return false;
+      }
+
+      const deleted = await tx.delete(adminMfaChallenges)
+        .where(eq(adminMfaChallenges.tokenHash, tokenHash));
+      const affectedRows = Number((deleted as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0);
+      if (affectedRows !== 1) {
+        // Roll back second-factor consumption if the challenge was not consumed.
+        throw new Error("Administrator MFA challenge could not be consumed atomically");
+      }
+
+      return true;
+    });
+  }
+
+  private async verifyAndConsumeTotpInTransaction(
+    tx: Parameters<Parameters<Awaited<ReturnType<typeof requireDatabase>>["transaction"]>[0]>[0],
+    code: string,
+    now: number,
+  ): Promise<boolean> {
+    const rows = await tx.select()
+      .from(adminMfa)
+      .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 1)))
       .limit(1);
     if (rows.length !== 1) return false;
 
-    const accepted = /^\d{6}$/u.test(code)
-      ? await this.verifyAndConsumeCode(code, now)
-      : await this.consumeRecoveryCode(code, now);
-    if (!accepted) {
-      await db.update(adminMfaChallenges)
-        .set({ attemptCount: sql`${adminMfaChallenges.attemptCount} + 1` })
-        .where(and(
-          eq(adminMfaChallenges.tokenHash, tokenHash),
-          lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
-        ));
-      return false;
-    }
+    const record = rows[0];
+    const secret = decryptTotpSecret({
+      ciphertext: record.secretCiphertext,
+      nonce: record.secretNonce,
+      authTag: record.secretAuthTag,
+    }, requireEncryptionKey());
+    const step = verifyTotpCode(secret, code, now, {
+      lastAcceptedStep: record.lastAcceptedStep,
+    });
+    if (step === null) return false;
 
-    const deleted = await db.delete(adminMfaChallenges)
+    const result = await tx.update(adminMfa)
+      .set({ lastAcceptedStep: step, updatedAt: now })
       .where(and(
-        eq(adminMfaChallenges.tokenHash, tokenHash),
-        gt(adminMfaChallenges.expiresAt, now),
-        lt(adminMfaChallenges.attemptCount, CHALLENGE_MAX_ATTEMPTS),
+        eq(adminMfa.id, ADMIN_MFA_ID),
+        eq(adminMfa.enabled, 1),
+        lt(adminMfa.lastAcceptedStep, step),
       ));
-    return Number((deleted as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+    return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+  }
+
+  private async consumeRecoveryCodeInTransaction(
+    tx: Parameters<Parameters<Awaited<ReturnType<typeof requireDatabase>>["transaction"]>[0]>[0],
+    code: string,
+    now: number,
+  ): Promise<boolean> {
+    const normalized = code.replace(/-/gu, "").toUpperCase();
+    if (!/^[A-F0-9]{32}$/u.test(normalized)) return false;
+
+    const codeHash = createHash("sha256").update(normalized, "utf8").digest("hex");
+    const result = await tx.update(adminMfaRecoveryCodes)
+      .set({ usedAt: now })
+      .where(and(
+        eq(adminMfaRecoveryCodes.codeHash, codeHash),
+        eq(adminMfaRecoveryCodes.ownerId, ADMIN_MFA_ID),
+        isNull(adminMfaRecoveryCodes.usedAt),
+      ));
+    return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
   }
 
   async discardPendingEnrollment(now = Date.now()): Promise<void> {
