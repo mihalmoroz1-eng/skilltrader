@@ -201,32 +201,47 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
   ) {}
 
   async revalidate(signal: PaperSignalRecord): Promise<PaperSignalRevalidationResult> {
-    const checkedAt = this.now();
-    if (!Number.isSafeInteger(checkedAt) || checkedAt < 0) {
+    const requestStartedAt = this.now();
+    if (!Number.isSafeInteger(requestStartedAt) || requestStartedAt < 0) {
       return result("inconclusive", "market_data_unavailable", 0);
     }
     if (!Number.isSafeInteger(signal.createdAt) || !Number.isSafeInteger(signal.expiresAt) ||
-        signal.createdAt < 0 || signal.expiresAt <= signal.createdAt || checkedAt < signal.createdAt ||
-        checkedAt >= signal.expiresAt) {
-      return result("rejected", "signal_expired", checkedAt);
+        signal.createdAt < 0 || signal.expiresAt <= signal.createdAt ||
+        requestStartedAt < signal.createdAt || requestStartedAt >= signal.expiresAt) {
+      return result("rejected", "signal_expired", requestStartedAt);
     }
     if (signal.marketDataSource !== "binance-spot") {
-      return result("rejected", "unsupported_market_source", checkedAt);
+      return result("rejected", "unsupported_market_source", requestStartedAt);
     }
     if (!isMarketInterval(signal.interval)) {
-      return result("rejected", "unsupported_interval", checkedAt);
+      return result("rejected", "unsupported_interval", requestStartedAt);
     }
 
     const interval = signal.interval as MarketInterval;
     const confirmationIntervals = getHigherConfirmationIntervals(interval);
     if (confirmationIntervals.length === 0) {
-      return result("inconclusive", "multi_timeframe_insufficient", checkedAt, {
+      return result("inconclusive", "multi_timeframe_insufficient", requestStartedAt, {
         confirmationIntervals,
       });
     }
 
     try {
       const primarySnapshot = await this.marketData.getCandles(signal.symbol, interval, 100);
+      const confirmationSnapshots = await Promise.all(
+        confirmationIntervals.map(item => this.marketData.getCandles(signal.symbol, item, 100)),
+      );
+      // Capture the validation clock only after all provider responses arrive:
+      // live fetchedAt timestamps are naturally later than request start.
+      const checkedAt = this.now();
+      if (!Number.isSafeInteger(checkedAt) || checkedAt < requestStartedAt || checkedAt < 0) {
+        return result("inconclusive", "market_data_unavailable", requestStartedAt, {
+          confirmationIntervals,
+        });
+      }
+      if (checkedAt >= signal.expiresAt) {
+        return result("rejected", "signal_expired", checkedAt, { confirmationIntervals });
+      }
+
       const primaryProcessed = inspectProcessedSnapshot(primarySnapshot, signal.symbol, interval, checkedAt);
       if (!primaryProcessed) {
         return result("inconclusive", "primary_data_untrusted", checkedAt, { confirmationIntervals });
@@ -256,9 +271,6 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         });
       }
 
-      const confirmationSnapshots = await Promise.all(
-        confirmationIntervals.map(item => this.marketData.getCandles(signal.symbol, item, 100)),
-      );
       const confirmationProcessed = confirmationSnapshots.map((snapshot, index) =>
         inspectProcessedSnapshot(snapshot, signal.symbol, confirmationIntervals[index], checkedAt),
       );
@@ -303,7 +315,7 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         },
       });
     } catch {
-      return result("inconclusive", "market_data_unavailable", checkedAt, {
+      return result("inconclusive", "market_data_unavailable", requestStartedAt, {
         confirmationIntervals,
       });
     }
