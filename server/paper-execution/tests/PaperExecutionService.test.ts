@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FuturesMarketProvider, FuturesRawSnapshot } from "../../futures-intelligence/core/FuturesLiquidityTypes";
 import type { PaperInstrumentRulesProvider } from "../providers/BinanceUsdMInstrumentRulesProvider";
 import type { PaperExecutionStore } from "../core/PaperExecutionService";
-import { PaperExecutionService } from "../core/PaperExecutionService";
+import { PaperExecutionService, PaperMarketDataFreshnessError } from "../core/PaperExecutionService";
 import type { PaperAccountRecord } from "../core/DrizzlePaperExecutionStore";
 import type { PaperPosition, PaperSignalRecord } from "../core/PaperExecutionEngine";
 import type { SignalCandidate, SignalValidationResult } from "@shared/signalValidation";
@@ -27,7 +27,7 @@ const snapshot: FuturesRawSnapshot = {
   markPrice: "100.05", indexPrice: "100", fundingRate: "0.0001", nextFundingTime: now + 1000, openInterest: "1000",
 };
 
-function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSignalRecord; positions?: PaperPosition[]; marketSnapshot?: FuturesRawSnapshot } = {}) {
+function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSignalRecord; positions?: PaperPosition[]; marketSnapshot?: FuturesRawSnapshot; marketError?: Error } = {}) {
   let currentAccount = { ...(options.account ?? account) };
   let currentSignal = { ...(options.signal ?? signal) };
   let positions = [...(options.positions ?? [])];
@@ -61,7 +61,7 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
   const rulesProvider: PaperInstrumentRulesProvider = {
     id: "binance-usdm-instrument-rules", getRules: vi.fn(async () => rules),
   };
-  const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => options.marketSnapshot ?? snapshot) };
+  const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => { if (options.marketError) throw options.marketError; return options.marketSnapshot ?? snapshot; }) };
   const service = new PaperExecutionService(store, rulesProvider, futuresProvider, () => now);
   return { service, store, rulesProvider, futuresProvider, getAccount: () => currentAccount, getSignal: () => currentSignal, getPositions: () => positions };
 }
@@ -196,6 +196,94 @@ describe("PAPER execution service", () => {
     expect(portfolio.currentOpenNotional).toBe("1100");
     expect(portfolio.equity).toBe("10097.9505");
     expect(portfolio.markToMarketAvailable).toBe(true);
+  });
+
+  it("blocks opening a PAPER position when the current mark quote is stale", async () => {
+    const h = makeHarness({ marketSnapshot: { ...snapshot, fetchedAt: now - 30_001 } });
+    await expect(h.service.openPosition("user-1", {
+      signalId: signal.signalId, stopPrice: "98", targetPrice: "104",
+    })).rejects.toBeInstanceOf(PaperMarketDataFreshnessError);
+    expect(h.store.openPositionAtomic).not.toHaveBeenCalled();
+    expect(h.getPositions()).toHaveLength(0);
+  });
+
+  it("rejects future-dated market quotes when opening a position", async () => {
+    const h = makeHarness({ marketSnapshot: { ...snapshot, fetchedAt: now + 1 } });
+    await expect(h.service.openPosition("user-1", {
+      signalId: signal.signalId, stopPrice: "98", targetPrice: "104",
+    })).rejects.toThrow(/stale or unavailable/);
+    expect(h.store.openPositionAtomic).not.toHaveBeenCalled();
+  });
+
+  it("does not close a position using a stale mark quote", async () => {
+    const position: PaperPosition = {
+      id: 21, userOpenId: "user-1", signalId: "d".repeat(24), marketRunId: "run",
+      symbol: "BTCUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "10", notional: "1000",
+      entryPrice: "100", stopPrice: "98", targetPrice: "104", contractMultiplier: "1",
+      tickSize: "0.1", entryFee: "0.5", status: "open", openedAt: now - 60_000, feesPaid: "0.5",
+    };
+    const h = makeHarness({ positions: [position], marketSnapshot: { ...snapshot, fetchedAt: now - 30_001 } });
+    await expect(h.service.closePosition("user-1", position.id!)).rejects.toBeInstanceOf(PaperMarketDataFreshnessError);
+    expect(h.store.closePositionAtomic).not.toHaveBeenCalled();
+    expect(h.getPositions()[0].status).toBe("open");
+  });
+
+  it("defers stop/target synchronization if the mark quote is stale", async () => {
+    const position: PaperPosition = {
+      id: 22, userOpenId: "user-1", signalId: "e".repeat(24), marketRunId: "run",
+      symbol: "BTCUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "10", notional: "1000",
+      entryPrice: "100", stopPrice: "101", targetPrice: "104", contractMultiplier: "1",
+      tickSize: "0.1", entryFee: "0.5", status: "open", openedAt: now - 60_000, feesPaid: "0.5",
+    };
+    const h = makeHarness({ positions: [position], marketSnapshot: { ...snapshot, markPrice: "100.5", fetchedAt: now - 30_001 } });
+    const result = await h.service.syncPositions("user-1");
+    expect(result.checked).toBe(1);
+    expect(result.closed).toHaveLength(0);
+    expect(result.deferred).toEqual([{ positionId: 22, symbol: "BTCUSDT", reasonCode: "quote_stale" }]);
+    expect(h.store.closePositionAtomic).not.toHaveBeenCalled();
+  });
+
+  it("reports stale mark data instead of publishing an equity value", async () => {
+    const position: PaperPosition = {
+      id: 23, userOpenId: "user-1", signalId: "f".repeat(24), marketRunId: "run",
+      symbol: "BTCUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "10", notional: "1000",
+      entryPrice: "100", stopPrice: "98", targetPrice: "120", contractMultiplier: "1",
+      tickSize: "0.1", entryFee: "0.5", status: "open", openedAt: now - 60_000, feesPaid: "0.5",
+    };
+    const h = makeHarness({ positions: [position], marketSnapshot: { ...snapshot, fetchedAt: now - 30_001 } });
+    const portfolio = await h.service.getPortfolio("user-1");
+    expect(portfolio.equity).toBeNull();
+    expect(portfolio.markToMarketAvailable).toBe(false);
+    expect(portfolio.markPrices?.BTCUSDT).toMatchObject({
+      status: "stale",
+      reasonCode: "quote_stale",
+      dataAgeMs: 30_001,
+    });
+    expect(portfolio.marketDataWarning).toBe("PAPER_MARKET_DATA_UNAVAILABLE");
+  });
+
+  it("reports unavailable quote diagnostics when the market provider fails", async () => {
+    const position: PaperPosition = {
+      id: 24, userOpenId: "user-1", signalId: "1".repeat(24), marketRunId: "run",
+      symbol: "BTCUSDT", interval: "15m", marketDataSource: "binance-spot",
+      executionPriceSource: "binance-usdm-futures", instrumentRulesSource: "binance-usdm-instrument-rules",
+      side: "LONG", quantity: "10", notional: "1000",
+      entryPrice: "100", stopPrice: "98", targetPrice: "120", contractMultiplier: "1",
+      tickSize: "0.1", entryFee: "0.5", status: "open", openedAt: now - 60_000, feesPaid: "0.5",
+    };
+    const h = makeHarness({ positions: [position], marketError: new Error("provider unavailable") });
+    const portfolio = await h.service.getPortfolio("user-1");
+    expect(portfolio.equity).toBeNull();
+    expect(portfolio.markPrices?.BTCUSDT).toMatchObject({
+      status: "unavailable",
+      reasonCode: "quote_unavailable",
+    });
   });
 
   it("closes a virtual position at a public mark and records the ledger update", async () => {
