@@ -9,7 +9,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 function anonymousCaller() {
   const clearCookie = vi.fn();
   const context = {
-    req: { ip: "127.0.0.1", path: "/api/trpc" },
+    req: { ip: "127.0.0.1", path: "/api/trpc", headers: { cookie: "" } },
     res: { clearCookie },
     user: null,
   } as unknown as Parameters<typeof appRouter.createCaller>[0];
