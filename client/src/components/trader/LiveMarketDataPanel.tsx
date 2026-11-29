@@ -4,7 +4,29 @@ import { trpc } from "@/lib/trpc";
 import "./LiveMarketDataPanel.css";
 
 const OFFLINE_MODE = import.meta.env.VITE_APP_MODE === "android-demo";
-const REQUEST = { symbol: "BTCUSDT", interval: "15m" as const, limit: 96 };
+const SYMBOLS = [
+  { value: "BTCUSDT", label: "BTC / USDT" },
+  { value: "ETHUSDT", label: "ETH / USDT" },
+  { value: "SOLUSDT", label: "SOL / USDT" },
+  { value: "XRPUSDT", label: "XRP / USDT" },
+  { value: "DOGEUSDT", label: "DOGE / USDT" },
+] as const;
+const INTERVALS = [
+  { value: "1m", label: "1м" },
+  { value: "3m", label: "3м" },
+  { value: "5m", label: "5м" },
+  { value: "15m", label: "15м" },
+  { value: "30m", label: "30м" },
+  { value: "1h", label: "1ч" },
+  { value: "2h", label: "2ч" },
+  { value: "4h", label: "4ч" },
+  { value: "6h", label: "6ч" },
+  { value: "12h", label: "12ч" },
+  { value: "1d", label: "1д" },
+  { value: "1w", label: "1н" },
+  { value: "1M", label: "1мес" },
+] as const;
+type MarketInterval = (typeof INTERVALS)[number]["value"];
 
 function formatDecimal(value: string): string {
   const [whole, fraction] = value.split(".");
@@ -40,8 +62,10 @@ function StatusLine({ children, tone = "muted" }: { children: ReactNode; tone?: 
 
 export default function LiveMarketDataPanel() {
   const [exchange, setExchange] = useState<"binance" | "okx" | "bybit" | "kucoin">("binance");
+  const [symbol, setSymbol] = useState<(typeof SYMBOLS)[number]["value"]>("BTCUSDT");
+  const [interval, setInterval] = useState<MarketInterval>("15m");
   const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
-  const request = useMemo(() => ({ ...REQUEST, exchange }), [exchange]);
+  const request = useMemo(() => ({ symbol, interval, limit: 96, exchange }), [symbol, interval, exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
     retry: false,
@@ -163,10 +187,22 @@ export default function LiveMarketDataPanel() {
       <div className="live-market-heading">
         <div>
           <div className="eyebrow">MARKET DATA INTELLIGENCE</div>
-          <h2 id="live-market-title">BTC / USDT · {exchangeLabel}</h2>
+          <h2 id="live-market-title">{symbol.replace("USDT", " / USDT")} · {exchangeLabel}</h2>
           <p className="panel-subtitle">Отдельный публичный поток. Не связан с демо-инструментом, уровнями риска или симуляцией.</p>
         </div>
         <div className="live-market-actions">
+          <label className="live-market-exchange-select">
+            <span>ИНСТРУМЕНТ</span>
+            <select value={symbol} onChange={(event) => setSymbol(event.currentTarget.value as (typeof SYMBOLS)[number]["value"])} aria-label="Выбрать торговую пару">
+              {SYMBOLS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          <label className="live-market-exchange-select">
+            <span>ТАЙМФРЕЙМ</span>
+            <select value={interval} onChange={(event) => setInterval(event.currentTarget.value as MarketInterval)} aria-label="Выбрать таймфрейм">
+              {INTERVALS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
           <label className="live-market-exchange-select">
             <span>БИРЖА</span>
             <select value={exchange} onChange={(event) => setExchange(event.currentTarget.value as "binance" | "okx" | "bybit" | "kucoin")} aria-label="Выбрать биржу">
@@ -185,7 +221,7 @@ export default function LiveMarketDataPanel() {
             type="button"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
-            aria-label="Обновить котировки BTC/USDT"
+            aria-label={`Обновить котировки ${symbol}`}
           >
             <RefreshCw size={14} className={query.isFetching ? "is-spinning" : ""} />
             Обновить
@@ -201,7 +237,7 @@ export default function LiveMarketDataPanel() {
       )}
 
       {!data && query.isLoading && (
-        <div className="live-market-empty" role="status">Загрузка публичных свечей BTC/USDT…</div>
+        <div className="live-market-empty" role="status">Загрузка публичных свечей {symbol.replace("USDT", " / USDT")}…</div>
       )}
 
       {!data && query.error && (
@@ -214,10 +250,10 @@ export default function LiveMarketDataPanel() {
             <div className="live-market-primary">
               <span className="live-market-label">Последняя цена закрытия / последняя цена свечи</span>
               <strong>{formatDecimal(latest.close)} <small>USDT</small></strong>
-              <span className="live-market-timestamp">Ответ сервера: {updatedAt} · интервал 15 минут</span>
+              <span className="live-market-timestamp">Ответ сервера: {updatedAt} · интервал {INTERVALS.find((item) => item.value === interval)?.label}</span>
             </div>
             {chart && (
-              <div className={`live-market-sparkline ${chart.rising ? "is-rising" : "is-falling"}`} aria-label="Линия цен закрытия последних 96 свечей">
+              <div className={`live-market-sparkline ${chart.rising ? "is-rising" : "is-falling"}`} aria-label={`Линия цен закрытия последних 96 свечей ${symbol} ${interval}`}>
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img">
                   <path d={chart.path} className="live-market-sparkline-line" />
                 </svg>
