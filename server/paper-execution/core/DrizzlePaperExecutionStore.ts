@@ -38,14 +38,16 @@ function mapSignal(row: typeof paperSignalReviews.$inferSelect): PaperSignalReco
   return {
     userOpenId: row.userOpenId, signalId: row.signalId, marketRunId: row.marketRunId,
     validationDigest: row.validationDigest, marketEvidenceDigest: row.marketEvidenceDigest,
-    symbol: row.symbol, interval: row.interval, direction: row.direction,
+    symbol: row.symbol, interval: row.interval, marketDataSource: row.marketDataSource, direction: row.direction,
     thesisCodes, createdAt: row.createdAt.getTime(), status: row.status,
   };
 }
 function mapPosition(row: typeof paperPositions.$inferSelect): PaperPosition {
   return {
     id: row.id, userOpenId: row.userOpenId, signalId: row.signalId, marketRunId: row.marketRunId,
-    symbol: row.symbol, interval: row.interval, side: row.side, quantity: row.quantity,
+    symbol: row.symbol, interval: row.interval, marketDataSource: row.marketDataSource,
+    executionPriceSource: row.executionPriceSource, instrumentRulesSource: row.instrumentRulesSource,
+    side: row.side, quantity: row.quantity,
     notional: row.notional, entryPrice: row.entryPrice, stopPrice: row.stopPrice,
     targetPrice: row.targetPrice ?? "", contractMultiplier: row.contractMultiplier,
     tickSize: row.tickSize, entryFee: row.entryFee, status: row.status,
@@ -107,7 +109,8 @@ export class DrizzlePaperExecutionStore {
     await db.insert(paperSignalReviews).values({
       userOpenId: signal.userOpenId, signalId: signal.signalId, marketRunId: signal.marketRunId,
       validationDigest: signal.validationDigest, marketEvidenceDigest: signal.marketEvidenceDigest,
-      symbol: signal.symbol, interval: signal.interval, direction: signal.direction,
+      symbol: signal.symbol, interval: signal.interval, marketDataSource: signal.marketDataSource,
+      direction: signal.direction,
       thesisCodes: JSON.stringify(signal.thesisCodes), status: "pending", createdAt: new Date(signal.createdAt),
     }).onDuplicateKeyUpdate({ set: { signalId: sql`signalId` } });
     await db.insert(paperEvents).values({
@@ -201,6 +204,9 @@ export class DrizzlePaperExecutionStore {
       await tx.insert(paperPositions).values({
         userOpenId: input.userOpenId, signalId: input.position.signalId,
         marketRunId: input.position.marketRunId, symbol: input.position.symbol,
+        marketDataSource: input.position.marketDataSource,
+        executionPriceSource: input.position.executionPriceSource,
+        instrumentRulesSource: input.position.instrumentRulesSource,
         interval: input.position.interval, side: input.position.side,
         quantity: input.position.quantity, notional: input.position.notional,
         entryPrice: input.position.entryPrice, stopPrice: input.position.stopPrice,
@@ -210,7 +216,12 @@ export class DrizzlePaperExecutionStore {
       });
       await tx.insert(paperEvents).values({
         userOpenId: input.userOpenId, eventType: "position_opened", entityId: input.signalId,
-        eventPayload: JSON.stringify({ symbol: input.position.symbol, side: input.position.side, quantity: input.position.quantity }),
+        eventPayload: JSON.stringify({
+          symbol: input.position.symbol, side: input.position.side, quantity: input.position.quantity,
+          marketDataSource: input.position.marketDataSource,
+          executionPriceSource: input.position.executionPriceSource,
+          instrumentRulesSource: input.position.instrumentRulesSource,
+        }),
         occurredAt: input.now,
       });
       const rows = await tx.select().from(paperPositions).where(and(
