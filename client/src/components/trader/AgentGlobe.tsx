@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Activity, BrainCircuit, CircleDot, Network, Radio, ShieldCheck } from "lucide-react";
 import { AI_AGENT_REGISTRY, AI_AGENT_IDS, type AiAgentId } from "@shared/agentRegistry";
 import "./AgentGlobe.css";
@@ -34,6 +34,7 @@ function project(latitude: number, longitude: number, rotation: number, radius: 
 export default function AgentGlobe() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [selected, setSelected] = useState<AiAgentId>("critic");
+  const rotationRef = useRef(-0.6);
   const selectedAgent = AI_AGENT_REGISTRY[selected];
   const agentPoints = useMemo(() => AGENT_POINTS, []);
 
@@ -69,6 +70,7 @@ export default function AgentGlobe() {
       const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
       lastTime = time;
       if (!reducedMotion) rotation = (rotation + delta * 0.075) % TAU;
+      rotationRef.current = rotation;
       ctx.clearRect(0, 0, width, height);
       const radius = Math.min(width * 0.31, height * 0.39, 190);
       const cx = width * 0.5;
@@ -196,14 +198,14 @@ export default function AgentGlobe() {
     };
   }, [agentPoints, selected]);
 
-  const selectFromCanvas = (event: React.MouseEvent<HTMLCanvasElement>) => {
+  const selectFromCanvas = (event: MouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const radius = Math.min(rect.width * .31, rect.height * .39, 190);
     const cx = rect.width * .5;
     const cy = rect.height * .49;
-    const rotation = -.6;
+    const rotation = rotationRef.current;
     const candidates = agentPoints.map(agent => ({ agent, point: project(agent.latitude, agent.longitude, rotation, radius, cx, cy) }))
       .filter(item => item.point.z > -.05)
       .map(item => ({ ...item, distance: Math.hypot(item.point.x - x, item.point.y - y) }))
