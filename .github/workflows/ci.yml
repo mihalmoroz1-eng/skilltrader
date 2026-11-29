@@ -62,6 +62,7 @@ jobs:
           pnpm dlx license-checker-rseidelsohn@5.0.1 \
             --production \
             --limitAttributes licenses \
+            --files "$report_dir/THIRD-PARTY-NOTICES" \
             --out "$report_dir/production-licenses.json" \
             --json
 
@@ -226,3 +227,60 @@ jobs:
 
       - name: Build production artifacts
         run: pnpm build
+
+      - name: Assemble third-party notices into production distribution
+        if: matrix.node-version == 24
+        shell: bash
+        run: |
+          set -euo pipefail
+          notices_dir="dist/THIRD-PARTY-NOTICES"
+          generated_notices="$RUNNER_TEMP/skilltrader-license-review/THIRD-PARTY-NOTICES"
+          test -d "$generated_notices"
+          mkdir -p "$notices_dir"
+          cp -R "$generated_notices/." "$notices_dir/"
+
+          vendor_root="$(find node_modules/.pnpm -type d -path '*/node_modules/victory-vendor/lib-vendor' -print -quit)"
+          if [ -z "$vendor_root" ]; then
+            echo "Could not locate victory-vendor/lib-vendor; refusing to publish an incomplete notice bundle."
+            exit 1
+          fi
+
+          vendor_notice_count=0
+          while IFS= read -r -d '' license_file; do
+            relative_path="${license_file#"$vendor_root"/}"
+            target_dir="$notices_dir/victory-vendor/$(dirname "$relative_path")"
+            mkdir -p "$target_dir"
+            cp "$license_file" "$target_dir/$(basename "$license_file")"
+            vendor_notice_count=$((vendor_notice_count + 1))
+          done < <(find "$vendor_root" -type f -name LICENSE -print0)
+
+          if [ "$vendor_notice_count" -eq 0 ]; then
+            echo "No vendored victory-vendor license files were found; refusing to publish an incomplete notice bundle."
+            exit 1
+          fi
+
+          cat > "$notices_dir/README.md" <<'EOF'
+          # Third-party notices
+
+          This directory contains license texts detected for the installed production dependency tree.
+          It also contains the individual license files shipped with victory-vendor under
+          `victory-vendor/`. Preserve this directory when redistributing the production build.
+
+          The accompanying CI artifact includes the package/license inventory and manual-review report.
+          EOF
+
+          license_file_count="$(find "$notices_dir" -type f | wc -l | tr -d ' ')"
+          if [ "$license_file_count" -le 1 ]; then
+            echo "The third-party notice bundle is unexpectedly empty."
+            exit 1
+          fi
+          echo "Assembled $license_file_count notice files, including $vendor_notice_count victory-vendor vendor licenses."
+
+      - name: Upload production build with third-party notices
+        if: matrix.node-version == 24
+        uses: actions/upload-artifact@v4
+        with:
+          name: skilltrader-production-build-with-notices
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
