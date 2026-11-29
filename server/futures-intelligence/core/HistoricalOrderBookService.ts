@@ -194,8 +194,8 @@ export class HistoricalOrderBookService {
       throw new HistoricalOrderBookError("Coverage range contains more than 5,000 archived snapshots; narrow the requested range");
     }
     const snapshots = rows.map(parseAndVerify);
-    if (snapshots.some(snapshot => snapshot.symbol !== symbol)) {
-      throw new HistoricalOrderBookError("Historical order-book store returned a different symbol");
+    if (snapshots.some(snapshot => snapshot.symbol !== symbol || snapshot.source !== this.provider.id)) {
+      throw new HistoricalOrderBookError("Historical order-book store returned a different source or symbol");
     }
     for (let i = 1; i < snapshots.length; i += 1) {
       if (snapshots[i].observedAt <= snapshots[i - 1].observedAt) {
