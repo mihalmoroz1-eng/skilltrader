@@ -26,7 +26,7 @@ function Router() {
 // - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const [email, setEmail] = useState("mihalmoroz1@gmail.com");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState("");
   const utils = trpc.useUtils();
