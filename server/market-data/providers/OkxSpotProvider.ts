@@ -88,7 +88,7 @@ export class OkxSpotProvider implements MarketDataProvider {
 
   async fetchCandles(symbol: string, interval: MarketInterval, limit: number): Promise<MarketCandle[]> {
     if (!/^[A-Z0-9]{2,20}$/.test(symbol) || !isMarketInterval(interval) ||
-        !Number.isInteger(limit) || limit < 1 || limit > 300) {
+        !Number.isInteger(limit) || limit < 1 || limit > 1000) {
       throw new MarketDataProviderError("Invalid OKX market data request", "invalid-request");
     }
     const instId = toOkxSpotInstrumentId(symbol);
@@ -97,43 +97,83 @@ export class OkxSpotProvider implements MarketDataProvider {
       throw new MarketDataProviderError("Unsupported OKX spot symbol or candle interval", "invalid-request");
     }
 
-    const url = new URL("/api/v5/market/candles", BASE_URL);
-    url.searchParams.set("instId", instId);
-    url.searchParams.set("bar", bar);
-    url.searchParams.set("limit", String(limit));
+    const rows: unknown[][] = [];
+    const seen = new Set<string>();
+    let after: string | undefined;
+    const maxPages = Math.ceil(limit / 300) + 1;
 
-    let response: Response;
-    try {
-      response = await fetchWithRetry(() => this.fetchImpl(url, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(this.timeoutMs),
-      }), this.retryOptions);
-    } catch (error) {
-      const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-      throw new MarketDataProviderError(timeout ? "OKX request timed out" : "OKX request failed",
-        timeout ? "timeout" : "network");
-    }
+    for (let page = 0; page < maxPages && rows.length < limit; page += 1) {
+      const pageLimit = Math.min(300, limit - rows.length);
+      const url = new URL("/api/v5/market/candles", BASE_URL);
+      url.searchParams.set("instId", instId);
+      url.searchParams.set("bar", bar);
+      url.searchParams.set("limit", String(pageLimit));
+      if (after) url.searchParams.set("after", after);
 
-    if (!response.ok) {
-      const status = response.status;
-      await cancelBody(response);
-      if (status === 418 || status === 429) {
-        throw new MarketDataProviderError("OKX rate limit or temporary restriction", "rate-limit", status);
+      let response: Response;
+      try {
+        response = await fetchWithRetry(() => this.fetchImpl(url, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        }), this.retryOptions);
+      } catch (error) {
+        const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+        throw new MarketDataProviderError(timeout ? "OKX request timed out" : "OKX request failed",
+          timeout ? "timeout" : "network");
       }
-      throw new MarketDataProviderError(`OKX returned HTTP ${status}`, "http", status);
+
+      if (!response.ok) {
+        const status = response.status;
+        await cancelBody(response);
+        if (status === 418 || status === 429) {
+          throw new MarketDataProviderError("OKX rate limit or temporary restriction", "rate-limit", status);
+        }
+        throw new MarketDataProviderError(`OKX returned HTTP ${status}`, "http", status);
+      }
+
+      const payload = await readJson(response);
+      if (!payload || typeof payload !== "object" || !("code" in payload) ||
+          !("data" in payload) || !Array.isArray(payload.data)) {
+        throw new MarketDataProviderError("OKX returned an invalid response envelope", "invalid-json", response.status);
+      }
+      if (payload.code !== "0") {
+        const rateLimited = payload.code === "50011" || payload.code === "50040";
+        throw new MarketDataProviderError("OKX rejected the public market data request",
+          rateLimited ? "rate-limit" : "invalid-request", response.status);
+      }
+
+      const pageRows = payload.data as unknown[];
+      if (pageRows.length > pageLimit || pageRows.some(row => !Array.isArray(row) || typeof row[0] !== "string" || !/^[0-9]+$/.test(row[0]))) {
+        throw new MarketDataProviderError("OKX returned malformed candle pagination data", "invalid-json", response.status);
+      }
+      if (pageRows.length === 0) break;
+
+      let oldest = Number.POSITIVE_INFINITY;
+      let added = 0;
+      for (const row of pageRows as unknown[][]) {
+        const timestamp = row[0] as string;
+        const parsed = Number(timestamp);
+        if (!Number.isSafeInteger(parsed) || parsed < 0) {
+          throw new MarketDataProviderError("OKX returned an invalid candle timestamp", "invalid-json", response.status);
+        }
+        oldest = Math.min(oldest, parsed);
+        if (!seen.has(timestamp)) {
+          seen.add(timestamp);
+          rows.push(row);
+          added += 1;
+        }
+      }
+      if (rows.length >= limit || pageRows.length < pageLimit) break;
+      if (added === 0 || !Number.isSafeInteger(oldest) || (after !== undefined && oldest >= Number(after))) {
+        throw new MarketDataProviderError("OKX candle pagination did not advance", "invalid-json", response.status);
+      }
+      after = String(oldest);
     }
 
-    const payload = await readJson(response);
-    if (!payload || typeof payload !== "object" || !("code" in payload) ||
-        !("data" in payload) || !Array.isArray(payload.data)) {
-      throw new MarketDataProviderError("OKX returned an invalid response envelope", "invalid-json", response.status);
+    if (rows.length < limit && rows.length > 0 && rows.length >= 300 * maxPages) {
+      throw new MarketDataProviderError("OKX candle pagination safety limit reached", "invalid-json");
     }
-    if (payload.code !== "0") {
-      const rateLimited = payload.code === "50011" || payload.code === "50040";
-      throw new MarketDataProviderError("OKX rejected the public market data request",
-        rateLimited ? "rate-limit" : "invalid-request", response.status);
-    }
-    return normalizeOkxKlines(payload.data, interval);
+    return normalizeOkxKlines(rows.slice(0, limit), interval);
   }
 }
