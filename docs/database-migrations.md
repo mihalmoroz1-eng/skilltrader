@@ -1,7 +1,7 @@
 # Database Migrations
 
 ## Source of truth
-Database changes are committed as ordered SQL migration files under drizzle/ and registered in drizzle/meta/_journal.json. The current migrations include the initial user schema, historical candle storage, PAPER execution ledger and public Futures order-book observations.
+Database changes are committed as ordered SQL migration files under drizzle/ and registered in drizzle/meta/_journal.json. The current migrations include the initial user schema, historical candle storage, PAPER execution ledger, public Futures order-book observations, and provider-source-scoped historical candle/order-book indexes (`0004_source_scoped_historical_data.sql`).
 
 ## Applying migrations
 Set DATABASE_URL in the deployment environment, then run:
