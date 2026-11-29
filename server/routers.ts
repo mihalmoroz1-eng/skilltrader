@@ -56,7 +56,11 @@ import { paperAccountInitializeSchema, paperSignalActionSchema, paperOpenPositio
 import { portfolioIntelligenceRequestSchema } from "@shared/portfolioIntelligence";
 import { runPortfolioIntelligence, PortfolioIntelligenceInputError } from "./portfolio-intelligence/core/PortfolioIntelligenceEngine";
 import { PaperExecutionService, PaperSignalRevalidationError } from "./paper-execution/core/PaperExecutionService";
-import { PublicSpotPaperSignalRevalidator } from "./paper-execution/core/PaperSignalRevalidator";
+import {
+  PublicSpotPaperSignalRevalidator,
+  type PaperSignalMarketDataProvider,
+  type PaperSignalMarketDataSource,
+} from "./paper-execution/core/PaperSignalRevalidator";
 import { DrizzlePaperExecutionStore, PaperStateConflictError } from "./paper-execution/core/DrizzlePaperExecutionStore";
 import { PaperExecutionError } from "./paper-execution/core/PaperExecutionEngine";
 import { BinanceUsdMInstrumentRulesProvider } from "./paper-execution/providers/BinanceUsdMInstrumentRulesProvider";
@@ -70,6 +74,17 @@ const marketDataServices = {
   okx: new MarketDataService(new OkxSpotProvider()),
   bybit: new MarketDataService(new BybitSpotProvider()),
   kucoin: new MarketDataService(new KucoinSpotProvider()),
+};
+const paperSignalMarketDataProvider: PaperSignalMarketDataProvider = {
+  getCandles(source: PaperSignalMarketDataSource, symbol, interval, limit) {
+    const serviceBySource: Record<PaperSignalMarketDataSource, MarketDataService> = {
+      "binance-spot": marketDataServices.binance,
+      "okx-spot": marketDataServices.okx,
+      "bybit-spot": marketDataServices.bybit,
+      "kucoin-spot": marketDataServices.kucoin,
+    };
+    return serviceBySource[source].getCandles(symbol, interval, limit);
+  },
 };
 const historicalDataService = new HistoricalDataIngestionService(
   new BinanceSpotHistoricalProvider(), new DrizzleHistoricalCandleStore(),
@@ -88,7 +103,7 @@ const paperExecutionService = new PaperExecutionService(
   new BinanceUsdMInstrumentRulesProvider(),
   new BinanceUsdMFuturesProvider(),
   Date.now,
-  new PublicSpotPaperSignalRevalidator(marketDataService),
+  new PublicSpotPaperSignalRevalidator(paperSignalMarketDataProvider),
 );
 
 export const appRouter = router({
@@ -428,7 +443,7 @@ export const appRouter = router({
           });
         }
         try {
-          const snapshot = await marketDataService.getCandles(input.symbol, input.interval, input.limit);
+          const snapshot = await marketDataServices[input.exchange].getCandles(input.symbol, input.interval, input.limit);
           const processed = processMarketData(snapshot);
           const futures = await futuresLiquidityService.analyze(input.symbol, 100);
           return await researchAgent.analyze(processed, futures);
@@ -899,7 +914,7 @@ export const appRouter = router({
           const primaryValidation = validateSignalCandidate(analysis);
           const confirmationIntervals = getHigherConfirmationIntervals(input.interval);
           const confirmationSnapshots = await Promise.all(
-            confirmationIntervals.map(interval => marketDataService.getCandles(input.symbol, interval, 100)),
+            confirmationIntervals.map(interval => marketDataServices[input.exchange].getCandles(input.symbol, interval, 100)),
           );
           const confirmationProcessed = confirmationSnapshots.map(snapshot => processMarketData(snapshot));
           const multiTimeframe = evaluateMultiTimeframeSignalGate(
