@@ -20,7 +20,7 @@ The first hosted release is a private console for one owner. It is not a public 
 - Password verification uses scrypt and timing-safe comparison.
 - A dedicated `AUTH_SESSION_SECRET` of at least 32 characters signs administrator sessions. Production does not fall back to the legacy Manus JWT secret for admin sessions.
 - Administrator sessions are limited by `ADMIN_SESSION_TTL_MS` (12 hours).
-- Login attempts are limited by an in-memory per-IP bucket and a single administrator-account bucket.
+- Administrator login attempts use one MySQL-backed account-wide bucket shared across all app instances: 60 attempts per 15-minute window. No IP or email is stored in this limiter. Other feature/API quotas remain process-local.
 - The session cookie is HttpOnly, Secure and SameSite=None; tRPC mutations are guarded by same-origin / Fetch Metadata checks.
 - `sdk.authenticateRequest` rejects sessions that do not have the admin role and whose email does not match the configured administrator email.
 - `protectedProcedure` therefore represents the owner-only application boundary in this release. `/api/metrics` and the market SSE endpoint also authenticate.
@@ -113,10 +113,30 @@ Implemented on branch HEAD `b0dbc65528daa6b72ff42d65e8bf496037cc716b`.
 - Legacy stateless administrator JWTs without a persisted `jti` are rejected. After rollout, the owner must sign in again.
 - Regression tests cover revocation and replay rejection through a second SDK instance, legacy-token rejection, database failure/fail-closed behavior, login persistence failure, and logout error handling.
 
-**Migration gate:** `drizzle/0006_admin_sessions.sql` is registered in the migration journal but has **not** been applied to any real database. Do not deploy the new authentication code to an online host until the migration is applied after a verified database backup. Required runtime configuration includes `DATABASE_URL` and a dedicated `AUTH_SESSION_SECRET` of at least 32 characters. The in-memory login limiter remains unsuitable for multi-instance production and must move to shared storage before horizontal scaling.
+**Migration gate:** `drizzle/0006_admin_sessions.sql` is registered in the migration journal but has **not** been applied to any real database. Do not deploy the new authentication code to an online host until the migration is applied after a verified database backup. Required runtime configuration includes `DATABASE_URL` and a dedicated `AUTH_SESSION_SECRET` of at least 32 characters. The administrator login limiter is now MySQL-backed, but migration `0007_admin_login_attempts.sql` is not applied. Other feature/API quotas remain process-local and still need a separate shared-store design before multi-instance scaling.
 
 ## CI evidence — HEAD `b0dbc65528daa6b72ff42d65e8bf496037cc716b`
 
 GitHub Actions passed on Node 22 and Node 24: type checks, production builds, 78 test files / 482 tests on both versions, and Node 24 V8 coverage. Docker Image Smoke and Secret Scanning passed. Android Offline Demo APK artifact: `skilltrader-android-offline-demo-222` (8,396,903 bytes; SHA-256 `47cbc594e8130493902fe412e7f4ae92294332c881b07e31c6a387f7375a352f`; expires 2026-12-13). Workflow: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46270874410 .
 
 The APK is still an offline demo. CI does not establish a physical-device test, live exchange connectivity, staging-host penetration test, or Production readiness.
+
+
+## Shared administrator login limiter — 2026-11-29
+
+Implemented on branch HEAD `1d5c134c6c87d988ed1202132da959a4a195108d`.
+
+- The previous process-local administrator-account limiter was removed.
+- The configured single owner now has one account-wide budget of 60 login attempts per 15-minute window, shared by every application instance through MySQL.
+- A single fixed bucket key bounds storage to one row. The table stores only the bucket key, attempt counter, and timestamps; it does not store raw IP addresses or email addresses.
+- MySQL `INSERT ... ON DUPLICATE KEY UPDATE` increments the counter atomically. Concurrent requests and multiple application instances share the same budget. The counter is capped at 61 to avoid unbounded growth.
+- A successful login resets the account bucket. Exhaustion returns HTTP/tRPC 429. Database unavailability returns 503 and fails closed.
+- Tests cover shared state across two independent limiter instances, expiry, reset after success, and storage failure propagation.
+
+**Migration gate:** `drizzle/0007_admin_login_attempts.sql` is registered in the migration journal but has **not** been applied to any real database. Apply it only after a verified backup and explicit approval. Administrator login attempts are now shared; other feature/API quotas in the project remain process-local and must be addressed separately before horizontal scaling.
+
+## CI evidence — HEAD `1d5c134c6c87d988ed1202132da959a4a195108d`
+
+Node 22 and Node 24 type checks, tests, Node 24 V8 coverage, and production builds passed. Docker Image Smoke and Secret Scanning passed. Android Offline Demo APK was still building when this section was written; its completion must be verified separately. CI: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46271731098 .
+
+The APK remains an offline demo, not an online client. CI does not establish a physical-device test, real MySQL migration execution, staging-host security, live exchange connectivity, or Production readiness.
