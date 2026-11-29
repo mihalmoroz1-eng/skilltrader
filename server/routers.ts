@@ -247,6 +247,8 @@ export const appRouter = router({
     acceptSignal: protectedProcedure
       .input(paperSignalActionSchema)
       .mutation(async ({ ctx, input }) => {
+        const rate = marketDataRateLimiter.consume(ctx.user.openId);
+        if (!rate.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много перепроверок сигналов. Повторите позже." });
         try {
           return await paperExecutionService.acceptSignal(ctx.user.openId, input.signalId);
         } catch (error) {
