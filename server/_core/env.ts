@@ -19,7 +19,7 @@ export const ENV = {
   get isProduction() { return process.env.NODE_ENV === "production"; },
   get forgeApiUrl() { return process.env.MANUS_API_URL ?? ""; },
   get forgeApiKey() { return process.env.MANUS_API_KEY ?? ""; },
-  get llmProvider() { return process.env.LLM_PROVIDER === "ollama" ? "ollama" : "manus"; },
+  get llmProvider() { return process.env.LLM_PROVIDER === "manus" ? "manus" : "ollama"; },
   get ollamaApiUrl() { return process.env.OLLAMA_API_URL ?? "http://127.0.0.1:11434/v1"; },
   get ollamaModel() { return process.env.OLLAMA_MODEL ?? ""; },
 };
