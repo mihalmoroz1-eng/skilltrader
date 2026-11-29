@@ -23,21 +23,31 @@ function candlesFromCloses(closes: number[]): MarketCandle[] {
   });
 }
 
-function requestFor(candles: MarketCandle[]) {
+function requestForStrategy(
+  candles: MarketCandle[],
+  strategyId: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout",
+) {
+  const parameters = {
+    fastEmaPeriod: strategyId === "ema_crossover" ? 5 : null,
+    slowEmaPeriod: strategyId === "ema_crossover" ? 15 : null,
+    rsiPeriod: strategyId === "rsi_mean_reversion" ? 14 : null,
+    rsiOversoldLevel: strategyId === "rsi_mean_reversion" ? 25 : null,
+    rsiOverboughtLevel: strategyId === "rsi_mean_reversion" ? 75 : null,
+    macdFastPeriod: strategyId === "macd_momentum" ? 8 : null,
+    macdSlowPeriod: strategyId === "macd_momentum" ? 21 : null,
+    macdSignalPeriod: strategyId === "macd_momentum" ? 5 : null,
+    breakoutLookbackPeriod: strategyId === "breakout" ? 30 : null,
+    breakoutBufferBps: strategyId === "breakout" ? 10 : null,
+  };
   return {
     spec: {
       version: 1 as const,
-      strategyId: "ema_crossover" as const,
-      name: "EMA cycle hypothesis",
-      hypothesis: "A fast and slow EMA crossover may identify repeated directional transitions in a cyclic market.",
-      entryLogic: "Enter on a confirmed fast EMA crossover after the previous candle closes.",
-      exitLogic: "Exit on the opposite crossover or the configured deterministic stop or target.",
-      parameters: {
-        fastEmaPeriod: 5, slowEmaPeriod: 15,
-        rsiPeriod: null, rsiOversoldLevel: null, rsiOverboughtLevel: null,
-        macdFastPeriod: null, macdSlowPeriod: null, macdSignalPeriod: null,
-        breakoutLookbackPeriod: null, breakoutBufferBps: null,
-      },
+      strategyId,
+      name: "Bounded strategy hypothesis",
+      hypothesis: "A bounded built-in strategy template may describe a repeatable pattern that can be tested on chronological unseen data.",
+      entryLogic: "Enter only on the confirmed built-in strategy event after a candle has closed.",
+      exitLogic: "Exit only through the deterministic strategy exit, stop-loss or take-profit rules.",
+      parameters,
     },
     execution: {
       symbol: "btcusdt",
@@ -101,6 +111,41 @@ describe("StrategyFactoryEvaluationEngine", () => {
     expect(result.promotionEligible).toBe(false);
   });
 
+  it("measures bounded parameter sensitivity for all four strategies only on OOS folds", () => {
+    const history = oscillatingCandles(900);
+    const cases = [
+      { strategyId: "ema_crossover" as const, expectedKey: "fastEmaPeriod" },
+      { strategyId: "rsi_mean_reversion" as const, expectedKey: "rsiPeriod" },
+      { strategyId: "macd_momentum" as const, expectedKey: "macdFastPeriod" },
+      { strategyId: "breakout" as const, expectedKey: "breakoutLookbackPeriod" },
+    ];
+
+    for (const testCase of cases) {
+      const result = evaluateStrategyDraft(
+        history,
+        requestForStrategy(history, testCase.strategyId),
+        1_800_000_000_000,
+      );
+      const sensitivity = result.parameterSensitivity;
+
+      expect(sensitivity.executionEligible).toBe(false);
+      expect(sensitivity.scenarios.length).toBeGreaterThanOrEqual(2);
+      expect(sensitivity.scenarios.length).toBeLessThanOrEqual(6);
+      expect(sensitivity.scenarios.every(scenario =>
+        scenario.windowCount === 3 &&
+        scenario.runIds.length === 3 &&
+        Object.keys(scenario.parameterOverrides).length === 1 &&
+        testCase.expectedKey in scenario.parameterOverrides,
+      )).toBe(true);
+      expect(sensitivity.metrics.medianReturnSpreadPct).toBeGreaterThanOrEqual(0);
+      expect(sensitivity.metrics.profitableVariantsPct).toBeGreaterThanOrEqual(0);
+      expect(sensitivity.metrics.profitableVariantsPct).toBeLessThanOrEqual(100);
+      expect(result.executionEligible).toBe(false);
+      expect(result.paperMutationEligible).toBe(false);
+      expect(result.promotionEligible).toBe(false);
+    }
+  });
+
   it("reproduces Monte Carlo results for the same candle data and specification", () => {
     const history = oscillatingCandles(900);
     const request = requestFor(history);
@@ -111,7 +156,7 @@ describe("StrategyFactoryEvaluationEngine", () => {
     expect(second.monteCarlo).toEqual(first.monteCarlo);
     if (first.monteCarlo.status === "completed") {
       expect(first.monteCarlo.simulations).toBe(1_000);
-      expect(first.monteCarlo.sampleTrades).toBe(totalOutOfSampleTrades);
+      expect(first.monteCarlo.sampleTrades).toBe(first.walkForward.metrics.totalValidationTrades);
       expect(first.monteCarlo.sampleTrades).toBeGreaterThanOrEqual(10);
       expect(first.monteCarlo.finalReturnPct.p05).not.toBeNull();
       expect(first.monteCarlo.maxDrawdownPct.p95).not.toBeNull();
