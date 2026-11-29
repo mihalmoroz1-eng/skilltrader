@@ -51,6 +51,7 @@ export type WalkForwardWindowResult = {
     winRatePct: number;
     netWinningTradePnl: number;
     netLosingTradePnl: number;
+    tradeReturnsPct: number[];
     firstTradeEntryTime: number | null;
     lastTradeExitTime: number | null;
     riskMetricObservations: number;
@@ -285,6 +286,7 @@ export function runWalkForwardValidation(
         winRatePct: validationResult.metrics.winRatePct,
         netWinningTradePnl: validationTrades.reduce((sum, trade) => sum + Math.max(0, trade.netPnl), 0),
         netLosingTradePnl: validationTrades.reduce((sum, trade) => sum + Math.max(0, -trade.netPnl), 0),
+        tradeReturnsPct: validationTrades.map(trade => trade.netReturnPct),
         firstTradeEntryTime: validationTrades.length
           ? Math.min(...validationTrades.map(trade => trade.entryTime)) : null,
         lastTradeExitTime: validationTrades.length
