@@ -90,10 +90,11 @@ Acceptance: candidates are reproducible from their source data and ruleset versi
 - [x] Add a server-side compiler that maps the accepted specification and owner-supplied execution limits into the canonical backtest request; no model-generated source code is evaluated.
 - [x] Add owner-authenticated `strategyFactory.propose` API and a strategy-draft panel in the historical backtest UI. The owner can inspect the hypothesis, entry/exit descriptions, numeric parameters and provenance, then explicitly apply parameters to the existing backtest form.
 - [x] Add a server-side owner-authenticated evaluation flow combining baseline backtest, non-overlapping chronological OOS Walk-Forward windows, Buy & Hold/risk-matched/cash benchmarks, 1x/1.5x/2x fee-and-slippage sensitivity and deterministic moving-block Monte Carlo bootstrap.
-- [x] Add an evaluation report to the owner UI with OOS returns/drawdown, benchmark delta, cost stress, Monte Carlo ranges and research assessment. The owner must start evaluation explicitly after loading at least 700 contiguous candles.
+- [x] Add an evaluation report to the owner UI with OOS returns/drawdown, benchmark delta, cost stress, Monte Carlo ranges and research assessment. The owner must start evaluation explicitly after loading at least 800 contiguous candles (500 training + three non-overlapping 100-candle OOS windows).
 - [x] Add unit tests for all four templates, malicious/unknown fields, invalid parameter combinations, model-call budget, anonymous route denial, OOS windows, data gaps, insufficient samples and deterministic Monte Carlo reproducibility.
 - [x] Add bounded one-factor parameter sensitivity for all four templates. Up to six neighboring variants per template are evaluated on the same chronological OOS windows, with training history used only for indicator warm-up. No variant is fitted, ranked, selected or automatically promoted.
-- [ ] Add a predeclared strategy acceptance policy with minimum OOS sample size, return, drawdown, costs and robustness thresholds, calibrated without fitting thresholds to the same test data.
+- [x] Add versioned predeclared research-screen policy v1 with fixed OOS sample, window, return, drawdown, cost-stress, Monte Carlo and parameter-sensitivity checks. The policy is fixed before each evaluation and never fitted to that evaluation sample.
+- [ ] Independently calibrate and review the policy thresholds on separate historical periods and holdout data. Current v1 thresholds are engineering guardrails, not statistically calibrated investment criteria.
 - [ ] Persist strategy version, data digest, configuration, results and failure reasons; require explicit owner promotion to the PAPER-only catalog.
 
 #### Verified implementation — 2026-11-29
@@ -105,9 +106,34 @@ The Strategy Factory, integrated research evaluation and cross-template paramete
 - Secret Scanning: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46283561360
 - Android Offline Demo APK: success on the same code HEAD. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46283561319 . It remains an offline demo, not an online client or public release.
 
-Current limitations: the existing Walk-Forward engine reports training diagnostics and independent validation windows; it does not fit or optimize parameters in the training window. The parameter sensitivity test is a bounded one-factor perturbation, not a parameter search or a statistical proof of robustness. Monte Carlo is a reproducible moving-block resampling of historical closed-trade returns, not a future forecast. An independently predeclared acceptance policy, calibrated minimum evidence thresholds and a persistent strategy catalog remain outstanding. The output always sets `executionEligible=false`, `paperMutationEligible=false` and `promotionEligible=false`. No database, migrations, deployment or trading credentials were touched.
+Current limitations: the existing Walk-Forward engine reports training diagnostics and independent validation windows; it does not fit or optimize parameters in the training window. The parameter sensitivity test is a bounded one-factor perturbation, not a parameter search or a statistical proof of robustness. Monte Carlo is a reproducible moving-block resampling of historical closed-trade returns, not a future forecast. The v1 research-screen thresholds are fixed engineering guardrails and are not statistically calibrated; independent threshold calibration and a persistent strategy catalog remain outstanding. The output always sets `executionEligible=false`, `paperMutationEligible=false` and `promotionEligible=false`. No database, migrations, deployment or trading credentials were touched.
 
 Acceptance: no LLM-generated arbitrary code is executed; no future data leaks into training/testing; strategies that fail out-of-sample or risk gates cannot be promoted.
+
+### Strategy Factory acceptance screen v1 — implementation
+
+Code HEAD: `e3ed66d6df5b283a8155c5cd2864f993ec6a86ce`.
+
+The owner-facing evaluation report now includes a deterministic, versioned `strategy-screen-v1.0.0` policy. It applies the following fixed checks:
+
+- At least 30 closed OOS trades and at least three non-overlapping OOS windows.
+- At least two thirds of OOS windows positive, calculated with an integer window-count comparison to avoid percentage-rounding errors.
+- Positive median OOS return after the configured costs; worst OOS drawdown no greater than 30%.
+- Positive median OOS return in the worst of the 1x / 1.5x / 2x fee-and-slippage scenarios.
+- At least 30 closed trades in the moving-block Monte Carlo sample and positive median resampled return.
+- At least 50% of bounded neighboring parameter variants with positive median OOS return; worst variant drawdown no greater than 30%.
+
+The policy emits `screening_passed`, `screening_failed` or `insufficient_evidence`, with a reason for every check. The UI now shows observed values and thresholds. The interactive evaluation uses three OOS windows and requires at least 800 candles (500 training + 3 × 100 validation candles).
+
+**Strict boundary:** a pass is a research-screen result only. It never sets execution, PAPER mutation or promotion eligibility to true; no catalog write, signal creation, account change or order execution occurs. Thresholds are predeclared but not statistically calibrated. Calibration must use separate historical/holdout data and must not be fitted to the strategy evaluation sample.
+
+Verification on this code HEAD:
+- CI: Node 22 tests, Node 22/24 type checks and production builds passed; Node 24 V8 coverage passed. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46285304155
+- Docker Image Smoke: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46285304108
+- Secret Scanning: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46285311203
+- Android Offline Demo APK: was still running when this note was prepared. Any result must be checked separately; this is not an online Android client or public release.
+
+No database schema, migrations, production services or exchange credentials were changed.
 
 ### Phase 4 — PAPER Trading Intelligence
 
