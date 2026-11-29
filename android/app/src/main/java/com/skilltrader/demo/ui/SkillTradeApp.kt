@@ -216,6 +216,8 @@ fun SkillTradeApp(
                     AppTab.MARKETS -> MarketsScreen(markets)
                     AppTab.PAPER -> PaperScreen(
                         cashBalance = account?.cashBalance ?: "—",
+                        dailyStartEquity = account?.dailyStartEquity ?: account?.initialBalance ?: "10000.00",
+                        peakEquity = account?.peakEquity ?: account?.initialBalance ?: "10000.00",
                         tradingHalted = account?.tradingHalted ?: false,
                         haltReason = account?.haltReason,
                         positions = positions,
@@ -342,6 +344,8 @@ private fun MarketsScreen(markets: List<MarketInstrumentEntity>) {
 @Composable
 private fun PaperScreen(
     cashBalance: String,
+    dailyStartEquity: String,
+    peakEquity: String,
     tradingHalted: Boolean,
     haltReason: String?,
     positions: List<PaperPositionEntity>,
@@ -352,11 +356,38 @@ private fun PaperScreen(
     onSetProtection: (Long, String?, String?) -> Unit,
     onPartialClose: (Long, String) -> Unit
 ) {
+    val cash = runCatching { BigDecimal(cashBalance) }.getOrDefault(BigDecimal.ZERO)
+    val marketValue = positions.fold(BigDecimal.ZERO) { total, position ->
+        val price = runCatching {
+            BigDecimal(currentPrices[position.symbol] ?: position.entryPrice)
+        }.getOrDefault(BigDecimal.ZERO)
+        total.add(price.multiply(BigDecimal(position.quantity)))
+    }
+    val floatingPnl = positions.fold(BigDecimal.ZERO) { total, position ->
+        val price = runCatching {
+            BigDecimal(currentPrices[position.symbol] ?: position.entryPrice)
+        }.getOrDefault(BigDecimal.ZERO)
+        total.add(price.subtract(BigDecimal(position.entryPrice)).multiply(BigDecimal(position.quantity)))
+    }.setScale(2, RoundingMode.HALF_UP)
+    val equity = cash.add(marketValue).setScale(2, RoundingMode.HALF_UP)
+    val dailyPnl = equity.subtract(BigDecimal(dailyStartEquity)).setScale(2, RoundingMode.HALF_UP)
+    val peak = runCatching { BigDecimal(peakEquity) }.getOrDefault(equity)
+    val drawdownPercent = if (peak > BigDecimal.ZERO && equity < peak) {
+        peak.subtract(equity).multiply(BigDecimal("100"))
+            .divide(peak, 2, RoundingMode.HALF_UP)
+    } else {
+        BigDecimal.ZERO
+    }
+
     Text("Виртуальный портфель", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122438))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Доступный виртуальный остаток", color = Color(0xFF9FB2C5))
             Text("$ ${formatMoney(cashBalance)}", style = MaterialTheme.typography.headlineMedium)
+            Text("Equity: $ ${formatMoney(equity.toPlainString())}", fontWeight = FontWeight.SemiBold)
+            Text("Плавающий PnL: $ ${formatMoney(floatingPnl.toPlainString())}")
+            Text("Результат дня: $ ${formatMoney(dailyPnl.toPlainString())}")
+            Text("Просадка от пика: ${drawdownPercent.toPlainString()}%")
             Text("Стартовый баланс: 10 000 USD · лимит позиции: 10%", color = Color(0xFF9FB2C5))
             Text(
                 when (haltReason) {
