@@ -65,61 +65,110 @@ jobs:
             --out "$report_dir/production-licenses.json" \
             --json
 
-          pnpm dlx license-checker-rseidelsohn@5.0.1 \
-            --production \
-            --onlyunknown \
-            --unknown \
-            --limitAttributes licenses \
-            --out "$report_dir/unknown-or-inferred-licenses.json" \
-            --json
-
           REPORT_DIR="$report_dir" node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
 
           const dir = process.env.REPORT_DIR;
-          const readJson = (name) => JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-          const full = readJson("production-licenses.json");
-          const review = readJson("unknown-or-inferred-licenses.json");
+          const full = JSON.parse(fs.readFileSync(path.join(dir, "production-licenses.json"), "utf8"));
+          const toLicenseValues = (info) => {
+            const source = Array.isArray(info?.licenses) ? info.licenses : [info?.licenses];
+            const values = source.filter((value) => value !== undefined && value !== null).map(String);
+            return values.length ? values : ["UNKNOWN"];
+          };
 
-          const rows = Object.entries(review)
-            .map(([packageVersion, info]) => ({
-              packageVersion,
-              licenses: Array.isArray(info?.licenses)
-                ? info.licenses.join(" OR ")
-                : String(info?.licenses ?? "UNDECLARED")
-            }))
+          const rows = Object.entries(full)
+            .map(([packageVersion, info]) => ({ packageVersion, licenses: toLicenseValues(info) }))
             .sort((a, b) => a.packageVersion.localeCompare(b.packageVersion));
+
+          if (rows.length === 0) {
+            throw new Error("No production dependency license data was returned; refusing to publish an empty report.");
+          }
+
+          const reasonsFor = (licenses) => {
+            const reasons = new Set();
+            for (const license of licenses) {
+              if (/^(UNKNOWN|UNLICENSED|NOASSERTION)$/i.test(license)) {
+                reasons.add("Unknown or unlicensed declaration");
+              }
+              if (license.trim().endsWith("*")) {
+                reasons.add("License inferred from a LICENSE/README file");
+              }
+              if (/\\b(?:AGPL|GPL|LGPL|MPL|EPL|CDDL|SSPL|BUSL)(?:-[0-9.]+)?\\b/i.test(license)) {
+                reasons.add("Reciprocal/source-available identifier requires legal review");
+              }
+              if (/^Unlicense$/i.test(license.trim())) {
+                reasons.add("Unlicense: confirm dedication and notice handling");
+              }
+              if (/\\bAND\\b/i.test(license)) {
+                reasons.add("Combined license expression: verify both sets of obligations");
+              }
+            }
+            return [...reasons];
+          };
+
+          const candidates = rows
+            .map((row) => ({ ...row, reasons: reasonsFor(row.licenses) }))
+            .filter((row) => row.reasons.length > 0);
+
+          const unknownOrInferred = candidates.filter((row) =>
+            row.reasons.some((reason) =>
+              reason === "Unknown or unlicensed declaration" ||
+              reason === "License inferred from a LICENSE/README file"
+            )
+          );
+          const unknownSet = new Set(unknownOrInferred.map((row) => row.packageVersion));
+          const additionalManualReview = candidates.filter((row) => !unknownSet.has(row.packageVersion));
+
+          const asJsonMap = (items) => Object.fromEntries(items.map((row) => [
+            row.packageVersion,
+            { licenses: row.licenses, reviewReasons: row.reasons }
+          ]));
+          fs.writeFileSync(
+            path.join(dir, "unknown-or-inferred-licenses.json"),
+            JSON.stringify(asJsonMap(unknownOrInferred), null, 2) + String.fromCharCode(10)
+          );
+          fs.writeFileSync(
+            path.join(dir, "manual-review-licenses.json"),
+            JSON.stringify(asJsonMap(candidates), null, 2) + String.fromCharCode(10)
+          );
 
           const csvCell = (value) => '"' + String(value).replaceAll('"', '""') + '"';
           const csv = [
-            "package_version,scanner_license_value",
-            ...rows.map((row) => [row.packageVersion, row.licenses].map(csvCell).join(","))
+            "package_version,license_expression,review_reasons",
+            ...candidates.map((row) => [
+              row.packageVersion,
+              row.licenses.join(" OR "),
+              row.reasons.join("; ")
+            ].map(csvCell).join(","))
           ].join(String.fromCharCode(10)) + String.fromCharCode(10);
-          fs.writeFileSync(path.join(dir, "unknown-or-inferred-licenses.csv"), csv);
-
-          const counts = new Map();
-          for (const row of rows) counts.set(row.licenses, (counts.get(row.licenses) ?? 0) + 1);
-          const summaryRows = [...counts.entries()]
-            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-            .map(([license, count]) => `| ${license.replaceAll("|", "\\|")} | ${count} |`);
+          fs.writeFileSync(path.join(dir, "license-review.csv"), csv);
 
           const markdown = [
             "# Production dependency license review",
             "",
-            "- Full production dependency records: " + Object.keys(full).length,
-            "- Unknown-or-inferred review candidates: " + rows.length,
+            "- Full production dependency records: " + rows.length,
+            "- Unknown/unlicensed/NOASSERTION declarations: " + candidates.filter((row) => row.reasons.includes("Unknown or unlicensed declaration")).length,
+            "- Inferred license declarations (marked with *): " + candidates.filter((row) => row.reasons.includes("License inferred from a LICENSE/README file")).length,
+            "- Additional policy/manual-review entries: " + additionalManualReview.length,
+            "- Total package/version entries flagged for review: " + candidates.length,
             "- Entries represent package/version occurrences, not unique package names.",
-            "- In this report, scanner-inferred values are normalized to `UNKNOWN` by `--unknown`; this queue therefore does not distinguish inferred values from genuinely unknown declarations.",
-            "- A candidate is not automatically prohibited. Review package metadata and the upstream license text before approval.",
+            "- The review queue is derived from the full JSON inventory; it does not rely on the scanner's CLI-onlyunknown/unknown switches.",
+            "- A review flag is not an automatic prohibition. Confirm the upstream license text, exact expression, distribution model and notice obligations.",
             "",
-            "| Scanner license value | Package/version entries |",
-            "| --- | ---: |",
-            ...(summaryRows.length ? summaryRows : ["| (none) | 0 |"]),
+            "| Package/version | License expression | Review reason |",
+            "| --- | --- | --- |",
+            ...(candidates.length
+              ? candidates.map((row) => `| ${row.packageVersion.replaceAll("|", "\\|")} | ${row.licenses.join(" OR ").replaceAll("|", "\\|")} | ${row.reasons.join("; ").replaceAll("|", "\\|")} |`)
+              : ["| (none) | — | No packages were flagged by the review rules |"]),
             "",
-            "See the JSON and CSV files in this artifact for the complete package/version review queue."
+            "Files: full inventory JSON, unknown-or-inferred JSON, manual-review JSON and CSV."
           ].join(String.fromCharCode(10)) + String.fromCharCode(10);
           fs.writeFileSync(path.join(dir, "README.md"), markdown);
+
+          console.log(
+            `License inventory: ${rows.length}; unknown/inferred: ${unknownOrInferred.length}; additional manual review: ${additionalManualReview.length}; total flagged: ${candidates.length}`
+          );
           NODE
 
       - name: Upload production license review artifact
