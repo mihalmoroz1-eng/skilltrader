@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Menu,
   Newspaper,
+  Network,
   Play,
   RefreshCw,
   Search,
