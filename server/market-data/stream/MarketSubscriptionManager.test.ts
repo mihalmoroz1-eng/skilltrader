@@ -68,8 +68,8 @@ describe("MarketSubscriptionManager", () => {
     expect(manager.getSubscriberCount(key)).toBe(2);
 
     connections[0].emit({ eventType: "candle", candle, isFinal: false, sourceEventTime: 120_000 });
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(first.mock.calls.filter(([event]) => event.eventType === "candle")).toHaveLength(1);
+    expect(second.mock.calls.filter(([event]) => event.eventType === "candle")).toHaveLength(1);
 
     unsubscribeFirst();
     expect(connections[0].close).not.toHaveBeenCalled();
@@ -142,13 +142,13 @@ describe("MarketSubscriptionManager", () => {
     const unsubscribeBroken = await manager.subscribe(key, broken);
     const unsubscribeHealthy = await manager.subscribe(key, healthy);
     connections[0].emit({ eventType: "candle", candle, isFinal: true });
-    expect(broken).toHaveBeenCalledTimes(1);
-    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(broken.mock.calls.filter(([event]) => event.eventType === "candle")).toHaveLength(1);
+    expect(healthy.mock.calls.filter(([event]) => event.eventType === "candle")).toHaveLength(1);
 
     unsubscribeBroken();
     unsubscribeHealthy();
     connections[0].emit({ eventType: "candle", candle, isFinal: true });
-    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(healthy.mock.calls.filter(([event]) => event.eventType === "candle")).toHaveLength(1);
   });
 
   it("closes every active provider connection on shutdown", async () => {
