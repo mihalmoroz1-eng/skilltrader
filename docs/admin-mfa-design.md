@@ -1,8 +1,28 @@
 # Owner MFA design — TOTP and recovery
 
-Status: design approved for implementation planning; not implemented  
+Status: partially implemented in code; not yet accepted for release  
 Branch: feature/market-data-intelligence  
 Decision date: 2026-11-29
+
+
+## Current implementation snapshot — 2026-11-29
+
+Implemented on `feature/market-data-intelligence`:
+- RFC 6238 HMAC-SHA1 TOTP generation and verification, 30-second steps, ±1 step tolerance, and monotonic replay-step protection.
+- AES-256-GCM encryption of TOTP secrets using a dedicated Base64-encoded 32-byte `ADMIN_MFA_ENCRYPTION_KEY`.
+- Database-backed MFA enrollment state and short-lived hashed login challenges (5-minute expiry, five failed attempts per challenge).
+- Password login requests a second factor after enrollment; only a verified TOTP or unused recovery code can complete that login.
+- Ten 128-bit recovery codes are generated on demand, stored as SHA-256 hashes, and consumed with an atomic update.
+- Owner UI supports manual secret/URI enrollment, TOTP confirmation, recovery-code generation, and a login second-factor screen.
+
+Not yet complete:
+- Local QR-code generation and automated browser/UI coverage.
+- Recovery-code regeneration requiring fresh password + current TOTP, and secure MFA rotation/recovery flows.
+- Dedicated account-wide MFA verification throttle distinct from the general login limiter.
+- Database/store concurrency tests, expiry/replay integration tests, and all CI gates passing on the latest branch head.
+- Staging verification and a verified database backup/restore procedure.
+
+The new migrations are committed but **not applied**. Before enabling MFA in any hosted environment, configure `ADMIN_MFA_ENCRYPTION_KEY`, take and verify a restorable backup, apply the migrations only with explicit approval, then complete staging verification.
 
 ## Goal and scope
 
