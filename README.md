@@ -46,6 +46,8 @@ The repository is currently public. The application workspace is designed for on
 - Deterministic EMA Crossover, RSI Mean Reversion, MACD Momentum and Breakout backtests.
 - Strategy benchmarks, robustness and cost-sensitivity analysis.
 - Walk-forward validation and market-regime performance analysis.
+- Owner-only AI Strategy Factory: proposes a strict allow-listed strategy specification and evaluates it with chronological OOS folds, cost stress, moving-block Monte Carlo and bounded parameter sensitivity.
+- Versioned Strategy Factory research-screen v1 with fixed predeclared checks for OOS sample size, returns, drawdown, costs and parameter robustness. A pass is research-only and never authorizes promotion, PAPER mutation or execution.
 - Historical futures liquidity coverage and execution-impact simulation using public order-book snapshots.
 - Portfolio correlation, concentration, drawdown and stress analytics.
 
@@ -71,7 +73,8 @@ The following are planned, not complete product claims:
 - Persistent per-agent memory and a durable server-side run journal.
 - Durable per-agent memory and persistent server-side mission history.
 - Background mission queue, worker scheduling, and cancellation of in-flight missions across requests.
-- AI Strategy Factory that produces a declarative, allow-listed strategy specification (not arbitrary executable code), then runs static validation, unit fixtures, backtests, benchmarks, out-of-sample and walk-forward tests.
+- Persistent Strategy Catalog with versioned specifications, prompt and data digests, evaluation results and failure reasons; promotion must remain a separate owner-controlled PAPER-only action.
+- Independent calibration and review of research-screen thresholds using historical periods that are separate from the strategy evaluation sample.
 - Supervised ML training/retraining, calibration and drift evaluation.
 - Versioned forecast/outcome evaluation for every agent and prompt.
 - Multi-source news/macro/on-chain research after source provenance, prompt-injection isolation and quality gates are designed.
