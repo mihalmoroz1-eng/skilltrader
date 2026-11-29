@@ -89,6 +89,7 @@ const AGENT_LABELS: Record<AgentMission["agentId"], string> = {
   bull: "Bull Case Agent",
   bear: "Bear Case Agent",
   research: "Research Agent",
+  strategy_author: "Strategy Author Agent",
 };
 const MISSION_STATUS_LABELS: Record<AgentMission["status"], string> = {
   queued: "В очереди",
