@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Activity, CheckCircle2, Lock, RefreshCw, ShieldCheck, Wallet } from "lucide-react";
+import { Activity, CheckCircle2, Clock3, History, Lock, RefreshCw, ShieldCheck, Wallet } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import "./PaperExecutionPanel.css";
 
@@ -21,7 +21,36 @@ function sourceLabel(source: string) {
   };
   return labels[source] ?? source;
 }
+const PAPER_SIGNAL_STATUS_LABELS: Record<string, string> = {
+  pending: "Ожидает подтверждения",
+  accepted: "Принят для PAPER",
+  dismissed: "Отклонён",
+  consumed: "Использован при открытии",
+  expired: "Истёк",
+  superseded: "Заменён новым анализом",
+};
+
+const PAPER_EVENT_LABELS: Record<string, string> = {
+  signal_recorded: "Кандидат зарегистрирован",
+  signal_accepted: "Владелец подтвердил кандидата",
+  signal_dismissed: "Владелец отклонил кандидата",
+  signal_consumed: "Кандидат использован для виртуальной позиции",
+  signal_expired: "Срок действия истёк",
+  signal_superseded: "Кандидат заменён более новым анализом",
+};
+
+function formatDateTime(timestamp: number) {
+  return new Date(timestamp).toLocaleString("ru-RU", {
+    dateStyle: "short",
+    timeStyle: "medium",
+  });
+}
+
 function safeError(error: unknown) {
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && /expired|expiry|ист[её]к/i.test(message)) {
+    return "Срок одобрения сигнала истёк. Запустите новый анализ и подтвердите свежий кандидат.";
+  }
   const code = (error as { data?: { code?: string } } | null)?.data?.code;
   if (code === "UNAUTHORIZED") return "Требуется авторизованная сессия.";
   if (code === "CONFLICT") return "Состояние PAPER-счёта изменилось. Обновите портфель и повторите действие.";
@@ -36,7 +65,7 @@ function AcceptedSignal({
   disabled,
   onOpened,
 }: {
-  signal: { signalId: string; symbol: string; interval: string; marketDataSource: string; direction: "LONG" | "SHORT"; thesisCodes: string[] };
+  signal: { signalId: string; symbol: string; interval: string; marketDataSource: string; direction: "LONG" | "SHORT"; thesisCodes: string[]; createdAt: number; expiresAt: number };
   disabled: boolean;
   onOpened: () => void;
 }) {
@@ -55,10 +84,16 @@ function AcceptedSignal({
         <strong>{signal.symbol} · {signal.direction}</strong>
         <span>{signal.interval} · источник: {sourceLabel(signal.marketDataSource)} · подтверждён вручную</span>
       </div>
+      <p className="paper-signal-expiry">
+        <Clock3 size={12} />
+        {signal.expiresAt <= Date.now()
+          ? "Срок подтверждения истёк — повторный анализ обязателен."
+          : `Действует до ${formatDateTime(signal.expiresAt)}`}
+      </p>
       <form className="paper-open-form" onSubmit={submit}>
         <label>Stop Price<input value={stopPrice} onChange={event => setStopPrice(event.target.value)} inputMode="decimal" placeholder="Цена стопа" required /></label>
         <label>Take Profit<input value={targetPrice} onChange={event => setTargetPrice(event.target.value)} inputMode="decimal" placeholder="Цена цели" required /></label>
-        <button type="submit" disabled={disabled || open.isPending || !stopPrice || !targetPrice}>
+        <button type="submit" disabled={disabled || signal.expiresAt <= Date.now() || open.isPending || !stopPrice || !targetPrice}>
           {open.isPending ? "Проверка риска…" : "Открыть PAPER-позицию"}
         </button>
       </form>
@@ -90,6 +125,7 @@ export default function PaperExecutionPanel() {
   const account = portfolioData?.account;
   const signals = portfolioData?.signals ?? [];
   const positions = portfolioData?.positions ?? [];
+  const events = portfolioData?.events ?? [];
   const openPositions = positions.filter(position => position.status === "open");
 
   const createAccount = (event: FormEvent) => {
@@ -172,6 +208,56 @@ export default function PaperExecutionPanel() {
           : signals.filter(signal => signal.status === "accepted").map(signal => (
             <AcceptedSignal key={signal.signalId} signal={signal} disabled={!account} onOpened={() => void portfolio.refetch()} />
           ))}
+      </div>
+
+      <div className="paper-section">
+        <div className="paper-section-title"><Clock3 size={16} /><strong>Жизненный цикл сигналов</strong><span>{signals.length}</span></div>
+        {signals.length === 0
+          ? <p className="paper-panel-note">Серверная история сигналов появится после первого доверенного анализа.</p>
+          : (
+            <div className="paper-signal-history">
+              {signals.slice(0, 20).map(signal => (
+                <article className="paper-signal-history-row" key={signal.signalId}>
+                  <div className="paper-signal-history-main">
+                    <strong>{signal.symbol} · {signal.direction}</strong>
+                    <span className={`paper-signal-state is-${signal.status}`}>
+                      {PAPER_SIGNAL_STATUS_LABELS[signal.status] ?? signal.status}
+                    </span>
+                  </div>
+                  <div className="paper-signal-history-meta">
+                    <span>{signal.interval} · {sourceLabel(signal.marketDataSource)}</span>
+                    <span>Создан: {formatDateTime(signal.createdAt)}</span>
+                    <span>Истекает: {formatDateTime(signal.expiresAt)}</span>
+                  </div>
+                  <details>
+                    <summary>Свидетельства и идентификатор</summary>
+                    <p>{signal.thesisCodes.join(", ")}</p>
+                    <code>{signal.signalId}</code>
+                  </details>
+                </article>
+              ))}
+            </div>
+          )}
+      </div>
+
+      <div className="paper-section">
+        <div className="paper-section-title"><History size={16} /><strong>Серверный журнал решений</strong><span>{events.length}</span></div>
+        {events.length === 0
+          ? <p className="paper-panel-note">Пока нет серверных событий по сигналам.</p>
+          : (
+            <div className="paper-signal-events">
+              {events.slice(0, 30).map(event => (
+                <article className="paper-signal-event-row" key={event.id}>
+                  <div>
+                    <strong>{PAPER_EVENT_LABELS[event.eventType] ?? "Событие сигнала"}</strong>
+                    {event.entityId && <code>{event.entityId}</code>}
+                  </div>
+                  <time dateTime={new Date(event.occurredAt).toISOString()}>{formatDateTime(event.occurredAt)}</time>
+                </article>
+              ))}
+            </div>
+          )}
+        <p className="paper-panel-note">Это серверные записи переходов состояния. Они не означают исполнение ордера на бирже.</p>
       </div>
 
       <div className="paper-section">
