@@ -65,9 +65,9 @@
 - [x] Реализован публичный read-only Bybit Spot adapter: V5 `/v5/market/kline`, `category=spot`, нормализация OHLCV, проверка envelope/decimal/timestamp, timeout/retry и ограничение ответа; поддерживаемые интервалы отображаются в общий контракт, неподдерживаемые отклоняются до сетевого запроса. Добавлены provider/normalizer/router/schema tests.
 - [x] Реализован публичный read-only KuCoin Spot adapter с общей нормализацией, пагинацией по временным окнам, дедупликацией граничных свечей и тестами.
 - [x] PAPER source lineage: signal reviews now retain the market-data provider; virtual positions separately persist market-data, execution mark-price and instrument-rule provider IDs. PAPER UI displays all three sources. Legacy rows receive explicit Binance defaults. Migration `0005_paper_market_provenance.sql` is registered but has NOT been applied to a live database.
-- [x] Спроектирована архитектура read-only WebSocket/streaming: нормализованный event contract, server-side fan-out, reconnect с backoff/jitter, sequence/candle-gap detection, отдельные transport/data freshness, stale/degraded UI, REST recovery, Origin/auth/backpressure/quotas и offline APK isolation. Документ: `docs/market-data-streaming-design.md`. Это только дизайн; реализация, device validation и deployment не выполнены.
+- [x] Архитектура read-only streaming реализована в рабочей ветке: общий event contract/manager, аутентифицированный same-origin SSE, публичные WebSocket адаптеры Binance/OKX/Bybit/KuCoin, reconnect/backoff, candle-gap detection, REST recovery и offline APK isolation. Документ: `docs/market-data-streaming-design.md`. CI подтверждает сборку и fake-socket тесты, но не реальную доступность бирж.
 - [ ] Выбрать окончательный Android applicationId до первой публикации; текущий идентификатор содержит `.demo`.
-- [ ] Защитить `main` правилами GitHub и обязательными checks/review; API GitHub сейчас возвращает `protected=false` и не показывает required status checks.
+- [ ] Защитить `main` правилами GitHub и обязательными checks/review; последняя проверка GitHub API показывает `protected=false`, required status checks не настроены. Изменение требует административных прав GitHub, которых текущая интеграция не предоставляет.
 - [ ] Добавить admin monitoring UI и alerting; сейчас есть защищённый `/api/metrics`, но не полноценная панель и уведомления.
 
 
@@ -91,3 +91,8 @@
 - [ ] Perform live upstream smoke tests only after an approved staging/API host exists. Fake-socket CI tests do not establish live exchange availability.
 - [ ] Complete Android device/emulator smoke test. Offline APK remains network-disabled.
 - [ ] Hosting approval and Production deployment remain separate gates; neither has been performed.
+
+- [ ] **Streaming freshness gate.** Реализовать и протестировать отдельные transport-heartbeat и market-data freshness сигналы для каждого провайдера; показывать STALE отдельно от RECONNECTING/DEGRADED. Не считать SSE keepalive доказательством живого upstream и не считать отсутствие свечей в малоликвидном рынке автоматически разрывом. После stale — REST recovery, возраст последней свечи и явная маркировка источника; stale/cached данные никогда не показывать как LIVE.
+- [ ] **Stream integration tests.** Добавить HTTP-level тесты SSE endpoint для auth отказа, same-origin отказа, лимита пяти подключений на пользователя, unsubscribe при disconnect/finish, provider timeout и backpressure. Unit fake-socket tests не покрывают Express/SSE lifecycle целиком.
+- [ ] **Live exchange connectivity gate.** Проверить публичные соединения Binance/OKX/Bybit/KuCoin только после отдельного утверждения staging host; сохранить timestamp, exchange, symbol, interval, handshake/ack, first candle, reconnect и результат REST recovery. Не включать trading endpoints или ключи.
+- [ ] **Android online gate remains closed.** Offline APK device smoke-test и отдельные hosting/API/OAuth/CORS/privacy gates обязательны; текущий APK не получает INTERNET permission.
