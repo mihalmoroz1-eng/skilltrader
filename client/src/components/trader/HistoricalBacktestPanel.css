@@ -73,3 +73,8 @@
 .history-ai-cost-table > strong { color: var(--foreground, #edf1f5); font-size: 11px; }
 .history-ai-cost-table > p { margin: 0; color: var(--muted-foreground, #aab4c0); font-size: 10px; line-height: 1.5; }
 .history-ai-evaluation .history-ai-warnings { padding-left: 18px; }
+
+.history-ai-sensitivity-list { display: flex; flex-direction: column; gap: 7px; }
+.history-ai-sensitivity-row { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border, #303744); border-radius: 7px; padding: 8px; }
+.history-ai-sensitivity-row > strong { color: var(--foreground, #edf1f5); font-size: 10px; }
+.history-ai-sensitivity-row > span, .history-ai-sensitivity-row > small { color: var(--muted-foreground, #aab4c0); font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
