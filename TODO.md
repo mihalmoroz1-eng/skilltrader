@@ -115,3 +115,6 @@
 
 
 - [x] Добавлен unit-level request-auth regression suite `server/_core/sdk.authenticateRequest.test.ts`: без cookie — отказ; корректно подписанная non-admin сессия — отказ; admin JWT с email, отличным от настроенного owner email — отказ; только admin JWT с совпадающим нормализованным email — допуск. CI для этого коммита запущен, результат ожидается.
+
+
+- [x] **Owner-only route-surface source review (2026-11-29).** Проверены `server/routers.ts`, `server/_core/systemRouter.ts`, `server/_core/context.ts`, `server/_core/trpc.ts`, `server/_core/index.ts` и `server/_core/cookies.ts`. Публичные tRPC-процедуры ограничены `auth.me/login/logout` и `system.health`; `system.notifyOwner` использует `adminProcedure`, остальные просмотренные workspace/PAPER/market/research/history/backtest/signal процедуры — `protectedProcedure`. Context вызывает `sdk.authenticateRequest`, который для обычных application routes допускает только admin JWT с email настроенного владельца. `/api/metrics` и `/api/market-stream` аутентифицируются отдельно; health/readiness раскрывают только статус. Same-origin mutation guard установлен до tRPC и покрывает login/logout; cookie create/clear используют один helper. Это source review, не deployed-host test. Route-level denial tests и logout→denied regression остаются открытыми. Подробности: `docs/private-single-owner-release.md`.
