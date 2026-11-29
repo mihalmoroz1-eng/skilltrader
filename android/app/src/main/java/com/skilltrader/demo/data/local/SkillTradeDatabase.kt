@@ -28,7 +28,12 @@ data class MarketInstrumentEntity(
 data class PaperAccountEntity(
     @PrimaryKey val id: Int = 1,
     val initialBalance: String,
-    val cashBalance: String
+    val cashBalance: String,
+    val riskDayKey: String? = null,
+    val dailyStartEquity: String? = null,
+    val peakEquity: String? = null,
+    val tradingHalted: Boolean = false,
+    val haltReason: String? = null
 )
 
 @Entity(tableName = "paper_positions")
@@ -81,6 +86,9 @@ interface PaperDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun createAccount(account: PaperAccountEntity)
 
+    @Update
+    suspend fun updateAccount(account: PaperAccountEntity)
+
     @Query("UPDATE paper_accounts SET cashBalance = :cashBalance WHERE id = 1")
     suspend fun updateCashBalance(cashBalance: String)
 
@@ -113,7 +121,7 @@ interface PaperDao {
         PaperPositionEntity::class,
         PaperEventEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class SkillTradeDatabase : RoomDatabase() {
@@ -134,6 +142,16 @@ abstract class SkillTradeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE paper_accounts ADD COLUMN riskDayKey TEXT")
+                database.execSQL("ALTER TABLE paper_accounts ADD COLUMN dailyStartEquity TEXT")
+                database.execSQL("ALTER TABLE paper_accounts ADD COLUMN peakEquity TEXT")
+                database.execSQL("ALTER TABLE paper_accounts ADD COLUMN tradingHalted INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE paper_accounts ADD COLUMN haltReason TEXT")
+            }
+        }
+
         @Volatile
         private var instance: SkillTradeDatabase? = null
 
@@ -143,7 +161,7 @@ abstract class SkillTradeDatabase : RoomDatabase() {
                     context.applicationContext,
                     SkillTradeDatabase::class.java,
                     "skilltrade-local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }
