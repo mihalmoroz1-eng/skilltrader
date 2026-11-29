@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { MarketIntelligenceResult } from "@shared/marketIntelligence";
 import {
   signalValidationResultSchema,
+  SIGNAL_REVIEW_TTL_MS,
   type SignalCandidate,
   type SignalValidationCheck,
   type SignalValidationResult,
@@ -94,6 +95,7 @@ function directionalCandidate(analysis: MarketIntelligenceResult, now: number): 
     thesisCodes,
     marketRunId: analysis.runId,
     createdAt: now,
+    expiresAt: now + SIGNAL_REVIEW_TTL_MS,
   };
 }
 
@@ -264,6 +266,9 @@ export function validateSignalCandidate(
     rejectedReasonCodes: uniqueRejectedReasonCodes,
     warnings,
     marketRunId: analysis.runId,
+    marketDataSource: provenance.source,
+    symbol: provenance.symbol,
+    interval: provenance.interval,
     marketEvidenceDigest: provenance.evidenceDigest,
     validatedAt: now,
     executionEligible: false,
@@ -279,6 +284,8 @@ export function validateSignalCandidate(
     provenance: {
       marketRunId: analysis.runId,
       marketDataSource: provenance.source,
+      symbol: provenance.symbol,
+      interval: provenance.interval,
       marketEvidenceDigest: provenance.evidenceDigest,
       validationDigest: sha256(validationPayload),
       validatedAt: now,
