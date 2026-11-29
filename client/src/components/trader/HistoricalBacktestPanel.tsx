@@ -74,12 +74,14 @@ export default function HistoricalBacktestPanel() {
   });
   const backtest = trpc.backtesting.run.useMutation();
   const strategyFactory = trpc.strategyFactory.propose.useMutation();
+  const strategyEvaluation = trpc.strategyFactory.evaluate.useMutation();
 
   useEffect(() => {
     setQueryEnabled(false);
     ingest.reset();
     backtest.reset();
     strategyFactory.reset();
+    strategyEvaluation.reset();
   }, [symbol, interval, startDate, endDate, strategy, rsiPeriod, rsiOversoldLevel, rsiOverboughtLevel, macdFastPeriod, macdSlowPeriod, macdSignalPeriod, breakoutLookbackPeriod, breakoutBufferBps, fastEmaPeriod, slowEmaPeriod]);
 
   const loadedCandles = candles.data ?? [];
@@ -129,6 +131,33 @@ export default function HistoricalBacktestPanel() {
       if (parameters.breakoutBufferBps !== null) setBreakoutBufferBps(String(parameters.breakoutBufferBps));
     }
     backtest.reset();
+  };
+
+  const runStrategyEvaluation = () => {
+    const spec = strategyFactory.data?.spec;
+    if (!spec || !canBacktest || loadedCandles.length < 700) return;
+    strategyEvaluation.mutate({
+      spec,
+      execution: {
+        symbol: symbol.trim().toUpperCase(),
+        interval,
+        startTime,
+        endTime,
+        startingCapital: Number(startingCapital),
+        riskBps: Number(riskBps),
+        stopLossBps: Number(stopLossBps),
+        takeProfitBps: Number(takeProfitBps),
+        feeBps: 5,
+        slippageBps: 5,
+        allowShort,
+      },
+      walkForward: {
+        trainingCandles: 500,
+        validationCandles: 100,
+        stepCandles: 100,
+        windowCount: 2,
+      },
+    });
   };
 
   const startIngestion = () => {
@@ -265,6 +294,60 @@ export default function HistoricalBacktestPanel() {
                 <button type="button" className="history-backtest-run" onClick={applyStrategyDraft}>
                   Применить параметры к Backtest
                 </button>
+                <button type="button" className="history-backtest-run" onClick={runStrategyEvaluation}
+                  disabled={!canBacktest || loadedCandles.length < 700 || strategyEvaluation.isPending}>
+                  <ShieldCheck size={14} /> {strategyEvaluation.isPending ? "OOS / Monte Carlo анализ…" : "Запустить полную OOS-оценку"}
+                </button>
+                {loadedCandles.length < 700 && <p className="history-note">Для полной оценки требуется минимум 700 непрерывных свечей в выбранном диапазоне.</p>}
+                {strategyEvaluation.error && <p className="history-error">{safeError(strategyEvaluation.error)}</p>}
+                {strategyEvaluation.data && (
+                  <div className="history-ai-evaluation">
+                    <div className="history-result-heading">
+                      <strong>Исследовательская оценка · {strategyEvaluation.data.researchAssessment.status.toUpperCase()}</strong>
+                      <span>Run {strategyEvaluation.data.runId.slice(0, 12)}</span>
+                    </div>
+                    <div className="history-metrics">
+                      <div><span>Базовая доходность</span><strong>{money(strategyEvaluation.data.baseline.returnPct)}%</strong></div>
+                      <div><span>Базовая просадка</span><strong>{money(strategyEvaluation.data.baseline.maxDrawdownPct)}%</strong></div>
+                      <div><span>Медиана OOS</span><strong>{money(strategyEvaluation.data.walkForward.metrics.medianValidationReturnPct)}%</strong></div>
+                      <div><span>Положительные окна OOS</span><strong>{strategyEvaluation.data.walkForward.metrics.positiveValidationWindows}/{strategyEvaluation.data.walkForward.metrics.windowCount}</strong></div>
+                      <div><span>Худшая просадка OOS</span><strong>{money(strategyEvaluation.data.walkForward.metrics.worstValidationDrawdownPct)}%</strong></div>
+                      <div><span>Преимущество к risk-matched B&H</span><strong>{money(strategyEvaluation.data.benchmark.comparison.excessReturnVsRiskMatchedPctPoints)} п.п.</strong></div>
+                    </div>
+                    <div className="history-ai-cost-table">
+                      <strong>Чувствительность к издержкам</strong>
+                      <div className="history-ai-parameters">
+                        {strategyEvaluation.data.costSensitivity.scenarios.map(item => (
+                          <span key={item.multiplier}>{item.multiplier}× · {item.returnPct.toFixed(2)}%</span>
+                        ))}
+                      </div>
+                      <p>Изменение доходности при 2× комиссиях и проскальзывании: {strategyEvaluation.data.costSensitivity.returnChangeAt2xPctPoints.toFixed(2)} п.п.</p>
+                    </div>
+                    <div className="history-ai-cost-table">
+                      <strong>Monte Carlo · {strategyEvaluation.data.monteCarlo.status === "completed" ? \`\${strategyEvaluation.data.monteCarlo.simulations} симуляций\` : "недостаточная выборка"}</strong>
+                      {strategyEvaluation.data.monteCarlo.status === "completed" ? (
+                        <>
+                          <div className="history-ai-parameters">
+                            <span>P05: <strong>{strategyEvaluation.data.monteCarlo.finalReturnPct.p05?.toFixed(2)}%</strong></span>
+                            <span>Медиана: <strong>{strategyEvaluation.data.monteCarlo.finalReturnPct.median?.toFixed(2)}%</strong></span>
+                            <span>P95: <strong>{strategyEvaluation.data.monteCarlo.finalReturnPct.p95?.toFixed(2)}%</strong></span>
+                          </div>
+                          <p>Вероятность отрицательного результата в bootstrap-путях: {strategyEvaluation.data.monteCarlo.probabilityOfLossPct?.toFixed(1)}% · риск просадки выше 20%: {strategyEvaluation.data.monteCarlo.probabilityOfDrawdownOver20Pct?.toFixed(1)}%</p>
+                        </>
+                      ) : (
+                        <p>Нужно минимум 10 закрытых исторических сделок. Симуляция не заменяется нулевыми оценками.</p>
+                      )}
+                    </div>
+                    <ul className="history-ai-warnings">
+                      {strategyEvaluation.data.researchAssessment.reasons.map(item => <li key={item}>{item}</li>)}
+                      {strategyEvaluation.data.warnings.map(item => <li key={item}>{item}</li>)}
+                    </ul>
+                    <div className="history-result-foot">
+                      DATA SHA-256: {strategyEvaluation.data.dataDigest.slice(0, 16)}…
+                      · executionEligible=false · paperMutationEligible=false · promotionEligible=false
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
