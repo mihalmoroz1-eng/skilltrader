@@ -89,7 +89,10 @@ export class SDKServer {
   private readonly client: AxiosInstance;
   private readonly oauthService: OAuthService;
 
-  constructor(client: AxiosInstance = createOAuthHttpClient()) {
+  constructor(
+    client: AxiosInstance = createOAuthHttpClient(),
+    private readonly adminSessionStore: AdminSessionStore = databaseAdminSessionStore,
+  ) {
     this.client = client;
     this.oauthService = new OAuthService(this.client);
   }
@@ -269,6 +272,7 @@ export class SDKServer {
       ...(payload.role ? { role: payload.role } : {}),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setJti(payload.jti ?? randomUUID())
       .setIssuedAt(issuedAtSeconds)
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
