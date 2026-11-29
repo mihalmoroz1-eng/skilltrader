@@ -3,6 +3,7 @@ import { paperAccounts, paperEvents, paperPositions, paperSignalReviews } from "
 import { getDb } from "../../db";
 import type {
   PaperAccountConfig, PaperPosition, PaperSignalRecord, PaperSignalReviewScan, PaperSignalEventRecord,
+  PaperSignalRevalidationAudit,
 } from "./PaperExecutionEngine";
 
 export class PaperStateConflictError extends Error {
@@ -246,7 +247,7 @@ export class DrizzlePaperExecutionStore {
     });
   }
 
-  async setSignalStatus(userOpenId: string, signalId: string, status: "accepted" | "dismissed", now: number): Promise<PaperSignalRecord> {
+  async setSignalStatus(userOpenId: string, signalId: string, status: "accepted" | "dismissed", now: number, audit?: PaperSignalRevalidationAudit): Promise<PaperSignalRecord> {
     if (!Number.isSafeInteger(now) || now < 0) {
       throw new PaperStateConflictError("Signal review timestamp is invalid");
     }
@@ -287,12 +288,72 @@ export class DrizzlePaperExecutionStore {
       await tx.update(paperSignalReviews).set({ status }).where(eq(paperSignalReviews.id, row.id));
       await tx.insert(paperEvents).values({
         userOpenId, eventType: status === "accepted" ? "signal_accepted" : "signal_dismissed",
-        entityId: signalId, eventPayload: JSON.stringify({ status, expiresAt }), occurredAt: now,
+        entityId: signalId,
+        eventPayload: JSON.stringify({ status, expiresAt, ...(audit ? { revalidation: audit } : {}) }),
+        occurredAt: now,
       });
       return { expired: false as const, signal: mapSignal({ ...row, status }) };
     });
     if (result.expired) throw new PaperStateConflictError("Signal review has expired");
     return result.signal;
+  }
+
+  async supersedeSignal(
+    userOpenId: string,
+    signalId: string,
+    now: number,
+    audit: PaperSignalRevalidationAudit,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(now) || now < 0 ||
+        !Number.isSafeInteger(audit.checkedAt) || audit.checkedAt < 0 ||
+        audit.checkedAt > now || !/^[a-f0-9]{64}$/.test(audit.digest)) {
+      throw new PaperStateConflictError("Signal revalidation audit metadata is invalid");
+    }
+    const db = await getDb();
+    if (!db) throw new Error("PAPER database is unavailable");
+    return db.transaction(async tx => {
+      const rows = await tx.select().from(paperSignalReviews).where(and(
+        eq(paperSignalReviews.userOpenId, userOpenId),
+        eq(paperSignalReviews.signalId, signalId),
+      )).limit(1).for("update");
+      const row = rows[0];
+      if (!row || (row.status !== "pending" && row.status !== "accepted")) return false;
+
+      const createdAt = row.createdAtMs;
+      const expiresAt = row.expiresAtMs;
+      if (!Number.isSafeInteger(createdAt) || createdAt < 0 ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt ||
+          now < createdAt || now >= expiresAt) {
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.insert(paperEvents).values({
+          userOpenId,
+          eventType: "signal_expired",
+          entityId: signalId,
+          eventPayload: JSON.stringify({
+            previousStatus: row.status,
+            expiresAt,
+            reason: "signal_expired_before_revalidation_commit",
+            revalidation: audit,
+          }),
+          occurredAt: now,
+        });
+        return false;
+      }
+
+      await tx.update(paperSignalReviews).set({ status: "superseded" }).where(eq(paperSignalReviews.id, row.id));
+      await tx.insert(paperEvents).values({
+        userOpenId,
+        eventType: "signal_superseded",
+        entityId: signalId,
+        eventPayload: JSON.stringify({
+          previousStatus: row.status,
+          reason: "fresh_market_revalidation_failed",
+          revalidation: audit,
+        }),
+        occurredAt: now,
+      });
+      return true;
+    });
   }
 
   async expireSignal(userOpenId: string, signalId: string, now: number): Promise<void> {
