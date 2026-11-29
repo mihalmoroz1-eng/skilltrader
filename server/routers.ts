@@ -110,7 +110,16 @@ export const appRouter = router({
         const email = input.email.trim().toLowerCase();
         resetAdminLoginAttempts(ipKey);
         resetAdminAccountLoginAttempts();
-        const token = await sdk.createAdminSessionToken(email);
+        let token: string;
+        try {
+          token = await sdk.createAdminSessionToken(email);
+        } catch {
+          console.error(JSON.stringify({ event: "admin_session_create_failed", timestamp: new Date().toISOString() }));
+          throw new TRPCError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "Вход временно недоступен: хранилище сессий не отвечает.",
+          });
+        }
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: ADMIN_SESSION_TTL_MS,
@@ -118,8 +127,20 @@ export const appRouter = router({
         console.info(JSON.stringify({ event: "admin_login_succeeded", timestamp: new Date().toISOString() }));
         return { success: true };
       }),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
+      try {
+        await sdk.revokeAdminSessionFromRequest(ctx.req);
+      } catch {
+        // Clear the browser cookie even when the revocation store is unavailable,
+        // but do not claim server-side logout succeeded.
+        ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+        console.error(JSON.stringify({ event: "admin_logout_revocation_failed", timestamp: new Date().toISOString() }));
+        throw new TRPCError({
+          code: "SERVICE_UNAVAILABLE",
+          message: "Не удалось отозвать серверную сессию. Повторите выход после восстановления базы данных.",
+        });
+      }
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       console.info(JSON.stringify({ event: "admin_logout", timestamp: new Date().toISOString() }));
       return {
