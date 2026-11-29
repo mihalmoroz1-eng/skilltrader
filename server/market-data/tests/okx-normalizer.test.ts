@@ -16,7 +16,7 @@ describe("OKX candle normalizer", () => {
 
   it("uses calendar month boundaries for monthly candles", () => {
     const candles = normalizeOkxKlines([["1706745600000", "100", "105", "99", "103", "12", "12", "1200", "1"]], "1M");
-    expect(candles[0].closeTime).toBe(Date.UTC(2024, 1, 1) - 1);
+    expect(candles[0].closeTime).toBe(Date.UTC(2024, 2, 1) - 1);
   });
 
   it("rejects malformed rows and unsafe decimal values", () => {
