@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME } from "@shared/const";
 import { appRouter } from "./routers";
 import { sdk } from "./_core/sdk";
 
-function anonymousCaller() {
+afterEach(() => { vi.restoreAllMocks(); });\n\nfunction anonymousCaller() {
   const clearCookie = vi.fn();
   const context = {
     req: { ip: "127.0.0.1", path: "/api/trpc" },
@@ -65,10 +65,25 @@ describe("private single-owner tRPC access boundary", () => {
       .rejects.toThrow("Invalid session cookie");
   });
 
-  it("logout clears the exact session cookie using the login cookie policy", async () => {
+  it("logout revokes the server session and clears the exact cookie policy", async () => {
     const { caller, clearCookie } = anonymousCaller();
+    const revoke = vi.spyOn(sdk, "revokeAdminSessionFromRequest").mockResolvedValue(true);
     await expect(caller.auth.logout()).resolves.toEqual({ success: true });
+    expect(revoke).toHaveBeenCalledTimes(1);
     expect(clearCookie).toHaveBeenCalledTimes(1);
+    expect(clearCookie).toHaveBeenCalledWith(COOKIE_NAME, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      path: "/",
+      maxAge: -1,
+    });
+  });
+
+  it("clears the browser cookie but reports failure when server revocation is unavailable", async () => {
+    const { caller, clearCookie } = anonymousCaller();
+    vi.spyOn(sdk, "revokeAdminSessionFromRequest").mockRejectedValue(new Error("database unavailable"));
+    await expect(caller.auth.logout()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
     expect(clearCookie).toHaveBeenCalledWith(COOKIE_NAME, {
       httpOnly: true,
       secure: true,
