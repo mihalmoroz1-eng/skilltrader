@@ -63,7 +63,23 @@ export class PaperExecutionService {
 
   async recordSignalReview(userOpenId: string, validation: SignalValidationResult): Promise<boolean> {
     const now = this.now();
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw new PaperExecutionError("Invalid signal review clock");
+    }
+    if (validation.status === "reviewable" && !validation.candidate) {
+      throw new PaperExecutionError("Reviewable signal validation is missing its candidate");
+    }
     const candidate = validation.status === "reviewable" ? validation.candidate : null;
+    if (candidate && (
+      candidate.createdAt !== validation.provenance.validatedAt ||
+      candidate.expiresAt <= now ||
+      candidate.symbol !== validation.provenance.symbol ||
+      candidate.interval !== validation.provenance.interval ||
+      candidate.marketDataSource !== validation.provenance.marketDataSource ||
+      candidate.marketRunId !== validation.provenance.marketRunId
+    )) {
+      throw new PaperExecutionError("Signal candidate metadata does not match server validation provenance");
+    }
     const scan: PaperSignalReviewScan = {
       userOpenId,
       marketRunId: validation.provenance.marketRunId,
@@ -77,6 +93,10 @@ export class PaperExecutionService {
       candidate: candidate ? {
         signalId: candidate.signalId,
         direction: candidate.direction,
+        symbol: candidate.symbol,
+        interval: candidate.interval,
+        marketDataSource: candidate.marketDataSource,
+        marketRunId: candidate.marketRunId,
         thesisCodes: candidate.thesisCodes,
         createdAt: candidate.createdAt,
         expiresAt: candidate.expiresAt,
