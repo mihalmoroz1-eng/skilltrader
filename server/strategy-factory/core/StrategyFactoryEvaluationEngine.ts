@@ -129,9 +129,9 @@ function monteCarloBootstrap(
   seed: number,
 ): StrategyFactoryMonteCarloResult {
   const methodology = [
-    "Uses only completed trades from the deterministic historical backtest; no future or external observations are introduced.",
+    "Uses only completed trades from the non-overlapping out-of-sample validation folds; no training-window trades or future observations are sampled.",
     "Each trade return is converted to an account-equity return using the engine's fixed per-trade risk fraction riskBps / stopLossBps.",
-    "Moving blocks of up to five consecutive observed trades are sampled with circular wrap-around to retain limited local trade-order dependence.",
+    "Moving blocks of up to five consecutive out-of-sample trades are sampled with circular wrap-around to retain limited local trade-order dependence.",
     "1,000 deterministic bootstrap paths are generated from a SHA-256-derived seed; the same data and configuration reproduce the same result.",
     "This is a historical resampling diagnostic, not a forecast or a probability calibrated to future market conditions.",
   ];
