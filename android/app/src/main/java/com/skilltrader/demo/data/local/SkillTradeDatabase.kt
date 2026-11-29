@@ -82,6 +82,9 @@ interface PaperDao {
     @Query("SELECT * FROM paper_positions WHERE status = 'OPEN' ORDER BY openedAt DESC")
     fun observeOpenPositions(): Flow<List<PaperPositionEntity>>
 
+    @Query("SELECT * FROM paper_positions WHERE status = 'OPEN'")
+    suspend fun findOpenPositions(): List<PaperPositionEntity>
+
     @Query("SELECT * FROM paper_positions WHERE id = :id LIMIT 1")
     suspend fun findPosition(id: Long): PaperPositionEntity?
 

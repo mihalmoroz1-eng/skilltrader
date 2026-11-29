@@ -79,6 +79,33 @@ class SkillTradePersistenceInstrumentedTest {
         }
     }
 
+    @Test
+    fun totalOpenExposureCannotExceedThirtyPercentOfInitialBalance() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+
+            paperRepository.openDemoPosition("BTCUSDT", "0.0148")
+            paperRepository.openDemoPosition("ETHUSDT", "0.284")
+            paperRepository.openDemoPosition("SOLUSDT", "6.73")
+
+            var rejected = false
+            try {
+                paperRepository.openDemoPosition("BTCUSDT", "0.00002")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+
+            assertTrue("Aggregate open exposure above 30% must be rejected.", rejected)
+            assertEquals(3, database.paperDao().findOpenPositions().size)
+            assertEquals("7005.42", database.paperDao().findAccount()?.cashBalance)
+        } finally {
+            database.close()
+        }
+    }
+
     private fun newInMemoryDatabase(): SkillTradeDatabase =
         Room.inMemoryDatabaseBuilder(context, SkillTradeDatabase::class.java).build()
 }

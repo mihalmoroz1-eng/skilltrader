@@ -46,8 +46,21 @@ class PaperRepository(
             val initialBalance = BigDecimal(currentAccount.initialBalance)
             val cashBalance = BigDecimal(currentAccount.cashBalance)
             val maxPosition = initialBalance.multiply(MAX_POSITION_FRACTION)
+            val openPositions = paperDao.findOpenPositions()
+            val currentExposure = openPositions.fold(BigDecimal.ZERO) { total, position ->
+                total.add(
+                    BigDecimal(position.entryPrice).multiply(BigDecimal(position.quantity))
+                )
+            }.setScale(2, RoundingMode.HALF_UP)
+            val maxTotalExposure = initialBalance.multiply(MAX_TOTAL_EXPOSURE_FRACTION)
 
             require(notional > BigDecimal.ZERO) { "Сумма позиции должна быть больше нуля." }
+            require(openPositions.size < MAX_OPEN_POSITIONS) {
+                "Достигнут лимит $MAX_OPEN_POSITIONS одновременно открытых PAPER-позиций."
+            }
+            require(currentExposure.add(notional) <= maxTotalExposure) {
+                "Суммарная экспозиция превысит лимит 30% виртуального стартового баланса."
+            }
             require(notional <= maxPosition) {
                 "Размер DEMO-позиции превышает лимит 10% виртуального стартового баланса."
             }
@@ -132,5 +145,7 @@ class PaperRepository(
     companion object {
         private val STARTING_BALANCE = BigDecimal("10000.00")
         private val MAX_POSITION_FRACTION = BigDecimal("0.10")
+        private val MAX_TOTAL_EXPOSURE_FRACTION = BigDecimal("0.30")
+        private const val MAX_OPEN_POSITIONS = 5
     }
 }
