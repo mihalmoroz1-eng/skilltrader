@@ -1,6 +1,6 @@
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
-import { adminMfa, adminMfaChallenges } from "../drizzle/schema";
+import { adminMfa, adminMfaChallenges, adminMfaRecoveryCodes } from "../drizzle/schema";
 import { getDb } from "./db";
 import { ENV } from "./_core/env";
 import {
@@ -145,6 +145,41 @@ export class AdminMfaStore {
     return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
   }
 
+  async generateRecoveryCodes(now = Date.now()): Promise<string[]> {
+    const db = await requireDatabase();
+    const codes = Array.from({ length: 10 }, () =>
+      randomBytes(16).toString("hex").toUpperCase().match(/.{1,4}/gu)!.join("-"),
+    );
+
+    await db.transaction(async tx => {
+      await tx.delete(adminMfaRecoveryCodes)
+        .where(eq(adminMfaRecoveryCodes.ownerId, ADMIN_MFA_ID));
+      await tx.insert(adminMfaRecoveryCodes).values(codes.map(code => ({
+        codeHash: createHash("sha256").update(code.replace(/-/gu, ""), "utf8").digest("hex"),
+        ownerId: ADMIN_MFA_ID,
+        usedAt: null,
+        createdAt: now,
+      })));
+    });
+
+    return codes;
+  }
+
+  async consumeRecoveryCode(code: string, now = Date.now()): Promise<boolean> {
+    const normalized = code.replace(/-/gu, "").toUpperCase();
+    if (!/^[A-F0-9]{32}$/u.test(normalized)) return false;
+    const db = await requireDatabase();
+    const codeHash = createHash("sha256").update(normalized, "utf8").digest("hex");
+    const result = await db.update(adminMfaRecoveryCodes)
+      .set({ usedAt: now })
+      .where(and(
+        eq(adminMfaRecoveryCodes.codeHash, codeHash),
+        eq(adminMfaRecoveryCodes.ownerId, ADMIN_MFA_ID),
+        isNull(adminMfaRecoveryCodes.usedAt),
+      ));
+    return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
+  }
+
   async createLoginChallenge(now = Date.now()): Promise<AdminMfaChallenge> {
     const db = await requireDatabase();
     const token = randomBytes(32).toString("base64url");
@@ -172,7 +207,9 @@ export class AdminMfaStore {
       .limit(1);
     if (rows.length !== 1) return false;
 
-    const accepted = await this.verifyAndConsumeCode(code, now);
+    const accepted = /^\\d{6}$/u.test(code)
+      ? await this.verifyAndConsumeCode(code, now)
+      : await this.consumeRecoveryCode(code, now);
     if (!accepted) {
       await db.update(adminMfaChallenges)
         .set({ attemptCount: sql`${adminMfaChallenges.attemptCount} + 1` })
