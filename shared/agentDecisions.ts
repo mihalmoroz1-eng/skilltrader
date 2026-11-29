@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AI_AGENT_IDS } from "./agentRegistry";
+import { AI_AGENT_IDS, MARKET_INTELLIGENCE_CORE_AGENT_IDS } from "./agentRegistry";
 
 export const decisionActionTypes = [
   "paper_open_position", "paper_close_position", "strategy_change", "risk_limit_change",
@@ -19,8 +19,27 @@ export const agentDecisionConsensusSchema = z.object({
 }).strict().superRefine((consensus, ctx) => {
   const ids = consensus.votes.map(vote => vote.agentId);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", path: ["votes"], message: "Each agent may vote only once" });
-  if (consensus.verdict === "approve" && !consensus.votes.some(vote => vote.vote === "approve")) {
-    ctx.addIssue({ code: "custom", path: ["verdict"], message: "An approval verdict requires at least one approving agent" });
+  if (consensus.verdict === "approve") {
+    const votesByAgent = new Map(consensus.votes.map(vote => [vote.agentId, vote]));
+    const missingCoreAgents = MARKET_INTELLIGENCE_CORE_AGENT_IDS.filter(agentId => !votesByAgent.has(agentId));
+    if (missingCoreAgents.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["votes"],
+        message: `Approval quorum is missing core agents: ${missingCoreAgents.join(", ")}`,
+      });
+    }
+    const coreApprovals = MARKET_INTELLIGENCE_CORE_AGENT_IDS.filter(agentId =>
+      votesByAgent.get(agentId)?.vote === "approve",
+    ).length;
+    if (coreApprovals < 3 || votesByAgent.get("risk")?.vote !== "approve" ||
+        votesByAgent.get("critic")?.vote !== "approve") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["verdict"],
+        message: "Approval requires at least three of four core agents, including Risk and Critic",
+      });
+    }
   }
 });
 
