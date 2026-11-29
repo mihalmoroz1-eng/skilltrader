@@ -154,7 +154,7 @@ async function startServer() {
     }, 20_000);
 
     const sendEvent = (event: MarketStreamEvent) => {
-      session.send(\`event: \${event.eventType}\ndata: \${JSON.stringify(event)}\n\n\`);
+      session.send("event: " + event.eventType + "\ndata: " + JSON.stringify(event) + "\n\n");
     };
 
     try {
@@ -164,7 +164,7 @@ async function startServer() {
       session.setUnsubscribe(stop);
     } catch {
       if (!session.isClosed) {
-        session.send(\`event: stream-error\ndata: \${JSON.stringify({ message: "Market data stream is temporarily unavailable" })}\n\n\`);
+        session.send("event: stream-error\ndata: " + JSON.stringify({ message: "Market data stream is temporarily unavailable" }) + "\n\n");
         session.close();
         res.end();
       }
