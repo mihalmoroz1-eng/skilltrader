@@ -71,7 +71,7 @@ export default function LiveMarketDataPanel() {
   const [interval, setInterval] = useState<MarketInterval>("15m");
   const [streamCandles, setStreamCandles] = useState<StreamCandle[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("disconnected");
-  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
+  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";\n  const supportsStream = exchange === "binance" || (exchange === "okx" && interval !== "8h");
   const request = useMemo(() => ({ symbol, interval, limit: 96, exchange }), [symbol, interval, exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
@@ -90,7 +90,7 @@ export default function LiveMarketDataPanel() {
 
   useEffect(() => {
     setStreamCandles([]);
-    if (OFFLINE_MODE || !auth.data || (exchange !== "binance" && exchange !== "okx")) {
+    if (OFFLINE_MODE || !auth.data || !supportsStream) {
       setStreamStatus("disconnected");
       return;
     }
@@ -137,15 +137,15 @@ export default function LiveMarketDataPanel() {
     source.addEventListener("gap", onGap);
     source.onerror = () => setStreamStatus("reconnecting");
     return () => source.close();
-  }, [auth.data, exchange, symbol, interval, query.refetch]);
+  }, [auth.data, exchange, symbol, interval, query.refetch, supportsStream]);
 
   const displayCandles = useMemo(() => {
     if (!query.data) return [];
-    if ((exchange !== "binance" && exchange !== "okx") || streamCandles.length === 0) return query.data.candles;
+    if (!supportsStream || streamCandles.length === 0) return query.data.candles;
     const merged = new Map(query.data.candles.map(candle => [candle.openTime, candle]));
     for (const candle of streamCandles) merged.set(candle.openTime, candle);
     return [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-96);
-  }, [query.data, exchange, streamCandles]);
+  }, [query.data, supportsStream, streamCandles]);
 
   const chart = useMemo(() => {
     const sourceCandles = displayCandles.slice(-60);
@@ -262,9 +262,9 @@ export default function LiveMarketDataPanel() {
     : null;
   const statusText = query.error
     ? "ОШИБКА ОБНОВЛЕНИЯ"
-    : (exchange === "binance" || exchange === "okx") && streamStatus === "live"
+    : supportsStream && streamStatus === "live"
       ? "WEBSOCKET LIVE"
-      : (exchange === "binance" || exchange === "okx") && streamStatus === "reconnecting"
+      : supportsStream && streamStatus === "reconnecting"
         ? "ПЕРЕПОДКЛЮЧЕНИЕ"
         : data?.freshness === "cached"
       ? "СЕРВЕРНЫЙ КЭШ"
@@ -398,7 +398,7 @@ export default function LiveMarketDataPanel() {
           <div className="live-market-footer">
             <span>{data.quality.closedCandleCount} закрытых свечей · {data.quality.gapCount} пропусков · {data.quality.continuousSegments} сегм.</span>
             <span>{latestCandleClosed ? "Последняя свеча закрыта" : "Последняя свеча ещё формируется"}</span>
-            <span>{(exchange === "binance" || exchange === "okx") && streamStatus === "live" ? "WebSocket read-only · потоковые свечи" : exchange === "binance" || exchange === "okx" ? "WebSocket: " + streamStatus + " · REST резерв каждые 30 секунд" : "REST read-only · обновление каждые 30 секунд"}</span>
+            <span>{supportsStream && streamStatus === "live" ? "WebSocket read-only · потоковые свечи" : supportsStream ? "WebSocket: " + streamStatus + " · REST резерв каждые 30 секунд" : "REST read-only · обновление каждые 30 секунд"}</span>
           </div>
         </>
       )}
