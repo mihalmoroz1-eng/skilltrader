@@ -2,6 +2,12 @@ name: Record SkillTrader DEMO video
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/market-data-intelligence
+    paths:
+      - scripts/record-demo.py
+      - .github/workflows/record-demo-video.yml
 
 permissions:
   contents: write
