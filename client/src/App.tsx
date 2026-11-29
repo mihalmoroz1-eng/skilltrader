@@ -82,13 +82,13 @@ function AuthGate({ children }: { children: React.ReactNode }) {
           <div className="space-y-2 text-center">
             <div className="text-xs font-semibold tracking-[0.3em] text-primary">SKILL TRADER AI MAX</div>
             <h1 className="text-2xl font-semibold">Подтверждение входа</h1>
-            <p className="text-sm text-muted-foreground">Введите код приложения-аутентификатора или резервный код</p>
+            <p className="text-sm text-muted-foreground">Введите код приложения или 32-значный резервный код</p>
           </div>
           <label className="block space-y-2 text-sm">
             <span>Одноразовый код</span>
             <input
               type="text"
-              inputMode="numeric"
+              inputMode="text"
               autoComplete="one-time-code"
               pattern="(?:[0-9]{6}|[A-Fa-f0-9]{32})"
               maxLength={32}
@@ -144,22 +144,25 @@ function MfaSetupPanel() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryTotp, setRecoveryTotp] = useState("");
   const status = trpc.mfa.status.useQuery(undefined, { retry: false });
   const begin = trpc.mfa.beginEnrollment.useMutation({
     onSuccess: result => { setSetup(result); setError(""); },
     onError: mutationError => setError(mutationError.message),
   });
   const confirm = trpc.mfa.confirmEnrollment.useMutation({
-    onSuccess: async () => {
+    onSuccess: async result => {
       setSetup(null);
       setCode("");
+      setRecoveryCodes(result.codes);
       setError("");
       await status.refetch();
     },
     onError: mutationError => setError(mutationError.message),
   });
   const recovery = trpc.mfa.generateRecoveryCodes.useMutation({
-    onSuccess: result => { setRecoveryCodes(result.codes); setError(""); },
+    onSuccess: result => { setRecoveryCodes(result.codes); setRecoveryPassword(""); setRecoveryTotp(""); setError(""); },
     onError: mutationError => setError(mutationError.message),
   });
 
@@ -175,14 +178,47 @@ function MfaSetupPanel() {
           <>
             <p className="text-emerald-500">Второй фактор включён. При следующем входе потребуется одноразовый код или резервный код.</p>
             <p className="text-xs text-muted-foreground">Резервные коды позволяют войти, если приложение-аутентификатор недоступно. Новая генерация заменит предыдущий набор.</p>
-            <button
-              type="button"
-              onClick={() => { setRecoveryCodes(null); recovery.mutate(); }}
-              disabled={recovery.isPending}
-              className="w-full rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50"
+            <form
+              onSubmit={event => {
+                event.preventDefault();
+                setRecoveryCodes(null);
+                recovery.mutate({ password: recoveryPassword, code: recoveryTotp });
+              }}
+              className="space-y-2 rounded-md border border-border p-2"
             >
-              {recovery.isPending ? "Генерация…" : "Создать новые резервные коды"}
-            </button>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">Текущий пароль</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={recoveryPassword}
+                  onChange={event => setRecoveryPassword(event.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">Текущий TOTP-код</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={recoveryTotp}
+                  onChange={event => setRecoveryTotp(event.target.value.replace(/\\D/gu, "").slice(0, 6))}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-center tracking-[0.4em]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={recovery.isPending || !recoveryPassword || recoveryTotp.length !== 6}
+                className="w-full rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50"
+              >
+                {recovery.isPending ? "Генерация…" : "Проверить и заменить коды"}
+              </button>
+            </form>
             {recoveryCodes && (
               <div className="space-y-2 rounded-md border border-border p-2">
                 <p className="text-xs font-semibold text-destructive">Сохраните коды сейчас. Повторно они не будут показаны.</p>
