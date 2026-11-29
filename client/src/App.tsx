@@ -31,11 +31,26 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState("");
+  const [challengeToken, setChallengeToken] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const utils = trpc.useUtils();
   const me = trpc.auth.me.useQuery(undefined, { enabled: !OFFLINE_MODE, retry: false, refetchOnWindowFocus: false });
   const login = trpc.auth.login.useMutation({
-    onSuccess: async () => {
+    onSuccess: async result => {
       setPassword("");
+      setFormError("");
+      if (result.mfaRequired) {
+        setChallengeToken(result.challengeToken);
+        return;
+      }
+      await utils.auth.me.invalidate();
+    },
+    onError: error => setFormError(error.message),
+  });
+  const verifyMfa = trpc.auth.verifyMfaLogin.useMutation({
+    onSuccess: async () => {
+      setChallengeToken("");
+      setTotpCode("");
       setFormError("");
       await utils.auth.me.invalidate();
     },
@@ -54,6 +69,50 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     setFormError("");
     login.mutate({ email, password });
   };
+  const submitTotp = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError("");
+    verifyMfa.mutate({ challengeToken, code: totpCode });
+  };
+
+  if (challengeToken) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-background px-4">
+        <form onSubmit={submitTotp} className="w-full max-w-sm space-y-5 rounded-xl border border-border bg-card p-6 shadow-xl">
+          <div className="space-y-2 text-center">
+            <div className="text-xs font-semibold tracking-[0.3em] text-primary">SKILL TRADER AI MAX</div>
+            <h1 className="text-2xl font-semibold">Подтверждение входа</h1>
+            <p className="text-sm text-muted-foreground">Введите шестизначный код из приложения-аутентификатора</p>
+          </div>
+          <label className="block space-y-2 text-sm">
+            <span>Одноразовый код</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              value={totpCode}
+              onChange={event => setTotpCode(event.target.value.replace(/\\D/gu, "").slice(0, 6))}
+              className="w-full rounded-md border border-input bg-background px-3 py-3 text-center text-2xl tracking-[0.5em] outline-none focus:ring-2 focus:ring-ring"
+            />
+          </label>
+          {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+          <button type="submit" disabled={verifyMfa.isPending || totpCode.length !== 6} className="w-full rounded-md bg-primary px-4 py-2.5 font-medium text-primary-foreground disabled:opacity-50">
+            {verifyMfa.isPending ? "Проверка…" : "Подтвердить"}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setChallengeToken(""); setTotpCode(""); setFormError(""); }}
+            className="w-full rounded-md border border-border px-4 py-2.5 text-sm"
+          >
+            Вернуться ко входу
+          </button>
+        </form>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-background px-4">
