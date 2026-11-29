@@ -14,10 +14,8 @@ import { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocket
 import { BybitSpotWebSocketProvider } from "../market-data/stream/BybitSpotWebSocketProvider";
 import { KucoinSpotWebSocketProvider } from "../market-data/stream/KucoinSpotWebSocketProvider";
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
-import type { MarketStreamEvent } from "../market-data/stream/MarketStreamTypes";
-import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "../market-data/stream/MarketStreamHttp";
 import { MarketStreamClientRegistry } from "../market-data/stream/MarketStreamClientRegistry";
-import { MarketStreamSseSession } from "../market-data/stream/MarketStreamSseSession";
+import { createMarketStreamHandler } from "../market-data/stream/MarketStreamRoute";
 
 const requestMetrics = createRequestMetricsRegistry();
 const marketStreamManagers = new Map<string, MarketSubscriptionManager>([
@@ -97,80 +95,12 @@ async function startServer() {
     res.send(requestMetrics.render(snapshot));
   });
 
-  // Authenticated, same-origin Server-Sent Events for public Binance, OKX, Bybit and KuCoin Spot candles.
-  // The upstream socket is shared across subscribers and never uses exchange credentials.
-  app.get("/api/market-stream", async (req, res) => {
-    const allowedOrigin = isSameOriginMarketStreamAllowed({
-      origin: req.get("origin"),
-      requestHost: req.get("host"),
-      fetchSite: req.get("sec-fetch-site"),
-      production: process.env.NODE_ENV === "production",
-    });
-    if (!allowedOrigin) {
-      res.status(403).json({ error: "Cross-origin market stream rejected" });
-      return;
-    }
-
-    let user: AuthenticatedUser;
-    try {
-      user = await sdk.authenticateRequest(req);
-    } catch {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
-
-    const key = parseMarketStreamRequest({
-      exchange: typeof req.query.exchange === "string" ? req.query.exchange : null,
-      symbol: typeof req.query.symbol === "string" ? req.query.symbol : null,
-      interval: typeof req.query.interval === "string" ? req.query.interval : null,
-    });
-    if (!key) {
-      res.status(400).json({ error: "Unsupported market stream request" });
-      return;
-    }
-
-    const releaseClient = marketStreamClients.acquire(user.openId);
-    if (!releaseClient) {
-      res.status(429).json({ error: "Market stream connection limit reached" });
-      return;
-    }
-
-    let heartbeat: ReturnType<typeof setInterval> | null = null;
-    const session = new MarketStreamSseSession(res, releaseClient, () => {
-      if (heartbeat) clearInterval(heartbeat);
-      heartbeat = null;
-    });
-
-    res.status(200);
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders();
-    session.send(": connected\n\n");
-
-    heartbeat = setInterval(() => {
-      session.send(": keepalive\n\n");
-    }, 20_000);
-
-    const sendEvent = (event: MarketStreamEvent) => {
-      session.send("event: " + event.eventType + "\ndata: " + JSON.stringify(event) + "\n\n");
-    };
-
-    try {
-      const manager = marketStreamManagers.get(key.exchange);
-      if (!manager) throw new Error("Market stream provider is unavailable");
-      const stop = await manager.subscribe(key, sendEvent);
-      session.setUnsubscribe(stop);
-    } catch {
-      if (!session.isClosed) {
-        session.send("event: stream-error\ndata: " + JSON.stringify({ message: "Market data stream is temporarily unavailable" }) + "\n\n");
-        session.close();
-        res.end();
-      }
-      console.warn(JSON.stringify({ event: "market_stream_unavailable", exchange: key.exchange }));
-    }
-  });
+  app.get("/api/market-stream", createMarketStreamHandler({
+    authenticate: req => sdk.authenticateRequest(req),
+    managers: marketStreamManagers,
+    clients: marketStreamClients,
+    production: process.env.NODE_ENV === "production",
+  }));
 
   // Browser mutations must originate from this exact HTTPS origin. Read-only
   // GET/HEAD requests remain usable by external clients.
