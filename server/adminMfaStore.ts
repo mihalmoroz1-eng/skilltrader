@@ -95,7 +95,7 @@ export class AdminMfaStore {
       .from(adminMfa)
       .where(eq(adminMfa.id, ADMIN_MFA_ID))
       .limit(1);
-    if (rows.length !== 1 || rows[0].enabled !== 0) return false;
+    if (rows.length !== 1 || rows[0].enabled !== 0) return null;
 
     const secret = decryptTotpSecret({
       ciphertext: rows[0].secretCiphertext,
@@ -103,7 +103,7 @@ export class AdminMfaStore {
       authTag: rows[0].secretAuthTag,
     }, requireEncryptionKey());
     const step = verifyTotpCode(secret, code, now);
-    if (step === null) return false;
+    if (step === null) return null;
 
     const result = await db.update(adminMfa)
       .set({ enabled: 1, lastAcceptedStep: step, updatedAt: now })
