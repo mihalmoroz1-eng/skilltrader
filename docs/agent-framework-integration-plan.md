@@ -15,7 +15,7 @@ This document defines the integration boundary. Listing a framework here does no
 | Pydantic AI | MIT | Python research workers with typed inputs/outputs and validation | Separate Python worker process; JSON over authenticated localhost/private channel | Planned |
 | smolagents | Apache-2.0 | Sandboxed, bounded research/code-analysis tasks | Separate worker; no unrestricted shell, network, filesystem, or exchange tools | Planned |
 | Qlib | MIT | Quantitative research, feature evaluation and historical experiments | Offline research pipeline; outputs candidate metrics/artifacts only | Planned |
-| FinRL | Apache-2.0 | Reinforcement-learning research experiments | Offline research pipeline; no exchange execution or live account access | Planned |
+| FinRL | MIT | Reinforcement-learning research experiments | Offline research pipeline; no exchange execution or live account access | Planned |
 | Ollama | MIT | Local model runtime | OpenAI-compatible local endpoint; no paid fallback | Configured in backend; local model downloads remain user-managed |
 
 License targets must be rechecked against the exact pinned release and all transitive dependencies before adding them to a distributable build. Hosted products associated with any framework are out of scope unless they have a verifiably free, no-card tier and explicit owner approval.
