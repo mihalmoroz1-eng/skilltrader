@@ -207,7 +207,7 @@ function MfaSetupPanel() {
                   maxLength={6}
                   required
                   value={recoveryTotp}
-                  onChange={event => setRecoveryTotp(event.target.value.replace(/\\D/gu, "").slice(0, 6))}
+                  onChange={event => setRecoveryTotp(event.target.value.replace(/\D/gu, "").slice(0, 6))}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-center tracking-[0.4em]"
                 />
               </label>
