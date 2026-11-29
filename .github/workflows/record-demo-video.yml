@@ -7,6 +7,7 @@ on:
       - feature/market-data-intelligence
     paths:
       - scripts/record-demo.py
+      - scripts/record-demo.ps1
       - .github/workflows/record-demo-video.yml
 
 permissions:
