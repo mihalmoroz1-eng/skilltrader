@@ -18,6 +18,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { askTraderAssistant, TraderAssistantPipelineOutputError, traderAssistantRateLimiter } from "./traderAssistant";
 import { BinanceSpotProvider, MarketDataProviderError } from "./market-data/providers/BinanceSpotProvider";
+import { OkxSpotProvider } from "./market-data/providers/OkxSpotProvider";
 import { MarketDataNormalizationError } from "./market-data/core/MarketDataNormalizer";
 import { MarketDataValidationError } from "./market-data/core/MarketDataValidator";
 import { MarketDataProcessingError, processMarketData } from "./market-data/core/MarketDataProcessor";
@@ -59,6 +60,10 @@ import { runMarketRegimeAnalysis, MarketRegimeInputError } from "./market-regime
 
 
 const marketDataService = new MarketDataService(new BinanceSpotProvider());
+const marketDataServices = {
+  binance: marketDataService,
+  okx: new MarketDataService(new OkxSpotProvider()),
+};
 const historicalDataService = new HistoricalDataIngestionService(
   new BinanceSpotHistoricalProvider(), new DrizzleHistoricalCandleStore(),
 );
@@ -627,7 +632,7 @@ export const appRouter = router({
         }
 
         try {
-          return await marketDataService.getCandles(input.symbol, input.interval, input.limit);
+          return await marketDataServices[input.exchange].getCandles(input.symbol, input.interval, input.limit);
         } catch (error) {
           if (error instanceof MarketDataRequestError) {
             throw new TRPCError({ code: "BAD_REQUEST", message: "Параметры запроса рыночных данных некорректны." });
