@@ -71,6 +71,13 @@
       "when": 1795969000000,
       "tag": "0009_admin_mfa",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795970800000,
+      "tag": "0010_admin_mfa_recovery_codes",
+      "breakpoints": true
     }
   ]
 }
