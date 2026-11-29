@@ -77,17 +77,23 @@ Acceptance: candidates are reproducible from their source data and ruleset versi
 - [x] Reject unknown fields, parameters that do not belong to the selected template, out-of-range values and inconsistent fast/slow or RSI thresholds.
 - [x] Add a server-side compiler that maps the accepted specification and owner-supplied execution limits into the canonical backtest request; no model-generated source code is evaluated.
 - [x] Add owner-authenticated `strategyFactory.propose` API and a strategy-draft panel in the historical backtest UI. The owner can inspect the hypothesis, entry/exit descriptions, numeric parameters and provenance, then explicitly apply parameters to the existing backtest form.
-- [x] Add unit tests for all four templates, malicious/unknown fields, invalid parameter combinations, model-call budget and anonymous route denial.
-- [ ] Add a single server-side evaluation flow for chronological train / validation / untouched out-of-sample periods.
-- [ ] Run walk-forward, costs/slippage sensitivity, robustness and Monte Carlo gates as a required promotion pipeline.
-- [ ] Benchmark against existing strategies and a buy-and-hold or suitable baseline.
+- [x] Add a server-side owner-authenticated evaluation flow combining baseline backtest, non-overlapping chronological OOS Walk-Forward windows, Buy & Hold/risk-matched/cash benchmarks, 1x/1.5x/2x fee-and-slippage sensitivity and deterministic moving-block Monte Carlo bootstrap.
+- [x] Add an evaluation report to the owner UI with OOS returns/drawdown, benchmark delta, cost stress, Monte Carlo ranges and research assessment. The owner must start evaluation explicitly after loading at least 700 contiguous candles.
+- [x] Add unit tests for all four templates, malicious/unknown fields, invalid parameter combinations, model-call budget, anonymous route denial, OOS windows, data gaps, insufficient samples and deterministic Monte Carlo reproducibility.
+- [ ] Add parameter perturbation / robustness analysis for all four templates. The existing generic robustness engine is still EMA-only and is not treated as a full four-strategy promotion gate.
+- [ ] Add a predeclared strategy acceptance policy with minimum OOS sample size, return, drawdown, costs and robustness thresholds, calibrated without fitting thresholds to the same test data.
 - [ ] Persist strategy version, data digest, configuration, results and failure reasons; require explicit owner promotion to the PAPER-only catalog.
 
-#### Initial delivery verification — 2026-11-29
+#### Verified implementation — 2026-11-29
 
-The initial Strategy Factory slice is implemented on `feature/market-data-intelligence`. CI on HEAD `3f0bb47f00aa1f379fcd726b4a9a607e6c647878`: Node 22 and Node 24 type checks, 82 test files / 503 tests and production builds passed; Docker Image Smoke and Secret Scanning passed. CI: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281113559 . Docker: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281113552 . Secret Scanning: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281113766 . Android Offline Demo APK was still running when this record was made and is not included in the pass claim.
+The Strategy Factory first vertical slice and integrated research evaluation are implemented on `feature/market-data-intelligence`, HEAD `1f81896daae267e2c2478c8a64f9a9b768cb7782`.
 
-Current limitation: the UI creates a draft and applies its numeric parameters to the existing historical backtest form; the owner still starts the backtest manually. The strict compiler is independently unit-tested, but an integrated multi-stage OOS / walk-forward / Monte Carlo evaluation and persistent strategy catalog are not yet implemented. No database or migration was touched.
+- CI: Node 22 and Node 24 type checks and production builds passed; 83 test files / 508 tests passed on Node 22, and the independent Node 24 V8 coverage run passed. CI: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281951285 .
+- Docker Image Smoke: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281955858
+- Secret Scanning: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281955863
+- Android Offline Demo APK: success; artifact `skilltrader-android-offline-demo-424`, 8,398,360 bytes, artifact ID `15318177941`. Build run: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281951250 . It remains an offline demo, not an online client or public release.
+
+Current limitations: the existing Walk-Forward engine reports training diagnostics and independent validation windows; it does not fit or optimize parameters in the training window. Monte Carlo is a reproducible moving-block resampling of historical closed-trade returns, not a future forecast. Cost sensitivity is stress-tested, while cross-template parameter robustness remains outstanding. The output always sets `executionEligible=false`, `paperMutationEligible=false` and `promotionEligible=false`. No database, migrations, deployment or trading credentials were touched.
 
 Acceptance: no LLM-generated arbitrary code is executed; no future data leaks into training/testing; strategies that fail out-of-sample or risk gates cannot be promoted.
 
