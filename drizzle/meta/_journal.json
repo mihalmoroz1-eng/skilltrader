@@ -78,6 +78,13 @@
       "when": 1795970800000,
       "tag": "0010_admin_mfa_recovery_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795983600000,
+      "tag": "0012_agent_decision_approval",
+      "breakpoints": true
     }
   ]
 }
