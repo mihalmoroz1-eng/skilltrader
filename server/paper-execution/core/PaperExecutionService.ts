@@ -6,6 +6,7 @@ import {
   calculatePaperMarkedNotional, calculatePaperUnrealizedPnl, closePaperPosition, PaperExecutionError,
   preparePaperPosition, sumPaperDecimals,
   type PaperAccountConfig, type PaperAccountSnapshot, type PaperSignalReviewScan,
+  type PaperSignalRecord,
 } from "./PaperExecutionEngine";
 import { DrizzlePaperExecutionStore } from "./DrizzlePaperExecutionStore";
 import type { PaperSignalRevalidator, PaperSignalRevalidationResult } from "./PaperSignalRevalidator";
