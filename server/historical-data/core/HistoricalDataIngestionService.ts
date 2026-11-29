@@ -153,6 +153,6 @@ export class HistoricalDataIngestionService {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100_000) {
       throw new HistoricalDataRequestError("Query limit must be from 1 to 100000");
     }
-    return this.store.list(input.symbol, input.interval, input.startTime, input.endTime, limit);
+    return this.store.list(input.symbol, input.interval, this.provider.id, input.startTime, input.endTime, limit);
   }
 }
