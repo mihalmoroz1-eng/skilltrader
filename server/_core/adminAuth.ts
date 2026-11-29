@@ -66,28 +66,12 @@ export function createAdminLoginAttemptLimiter(options: AdminLoginAttemptLimiter
 }
 
 const adminLoginLimiter = createAdminLoginAttemptLimiter();
-// The shared account bucket is deliberately higher than the per-IP bucket:
-// distributed guesses are bounded without allowing one noisy client to lock
-// the only administrator out after eight attempts.
-const adminAccountLoginLimiter = createAdminLoginAttemptLimiter({
-  maxAttempts: 60,
-  maxTrackedKeys: 1,
-});
-
 export function consumeAdminLoginAttempt(key: string): boolean {
   return adminLoginLimiter.consume(key);
 }
 
 export function resetAdminLoginAttempts(key: string): void {
   adminLoginLimiter.reset(key);
-}
-
-export function consumeAdminAccountLoginAttempt(): boolean {
-  return adminAccountLoginLimiter.consume("administrator-account");
-}
-
-export function resetAdminAccountLoginAttempts(): void {
-  adminAccountLoginLimiter.reset("administrator-account");
 }
 
 export async function verifyAdminCredentials(email: string, password: string): Promise<boolean> {
