@@ -129,3 +129,65 @@ export const strategyFactoryExecutionSchema = z.object({
 export type StrategyFactoryRequest = z.infer<typeof strategyFactoryRequestSchema>;
 export type StrategySpec = z.infer<typeof strategySpecSchema>;
 export type StrategyFactoryExecution = z.infer<typeof strategyFactoryExecutionSchema>;
+
+const strategyFactoryWalkForwardSchema = z.object({
+  trainingCandles: z.number().int().min(52).max(30_000),
+  validationCandles: z.number().int().min(10).max(10_000),
+  stepCandles: z.number().int().min(10).max(10_000),
+  windowCount: z.number().int().min(2).max(12),
+}).strict().superRefine((value, ctx) => {
+  if (value.stepCandles < value.validationCandles) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["stepCandles"],
+      message: "Walk-forward step must be at least as large as validation window",
+    });
+  }
+  if (value.trainingCandles + (value.windowCount - 1) * value.stepCandles + value.validationCandles > 50_000) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["windowCount"],
+      message: "Strategy evaluation cannot exceed 50,000 historical candles",
+    });
+  }
+});
+
+export const strategyFactoryEvaluationRequestSchema = z.object({
+  spec: strategySpecSchema,
+  execution: strategyFactoryExecutionSchema,
+  walkForward: strategyFactoryWalkForwardSchema,
+}).strict().superRefine((request, ctx) => {
+  if (request.execution.feeBps > 50) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["execution", "feeBps"],
+      message: "Fee must be at most 50 bps for the 2x cost stress scenario",
+    });
+  }
+  if (request.execution.slippageBps > 50) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["execution", "slippageBps"],
+      message: "Slippage must be at most 50 bps for the 2x cost stress scenario",
+    });
+  }
+
+  const parameters = request.spec.parameters;
+  const warmup = request.spec.strategyId === "ema_crossover"
+    ? (parameters.slowEmaPeriod ?? 0) + 2
+    : request.spec.strategyId === "rsi_mean_reversion"
+      ? (parameters.rsiPeriod ?? 0) + 3
+      : request.spec.strategyId === "macd_momentum"
+        ? (parameters.macdSlowPeriod ?? 0) + (parameters.macdSignalPeriod ?? 0) + 1
+        : (parameters.breakoutLookbackPeriod ?? 0) + 2;
+
+  if (request.walkForward.trainingCandles < Math.max(warmup, 31)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["walkForward", "trainingCandles"],
+      message: "Training window must include strategy warm-up and at least 31 candles for regime analysis",
+    });
+  }
+});
+
+export type StrategyFactoryEvaluationRequest = z.infer<typeof strategyFactoryEvaluationRequestSchema>;
