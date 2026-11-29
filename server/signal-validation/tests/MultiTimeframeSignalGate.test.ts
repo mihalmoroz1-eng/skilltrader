@@ -14,7 +14,7 @@ function intervalMs(interval: "1h" | "4h"): number {
   return interval === "1h" ? 60 * 60_000 : 4 * 60 * 60_000;
 }
 
-function createProcessed(interval: "1h" | "4h", direction: "bullish" | "bearish" | "neutral", fetchedAt = NOW - 1_000) {
+function createProcessed(interval: "1h" | "4h", direction: "bullish" | "bearish" | "neutral", fetchedAt = NOW - 1_000, source = "binance-spot") {
   const size = intervalMs(interval);
   const start = NOW - 100 * size;
   const closes = Array.from({ length: 100 }, (_, index) => {
@@ -39,7 +39,7 @@ function createProcessed(interval: "1h" | "4h", direction: "bullish" | "bearish"
   const snapshot: MarketDataSnapshot = {
     symbol: "BTCUSDT",
     interval,
-    source: "binance-spot",
+    source,
     fetchedAt,
     freshness: "live",
     candles,
@@ -105,6 +105,19 @@ describe("MultiTimeframeSignalGate", () => {
     expect(result.confirmations.map(item => item.direction)).toEqual(["LONG", "LONG"]);
     expect(result.digest).toMatch(/^[a-f0-9]{64}$/);
   });
+
+  it.each(["binance-spot", "okx-spot", "bybit-spot", "kucoin-spot"])(
+    "accepts trusted public Spot source %s for higher-timeframe confirmation",
+    source => {
+      const result = evaluateMultiTimeframeSignalGate("LONG", [
+        createProcessed("1h", "bullish", NOW - 1_000, source),
+        createProcessed("4h", "bullish", NOW - 1_000, source),
+      ], NOW);
+
+      expect(result.status).toBe("aligned");
+      expect(result.confirmations.every(item => item.source === source)).toBe(true);
+    },
+  );
 
   it("blocks a candidate when either higher timeframe opposes the primary direction", () => {
     const confirmations = [
