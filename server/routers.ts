@@ -55,7 +55,8 @@ import { ResearchAgent, ResearchAgentCallError, ResearchAgentOutputError, Resear
 import { paperAccountInitializeSchema, paperSignalActionSchema, paperOpenPositionSchema, paperClosePositionSchema } from "@shared/paperExecution";
 import { portfolioIntelligenceRequestSchema } from "@shared/portfolioIntelligence";
 import { runPortfolioIntelligence, PortfolioIntelligenceInputError } from "./portfolio-intelligence/core/PortfolioIntelligenceEngine";
-import { PaperExecutionService } from "./paper-execution/core/PaperExecutionService";
+import { PaperExecutionService, PaperSignalRevalidationError } from "./paper-execution/core/PaperExecutionService";
+import { PublicSpotPaperSignalRevalidator } from "./paper-execution/core/PaperSignalRevalidator";
 import { DrizzlePaperExecutionStore, PaperStateConflictError } from "./paper-execution/core/DrizzlePaperExecutionStore";
 import { PaperExecutionError } from "./paper-execution/core/PaperExecutionEngine";
 import { BinanceUsdMInstrumentRulesProvider } from "./paper-execution/providers/BinanceUsdMInstrumentRulesProvider";
@@ -86,6 +87,8 @@ const paperExecutionService = new PaperExecutionService(
   new DrizzlePaperExecutionStore(),
   new BinanceUsdMInstrumentRulesProvider(),
   new BinanceUsdMFuturesProvider(),
+  Date.now,
+  new PublicSpotPaperSignalRevalidator(marketDataService),
 );
 
 export const appRouter = router({
@@ -247,6 +250,14 @@ export const appRouter = router({
         try {
           return await paperExecutionService.acceptSignal(ctx.user.openId, input.signalId);
         } catch (error) {
+          if (error instanceof PaperSignalRevalidationError) {
+            throw new TRPCError({
+              code: error.status === "inconclusive" ? "SERVICE_UNAVAILABLE" : "PRECONDITION_FAILED",
+              message: error.status === "inconclusive"
+                ? "Не удалось подтвердить актуальность сигнала по свежим публичным данным. Попробуйте позже."
+                : "Сигнал утратил подтверждение свежими рыночными данными и больше не может быть принят.",
+            });
+          }
           if (error instanceof PaperStateConflictError) throw new TRPCError({ code: "CONFLICT", message: error.message });
           throw new TRPCError({ code: "BAD_REQUEST", message: "Сигнал нельзя принять в текущем статусе." });
         }
@@ -269,6 +280,14 @@ export const appRouter = router({
         try {
           return await paperExecutionService.openPosition(ctx.user.openId, input);
         } catch (error) {
+          if (error instanceof PaperSignalRevalidationError) {
+            throw new TRPCError({
+              code: error.status === "inconclusive" ? "SERVICE_UNAVAILABLE" : "PRECONDITION_FAILED",
+              message: error.status === "inconclusive"
+                ? "Повторная проверка сигнала не завершилась. PAPER-позиция не открыта."
+                : "Сигнал больше не соответствует свежим рыночным данным. Кандидат аннулирован, PAPER-позиция не открыта.",
+            });
+          }
           if (error instanceof PaperStateConflictError) throw new TRPCError({ code: "CONFLICT", message: error.message });
           if (error instanceof PaperExecutionError) throw new TRPCError({ code: "PRECONDITION_FAILED", message: error.message });
           if (error instanceof FuturesProviderError) {
