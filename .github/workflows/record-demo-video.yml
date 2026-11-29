@@ -1,10 +1,6 @@
 name: Record SkillTrader DEMO video
 
 on:
-  workflow_dispatch:
-  pull_request:
-    branches:
-      - main
   push:
     branches:
       - feature/market-data-intelligence
@@ -90,7 +86,6 @@ jobs:
           retention-days: 30
 
       - name: Commit recording to the selected branch
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
         run: |
