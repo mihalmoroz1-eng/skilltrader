@@ -37,8 +37,9 @@ class PaperRepository(
 
         val instrument = database.marketDao().findInstrument(symbol)
             ?: throw IllegalArgumentException("Инструмент $symbol отсутствует в локальном DEMO-каталоге.")
-        val price = parsePositiveDecimal(instrument.lastPrice, "Демо-цена")
-        val notional = price.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+        val marketPrice = parsePositiveDecimal(instrument.lastPrice, "Демо-цена")
+        val executionPrice = marketPrice.multiply(BUY_EXECUTION_FACTOR)
+        val notional = executionPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
 
         database.withTransaction {
             val currentAccount = paperDao.findAccount()
@@ -71,7 +72,7 @@ class PaperRepository(
                 PaperPositionEntity(
                     symbol = symbol,
                     quantity = quantity.stripTrailingZeros().toPlainString(),
-                    entryPrice = price.stripTrailingZeros().toPlainString(),
+                    entryPrice = executionPrice.stripTrailingZeros().toPlainString(),
                     openedAt = now
                 )
             )
@@ -98,11 +99,12 @@ class PaperRepository(
 
             val instrument = database.marketDao().findInstrument(position.symbol)
                 ?: throw IllegalStateException("Текущая DEMO-цена инструмента недоступна.")
-            val currentPrice = parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена")
+            val marketPrice = parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена")
+            val executionPrice = marketPrice.multiply(SELL_EXECUTION_FACTOR)
             val quantity = parsePositiveDecimal(position.quantity, "Количество позиции")
-            val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа")
-            val proceeds = currentPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
-            val realizedPnl = currentPrice.subtract(entryPrice)
+            val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа с издержками")
+            val proceeds = executionPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+            val realizedPnl = executionPrice.subtract(entryPrice)
                 .multiply(quantity)
                 .setScale(2, RoundingMode.HALF_UP)
 
@@ -116,7 +118,7 @@ class PaperRepository(
             paperDao.updatePosition(
                 position.copy(
                     status = "CLOSED",
-                    exitPrice = currentPrice.stripTrailingZeros().toPlainString(),
+                    exitPrice = executionPrice.stripTrailingZeros().toPlainString(),
                     realizedPnl = realizedPnl.toPlainString(),
                     closedAt = now
                 )
@@ -146,6 +148,9 @@ class PaperRepository(
         private val STARTING_BALANCE = BigDecimal("10000.00")
         private val MAX_POSITION_FRACTION = BigDecimal("0.10")
         private val MAX_TOTAL_EXPOSURE_FRACTION = BigDecimal("0.30")
+        // Explicit demo assumptions: 0.10% fee and 0.05% adverse slippage per side.
+        private val BUY_EXECUTION_FACTOR = BigDecimal("1.0005").multiply(BigDecimal("1.001"))
+        private val SELL_EXECUTION_FACTOR = BigDecimal("0.9995").multiply(BigDecimal("0.999"))
         private const val MAX_OPEN_POSITIONS = 5
     }
 }

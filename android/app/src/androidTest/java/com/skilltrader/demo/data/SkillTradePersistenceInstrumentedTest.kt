@@ -39,15 +39,15 @@ class SkillTradePersistenceInstrumentedTest {
             val opened = database.paperDao().observeOpenPositions().first().single()
             assertEquals("PAPER_OPEN", paperRepository.recentEvents.first().first().eventType)
             assertEquals("0.001", opened.quantity)
-            assertEquals("9932.75", database.paperDao().findAccount()?.cashBalance)
+            assertEquals("9932.65", database.paperDao().findAccount()?.cashBalance)
 
             paperRepository.closeDemoPosition(opened.id)
             assertTrue(database.paperDao().observeOpenPositions().first().isEmpty())
 
             val closed = database.paperDao().findPosition(opened.id)
             assertEquals("CLOSED", closed?.status)
-            assertEquals("0.00", closed?.realizedPnl)
-            assertEquals("10000.00", database.paperDao().findAccount()?.cashBalance)
+            assertEquals("-0.20", closed?.realizedPnl)
+            assertEquals("9999.80", database.paperDao().findAccount()?.cashBalance)
             val history = paperRepository.recentEvents.first()
             assertEquals(2, history.size)
             assertEquals(listOf("PAPER_CLOSE", "PAPER_OPEN"), history.map { it.eventType })
@@ -100,7 +100,7 @@ class SkillTradePersistenceInstrumentedTest {
 
             assertTrue("Aggregate open exposure above 30% must be rejected.", rejected)
             assertEquals(3, database.paperDao().findOpenPositions().size)
-            assertEquals("7006.31", database.paperDao().findAccount()?.cashBalance)
+            assertEquals("7001.13", database.paperDao().findAccount()?.cashBalance)
         } finally {
             database.close()
         }
