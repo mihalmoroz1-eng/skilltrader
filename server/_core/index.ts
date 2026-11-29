@@ -9,7 +9,8 @@ import { sameOriginMutationGuard } from "./requestSecurity";
 import { createRequestMetricsRegistry } from "./telemetry";
 import { sdk, type AuthenticatedUser } from "./sdk";
 import { serveStatic, setupVite } from "./vite";
-import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";\nimport { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";
+import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
+import { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
 import type { MarketStreamEvent } from "../market-data/stream/MarketStreamTypes";
 import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "../market-data/stream/MarketStreamHttp";
@@ -166,7 +167,9 @@ async function startServer() {
     res.once("finish", closeStream);
 
     try {
-      const manager = marketStreamManagers.get(key.exchange);\n      if (!manager) throw new Error("Market stream provider is unavailable");\n      const stop = await manager.subscribe(key, sendEvent);
+      const manager = marketStreamManagers.get(key.exchange);
+      if (!manager) throw new Error("Market stream provider is unavailable");
+      const stop = await manager.subscribe(key, sendEvent);
       if (closed) {
         stop();
         return;
