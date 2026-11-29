@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME } from "@shared/const";
 import { appRouter } from "./routers";
+import { sdk } from "./_core/sdk";
 
 function anonymousCaller() {
   const clearCookie = vi.fn();
@@ -32,6 +33,36 @@ describe("private single-owner tRPC access boundary", () => {
     await expect(caller.paper.sync()).rejects.toMatchObject({
       code: "UNAUTHORIZED",
     });
+  });
+
+  it("rejects anonymous calls across every protected feature router", async () => {
+    const { caller } = anonymousCaller();
+    const protectedCalls: Array<[string, () => Promise<unknown>]> = [
+      ["researchAgent.analyze", () => caller.researchAgent.analyze(undefined as never)],
+      ["futuresIntelligence.analyze", () => caller.futuresIntelligence.analyze(undefined as never)],
+      ["backtesting.run", () => caller.backtesting.run(undefined as never)],
+      ["historicalData.candles", () => caller.historicalData.candles(undefined as never)],
+      ["marketData.candles", () => caller.marketData.candles(undefined as never)],
+      ["marketIntelligence.analyze", () => caller.marketIntelligence.analyze(undefined as never)],
+      ["traderAssistant.chat", () => caller.traderAssistant.chat(undefined as never)],
+    ];
+
+    for (const [route, call] of protectedCalls) {
+      await expect(call(), route).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    }
+  });
+
+  it("after logout, a browser request without the cleared cookie is unauthenticated", async () => {
+    const { caller, clearCookie } = anonymousCaller();
+    await caller.auth.logout();
+    expect(clearCookie).toHaveBeenCalledTimes(1);
+
+    const request = {
+      path: "/api/trpc",
+      headers: { cookie: "" },
+    } as Parameters<typeof sdk.authenticateRequest>[0];
+    await expect(sdk.authenticateRequest(request))
+      .rejects.toThrow("Invalid session cookie");
   });
 
   it("logout clears the exact session cookie using the login cookie policy", async () => {
