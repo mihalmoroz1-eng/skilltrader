@@ -1,0 +1,58 @@
+# Private single-owner release — authentication and access model
+
+Status: approved product direction, implementation review in progress  
+Branch: `feature/market-data-intelligence`  
+Decision date: 2026-11-29
+
+## Product boundary
+
+The first hosted release is a private console for one owner. It is not a public SaaS beta and does not accept self-service registrations or invitations.
+
+- Exactly one configured administrator identity is allowed.
+- No public registration, user creation, invitation, or role-management UI.
+- No anonymous access to trading workspace data, PAPER accounts, signals, research history, or operational metrics.
+- Public exchange market-data providers remain read-only. This does not make the private dashboard public.
+- DEMO/PAPER only. No exchange trading credentials, private exchange account endpoints, LIVE execution, or real orders.
+
+## Existing implementation verified in the working branch
+
+- `auth.login` is a public tRPC mutation that accepts email/password and verifies them against `SKILL_TRADER_ADMIN_EMAIL` and `SKILL_TRADER_ADMIN_PASSWORD_HASH`.
+- Password verification uses scrypt and timing-safe comparison.
+- A dedicated `AUTH_SESSION_SECRET` of at least 32 characters signs administrator sessions. Production does not fall back to the legacy Manus JWT secret for admin sessions.
+- Administrator sessions are limited by `ADMIN_SESSION_TTL_MS` (12 hours).
+- Login attempts are limited by an in-memory per-IP bucket and a single administrator-account bucket.
+- The session cookie is HttpOnly, Secure and SameSite=None; tRPC mutations are guarded by same-origin / Fetch Metadata checks.
+- `sdk.authenticateRequest` rejects sessions that do not have the admin role and whose email does not match the configured administrator email.
+- `protectedProcedure` therefore represents the owner-only application boundary in this release. `/api/metrics` and the market SSE endpoint also authenticate.
+- There is no separate general-user registration route in the inspected application router.
+
+## Known limitations — do not describe these as solved
+
+- The current session user is assembled from the signed session and uses synthetic database ID `-1`; it is not a durable user row.
+- Login throttling is process-local. It is suitable only for a controlled single-instance staging deployment; it is not a distributed brute-force defense.
+- No MFA, recovery flow, password-change UI, session inventory/revocation UI, or administrator audit console was verified.
+- Cookie `SameSite=None` is retained for the existing hosted preview frame. A final first-party domain deployment must re-evaluate cookie policy and exact-origin CORS against the actual browser and Android WebView origins.
+- The current auth path has no independently verified staging-host test yet.
+
+## Required hardening before private hosted beta
+
+1. Add automated route-level tests proving anonymous and non-admin sessions cannot read or mutate protected workspace, PAPER, signal, historical-data, metrics, or SSE resources.
+2. Add explicit tests for the one-owner invariant: wrong email, wrong password, missing/short session secret, expired token, altered role, and mismatched configured owner are rejected.
+3. Ensure logout clears the exact cookie attributes used at login; test logout followed by access to a protected endpoint.
+4. Add a documented secure password-hash generation and rotation procedure. Never store the plaintext password in GitHub, app settings exposed to the client, logs, or repository files.
+5. Add an owner-only session revocation strategy (at minimum, secret rotation invalidates all existing sessions); document the operational procedure.
+6. Reassess SameSite and CORS once the approved first-party host is known. Permit only the exact required origin(s); never use wildcard CORS with credentials.
+7. Keep deployment to one instance until login throttling and all other in-memory quotas are moved to a shared store or protected by an equivalent verified platform-level limit.
+8. Verify the login, session expiry, logout and denied-access cases on the actual staging URL before connecting an online Android client.
+
+## Release gates
+
+- Hosting provider, region, hostname and budget require separate owner approval.
+- A staging database and migration run require separate approval; do not apply migrations to an unknown or production database.
+- API deployment requires separate approval.
+- Online Android build and device validation are separate gates.
+- Production publication, multi-user registration and LIVE trading are out of scope for this first release.
+
+## Explicit non-actions
+
+No credentials were created or changed. No secrets were read from a deployment environment. No hosting or database was provisioned. No migration, deployment, merge, or trading action was performed.
