@@ -4,6 +4,28 @@ import { trpc } from "@/lib/trpc";
 import { MARKET_DATA_INTERVALS } from "@shared/marketData";
 import "./HistoricalBacktestPanel.css";
 
+const ACCEPTANCE_POLICY_STATUS_LABELS: Record<string, string> = {
+  screening_passed: "Фильтр пройден",
+  screening_failed: "Фильтр не пройден",
+  insufficient_evidence: "Недостаточно данных",
+};
+const ACCEPTANCE_CHECK_LABELS: Record<string, string> = {
+  oos_trade_count: "Количество OOS-сделок",
+  oos_window_count: "Независимые OOS-окна",
+  median_oos_return: "Медианная OOS-доходность",
+  positive_oos_windows: "Положительные OOS-окна",
+  worst_oos_drawdown: "Худшая OOS-просадка",
+  cost_stress: "Стресс издержек",
+  monte_carlo: "Monte Carlo на OOS-сделках",
+  parameter_variant_profitability: "Положительные варианты параметров",
+  parameter_variant_drawdown: "Просадка вариантов параметров",
+};
+const ACCEPTANCE_CHECK_STATUS_LABELS: Record<string, string> = {
+  passed: "Пройдено",
+  failed: "Не пройдено",
+  insufficient: "Недостаточно данных",
+};
+
 const OFFLINE_MODE = import.meta.env.VITE_APP_MODE === "android-demo";
 const INTERVAL_OPTIONS = ["1m", "5m", "15m", "1h", "4h", "1d"] as const;
 type MarketInterval = (typeof MARKET_DATA_INTERVALS)[number];
@@ -135,7 +157,7 @@ export default function HistoricalBacktestPanel() {
 
   const runStrategyEvaluation = () => {
     const spec = strategyFactory.data?.spec;
-    if (!spec || !canBacktest || loadedCandles.length < 700) return;
+    if (!spec || !canBacktest || loadedCandles.length < 800) return;
     strategyEvaluation.mutate({
       spec,
       execution: {
@@ -155,7 +177,7 @@ export default function HistoricalBacktestPanel() {
         trainingCandles: 500,
         validationCandles: 100,
         stepCandles: 100,
-        windowCount: 2,
+        windowCount: 3,
       },
     });
   };
@@ -295,10 +317,10 @@ export default function HistoricalBacktestPanel() {
                   Применить параметры к Backtest
                 </button>
                 <button type="button" className="history-backtest-run" onClick={runStrategyEvaluation}
-                  disabled={!canBacktest || loadedCandles.length < 700 || strategyEvaluation.isPending}>
+                  disabled={!canBacktest || loadedCandles.length < 800 || strategyEvaluation.isPending}>
                   <ShieldCheck size={14} /> {strategyEvaluation.isPending ? "OOS / Monte Carlo анализ…" : "Запустить полную OOS-оценку"}
                 </button>
-                {loadedCandles.length < 700 && <p className="history-note">Для полной оценки требуется минимум 700 непрерывных свечей в выбранном диапазоне.</p>}
+                {loadedCandles.length < 800 && <p className="history-note">Для трёх непересекающихся OOS-окон и периода обучения требуется минимум 800 непрерывных свечей.</p>}
                 {strategyEvaluation.error && <p className="history-error">{safeError(strategyEvaluation.error)}</p>}
                 {strategyEvaluation.data && (
                   <div className="history-ai-evaluation">
@@ -306,6 +328,32 @@ export default function HistoricalBacktestPanel() {
                       <strong>Исследовательская оценка · {strategyEvaluation.data.researchAssessment.status.toUpperCase()}</strong>
                       <span>Run {strategyEvaluation.data.runId.slice(0, 12)}</span>
                     </div>
+                    <section className="history-ai-acceptance-policy" aria-label="Предзаданная политика оценки стратегии">
+                      <div className="history-ai-acceptance-heading">
+                        <strong>Предзаданная политика · {ACCEPTANCE_POLICY_STATUS_LABELS[strategyEvaluation.data.acceptancePolicy.status] ?? strategyEvaluation.data.acceptancePolicy.status}</strong>
+                        <span>{strategyEvaluation.data.acceptancePolicy.version}</span>
+                      </div>
+                      <div className="history-ai-acceptance-checks">
+                        {strategyEvaluation.data.acceptancePolicy.checks.map(check => (
+                          <article className="history-ai-acceptance-check" data-state={check.status} key={check.key}>
+                            <div>
+                              <strong>{ACCEPTANCE_CHECK_LABELS[check.key] ?? check.key}</strong>
+                              <span>{ACCEPTANCE_CHECK_STATUS_LABELS[check.status] ?? check.status}</span>
+                            </div>
+                            <p>
+                              Факт: {check.observed === null ? "—" : check.unit === "trades"
+                                ? check.observed.toLocaleString("ru-RU")
+                                : check.unit === "windows"
+                                  ? check.observed.toLocaleString("ru-RU")
+                                  : `${check.observed.toFixed(2)}%`}
+                              {" · "}порог: {check.threshold}
+                            </p>
+                            <small>{check.reason}</small>
+                          </article>
+                        ))}
+                      </div>
+                      <p>{strategyEvaluation.data.acceptancePolicy.disclaimer}</p>
+                    </section>
                     <div className="history-metrics">
                       <div><span>Базовая доходность</span><strong>{money(strategyEvaluation.data.baseline.returnPct)}%</strong></div>
                       <div><span>Базовая просадка</span><strong>{money(strategyEvaluation.data.baseline.maxDrawdownPct)}%</strong></div>
