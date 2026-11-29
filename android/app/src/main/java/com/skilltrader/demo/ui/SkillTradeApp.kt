@@ -107,6 +107,8 @@ fun SkillTradeApp(
 
     LaunchedEffect(markets) {
         if (markets.isNotEmpty()) {
+            runCatching { paperRepository.evaluateRiskLimits() }
+                .onFailure { error -> message = error.message ?: "Не удалось обновить лимиты Risk Engine." }
             runCatching { paperRepository.evaluateProtectionTriggers() }
                 .onFailure { error -> message = error.message ?: "Не удалось проверить уровни PAPER-защиты." }
         }
@@ -214,6 +216,8 @@ fun SkillTradeApp(
                     AppTab.MARKETS -> MarketsScreen(markets)
                     AppTab.PAPER -> PaperScreen(
                         cashBalance = account?.cashBalance ?: "—",
+                        tradingHalted = account?.tradingHalted ?: false,
+                        haltReason = account?.haltReason,
                         positions = positions,
                         recentEvents = recentEvents,
                         currentPrices = markets.associate { it.symbol to it.lastPrice },
@@ -338,6 +342,8 @@ private fun MarketsScreen(markets: List<MarketInstrumentEntity>) {
 @Composable
 private fun PaperScreen(
     cashBalance: String,
+    tradingHalted: Boolean,
+    haltReason: String?,
     positions: List<PaperPositionEntity>,
     recentEvents: List<PaperEventEntity>,
     currentPrices: Map<String, String>,
@@ -352,6 +358,14 @@ private fun PaperScreen(
             Text("Доступный виртуальный остаток", color = Color(0xFF9FB2C5))
             Text("$ ${formatMoney(cashBalance)}", style = MaterialTheme.typography.headlineMedium)
             Text("Стартовый баланс: 10 000 USD · лимит позиции: 10%", color = Color(0xFF9FB2C5))
+            Text(
+                when (haltReason) {
+                    "DAILY_LOSS" -> "Risk Engine: новые позиции заблокированы до следующего UTC-дня (дневной убыток 3%)."
+                    "MAX_DRAWDOWN" -> "Risk Engine: новые позиции заблокированы из-за просадки портфеля 10%."
+                    else -> if (tradingHalted) "Risk Engine: торговля остановлена." else "Risk Engine: лимиты соблюдаются."
+                },
+                color = if (tradingHalted) Color(0xFFFF8585) else Color(0xFF45D6A4)
+            )
         }
     }
     Button(onClick = onOpenPosition) {
