@@ -9,15 +9,17 @@ function candle(openTime: number): MarketCandle {
     close: "101", volume: "10.25", quoteVolume: "1025", tradeCount: 12 };
 }
 class MemoryStore implements HistoricalCandleStore {
-  records = new Map<number, HistoricalCandleRecord>();
-  async upsert(records: HistoricalCandleRecord[]) { for (const record of records) this.records.set(record.openTime, record); }
-  async list(symbol: string, interval: MarketInterval, startTime: number, endTime: number, limit: number) {
-    return [...this.records.values()].filter(r => r.symbol === symbol && r.interval === interval && r.openTime >= startTime && r.openTime <= endTime)
+  records = new Map<string, HistoricalCandleRecord>();
+  async upsert(records: HistoricalCandleRecord[]) {
+    for (const record of records) this.records.set(`${record.source}:${record.symbol}:${record.interval}:${record.openTime}`, record);
+  }
+  async list(symbol: string, interval: MarketInterval, source: string, startTime: number, endTime: number, limit: number) {
+    return [...this.records.values()].filter(r => r.symbol === symbol && r.interval === interval && r.source === source && r.openTime >= startTime && r.openTime <= endTime)
       .sort((a, b) => a.openTime - b.openTime).slice(0, limit);
   }
 }
-function provider(fetchCandles: HistoricalCandleProvider["fetchCandles"]): HistoricalCandleProvider {
-  return { id: "fixture", fetchCandles: vi.fn(fetchCandles) };
+function provider(fetchCandles: HistoricalCandleProvider["fetchCandles"], id = "fixture"): HistoricalCandleProvider {
+  return { id, fetchCandles: vi.fn(fetchCandles) };
 }
 describe("historical data ingestion", () => {
   it("paginates, stores decimal strings and reports contiguous data", async () => {
@@ -32,6 +34,23 @@ describe("historical data ingestion", () => {
     expect(result.quality.complete).toBe(true);
     expect((await service.query({ symbol: "BTCUSDT", interval: "1m", startTime: start, endTime: start + 2 * minute, limit: 10 }))[0].volume).toBe("10.25");
   });
+  it("keeps identical candle timestamps isolated by provider source", async () => {
+    const start = 1_700_000_000_000;
+    const store = new MemoryStore();
+    const binance = new HistoricalDataIngestionService(provider(async () => [candle(start)], "binance-spot"), store, () => start + 2 * minute);
+    const okx = new HistoricalDataIngestionService(provider(async () => [{ ...candle(start), close: "102" }], "okx-spot"), store, () => start + 2 * minute);
+    const range = { symbol: "BTCUSDT", interval: "1m" as const, startTime: start, endTime: start + minute };
+    await binance.ingest(range);
+    await okx.ingest(range);
+    const binanceRows = await binance.query(range);
+    const okxRows = await okx.query(range);
+    expect(store.records).toHaveProperty("size", 2);
+    expect(binanceRows[0].source).toBe("binance-spot");
+    expect(binanceRows[0].close).toBe("101");
+    expect(okxRows[0].source).toBe("okx-spot");
+    expect(okxRows[0].close).toBe("102");
+  });
+
   it("detects missing intervals", async () => {
     const start = 1_700_000_000_000;
     const p = provider(async () => [candle(start), candle(start + 2 * minute)]);
