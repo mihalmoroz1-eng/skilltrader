@@ -217,7 +217,7 @@ export const appRouter = router({
 
         let token: string;
         try {
-          token = await sdk.createAdminSessionToken(ENV.adminEmail);
+          token = await sdk.createAdminSessionToken(ENV.adminEmail, { mfaVerified: true });
           await resetAdminAccountLoginAttempts();
         } catch {
           console.error(JSON.stringify({ event: "admin_mfa_session_create_failed", timestamp: new Date().toISOString() }));

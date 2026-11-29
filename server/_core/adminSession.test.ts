@@ -40,6 +40,7 @@ describe("administrator session security", () => {
     };
     const testSdk = new SDKServer(undefined, store);
     const token = await testSdk.createAdminSessionToken("Admin@Example.com");
+    expect([...sessions.values()][0]?.mfaVerified).toBe(false);
     const verified = await jwtVerify(token, new TextEncoder().encode(secret), {
       algorithms: ["HS256"],
     });
@@ -52,6 +53,26 @@ describe("administrator session security", () => {
     expect(verified.payload.exp! - issuedAt).toBeLessThanOrEqual(ADMIN_SESSION_TTL_MS / 1_000);
     expect(verified.payload.exp! - issuedAt).toBeGreaterThan(ADMIN_SESSION_TTL_MS / 1_000 - 2);
     await expect(testSdk.verifySession(token)).resolves.toMatchObject({ role: "admin", email: "admin@example.com" });
+  });
+
+  it("marks a session as MFA-verified only when the caller confirms a completed challenge", async () => {
+    const secret = "test-session-secret-that-is-long-enough-48";
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_SESSION_SECRET", secret);
+    vi.stubEnv("MANUS_PROJECT_ID", "skilltrader-test");
+
+    const created: AdminSessionRecord[] = [];
+    const store: AdminSessionStore = {
+      async create(session) { created.push(session); },
+      async isActive() { return true; },
+      async revoke() {},
+    };
+    const testSdk = new SDKServer(undefined, store);
+
+    await testSdk.createAdminSessionToken("admin@example.com", { mfaVerified: true });
+
+    expect(created).toHaveLength(1);
+    expect(created[0]?.mfaVerified).toBe(true);
   });
 
   it("rejects older long-lived administrator tokens", async () => {

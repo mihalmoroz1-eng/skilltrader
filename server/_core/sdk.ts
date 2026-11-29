@@ -191,7 +191,10 @@ export class SDKServer {
     );
   }
 
-  async createAdminSessionToken(email: string): Promise<string> {
+  async createAdminSessionToken(
+    email: string,
+    options: { mfaVerified?: boolean } = {},
+  ): Promise<string> {
     const normalizedEmail = email.trim().toLowerCase();
     const openId = `admin_${createHash("sha256").update(normalizedEmail).digest("hex").slice(0, 48)}`;
     const now = Date.now();
@@ -209,6 +212,7 @@ export class SDKServer {
       email: normalizedEmail,
       expiresAt,
       createdAt: Math.floor(now / 1000),
+      mfaVerified: options.mfaVerified === true,
     });
     return token;
   }
