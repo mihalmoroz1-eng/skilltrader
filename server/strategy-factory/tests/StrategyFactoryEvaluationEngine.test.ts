@@ -77,6 +77,20 @@ describe("StrategyFactoryEvaluationEngine", () => {
     expect(result.baseline.runId).toMatch(/^[a-f0-9]{24}$/);
     expect(result.dataDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(result.walkForward.windows).toHaveLength(3);
+    const totalOutOfSampleTrades = result.walkForward.metrics.totalValidationTrades;
+    const capturedOutOfSampleReturns = result.walkForward.windows.reduce(
+      (sum, window) => sum + window.validation.tradeReturnsPct.length,
+      0,
+    );
+    expect(capturedOutOfSampleReturns).toBe(totalOutOfSampleTrades);
+    expect(result.costSensitivity.scenarios[0].medianOutOfSampleReturnPct)
+      .toBe(result.walkForward.metrics.medianValidationReturnPct);
+    expect(result.costSensitivity.scenarios[0].totalOutOfSampleTrades).toBe(totalOutOfSampleTrades);
+    expect(result.costSensitivity.scenarios.every(item =>
+      Number.isFinite(item.medianOutOfSampleReturnPct) &&
+      Number.isFinite(item.worstOutOfSampleDrawdownPct) &&
+      Number.isInteger(item.totalOutOfSampleTrades),
+    )).toBe(true);
     expect(result.walkForward.executionEligible).toBe(false);
     expect(result.benchmark.executionEligible).toBe(false);
     expect(result.costSensitivity.scenarios.map(item => item.multiplier)).toEqual([1, 1.5, 2]);
@@ -97,6 +111,7 @@ describe("StrategyFactoryEvaluationEngine", () => {
     expect(second.monteCarlo).toEqual(first.monteCarlo);
     if (first.monteCarlo.status === "completed") {
       expect(first.monteCarlo.simulations).toBe(1_000);
+      expect(first.monteCarlo.sampleTrades).toBe(totalOutOfSampleTrades);
       expect(first.monteCarlo.sampleTrades).toBeGreaterThanOrEqual(10);
       expect(first.monteCarlo.finalReturnPct.p05).not.toBeNull();
       expect(first.monteCarlo.maxDrawdownPct.p95).not.toBeNull();
