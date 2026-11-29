@@ -90,6 +90,22 @@ describe("Bybit Spot WebSocket provider", () => {
     vi.useRealTimers();
   });
 
+  it("times out when the socket opens but Bybit never acknowledges the subscription", async () => {
+    vi.useFakeTimers();
+    const sockets: FakeSocket[] = [];
+    const provider = new BybitSpotWebSocketProvider({
+      connectionTimeoutMs: 50,
+      socketFactory: () => { const socket = new FakeSocket(); sockets.push(socket); return socket; },
+    });
+    const connected = provider.connect({ exchange: "bybit", symbol: "BTCUSDT", interval: "1m" }, 1, vi.fn());
+    const rejected = expect(connected).rejects.toThrow("connection or subscription timed out");
+    sockets[0].open();
+    await vi.advanceTimersByTimeAsync(50);
+    await rejected;
+    expect(sockets[0].close).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it("rejects intervals that Bybit Spot does not publish", async () => {
     const provider = new BybitSpotWebSocketProvider({ socketFactory: () => new FakeSocket() });
     await expect(provider.connect({ exchange: "bybit", symbol: "BTCUSDT", interval: "3d" }, 1, vi.fn()))

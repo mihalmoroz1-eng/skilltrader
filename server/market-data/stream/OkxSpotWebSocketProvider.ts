@@ -159,7 +159,7 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
         }, this.heartbeatTimeoutMs);
       }, this.heartbeatIntervalMs);
     };
-    const process = (raw: string, socket: OkxSocket) => {
+    const process = (raw: string, socket: OkxSocket, onSubscribed: () => void) => {
       let message: unknown;
       try { message = JSON.parse(raw) as unknown; } catch { emit({ eventType: "status", status: "degraded", reason: "provider-error" }); return; }
       if (!message || typeof message !== "object") return;
@@ -178,6 +178,7 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
         return;
       }
       if (root.event === "subscribe") {
+        onSubscribed();
         if (!initialSettled) {
           initialSettled = true;
           resolveInitial(dispose);
@@ -193,7 +194,6 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       if (raw === "pong") {
         if (heartbeatTimeout) clearTimeout(heartbeatTimeout);
         heartbeatTimeout = null;
-        armHeartbeat(socket);
         return;
       }
       const arg = root.arg as Record<string, unknown> | undefined;
@@ -214,7 +214,6 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
           emit({ eventType: "status", status: "degraded", reason: "provider-error" });
         }
       }
-      armHeartbeat(socket);
     };
     const openSocket = (reconnect: boolean) => {
       if (disposed) return;
@@ -227,8 +226,9 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       }
       current = socket;
       let opened = false;
+      let subscriptionAcknowledged = false;
       const timeout = setTimeout(() => {
-        if (opened || disposed || current !== socket) return;
+        if (subscriptionAcknowledged || disposed || current !== socket) return;
         if (!initialSettled) {
           initialSettled = true;
           disposed = true;
@@ -244,14 +244,17 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       socket.onopen = () => {
         if (disposed || current !== socket) { try { socket.close(); } catch { /* ignore */ } return; }
         opened = true;
-        clearTimeout(timeout);
         socket.send(subscription);
-        armHeartbeat(socket);
       };
       socket.onmessage = event => {
         if (disposed || current !== socket || !opened) return;
         const raw = decode(event.data);
-        if (raw !== null) process(raw, socket);
+        if (raw !== null) process(raw, socket, () => {
+          subscriptionAcknowledged = true;
+          clearTimeout(timeout);
+          armHeartbeat(socket);
+        });
+        if (subscriptionAcknowledged) armHeartbeat(socket);
       };
       socket.onerror = () => { /* close event owns reconnect scheduling */ };
       socket.onclose = () => {

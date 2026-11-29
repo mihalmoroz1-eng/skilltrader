@@ -58,10 +58,10 @@ function nextOpenTime(openTime: number, interval: string): number | null {
   return Number.isSafeInteger(next) ? next : null;
 }
 
-function parseBybitCandle(value: unknown, interval: MarketInterval) {
+function parseBybitCandle(value: unknown, interval: MarketInterval, providerInterval: string) {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
-  if (typeof row.interval !== "string" || row.interval !== interval ||
+  if (typeof row.interval !== "string" || row.interval !== providerInterval ||
       typeof row.confirm !== "boolean") return null;
   const start = safeTimestamp(row.start);
   const end = safeTimestamp(row.end);
@@ -208,7 +208,7 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
       }, this.heartbeatIntervalMs);
     };
 
-    const processMessage = (raw: string, socket: BybitSocket) => {
+    const processMessage = (raw: string, socket: BybitSocket, onSubscribed: () => void) => {
       let message: unknown;
       try {
         message = JSON.parse(raw) as unknown;
@@ -227,6 +227,7 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
       }
       if (root.op === "subscribe") {
         if (root.success === true) {
+          onSubscribed();
           if (!initialSettled) {
             initialSettled = true;
             resolveInitial(dispose);
@@ -265,7 +266,7 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
       const sourceEventTime = safeTimestamp(root.ts);
       for (const value of root.data) {
         try {
-          const parsed = parseBybitCandle(value, key.interval);
+          const parsed = parseBybitCandle(value, key.interval, interval);
           if (!parsed) {
             emit({ eventType: "status", status: "degraded", reason: "provider-error" });
             continue;
@@ -308,9 +309,10 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
       }
       currentSocket = socket;
       let opened = false;
+      let subscriptionAcknowledged = false;
 
       const timeout = setTimeout(() => {
-        if (opened || disposed || currentSocket !== socket) return;
+        if (subscriptionAcknowledged || disposed || currentSocket !== socket) return;
         if (!initialSettled) {
           initialSettled = true;
           disposed = true;
@@ -337,11 +339,12 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
       socket.onmessage = event => {
         if (disposed || currentSocket !== socket || !opened) return;
         const raw = decode(event.data);
-        if (raw !== null) processMessage(raw, socket);
-        if (rootSubscriptionComplete()) {
+        if (raw !== null) processMessage(raw, socket, () => {
+          subscriptionAcknowledged = true;
           clearTimeout(timeout);
           armHeartbeat(socket);
-        }
+        });
+        if (subscriptionAcknowledged) armHeartbeat(socket);
       };
       socket.onerror = () => {
         // The close event owns reconnection scheduling.
@@ -360,10 +363,6 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
         scheduleReconnect();
       };
 
-      function rootSubscriptionComplete(): boolean {
-        // The stream only starts delivering candles after subscription acknowledgement.
-        return initialSettled;
-      }
       if (isReconnect) clearStableTimer();
     };
 
