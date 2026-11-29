@@ -152,35 +152,76 @@ class PaperRepository(
             closePositionWithinTransaction(
                 position,
                 parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена"),
-                "MANUAL"
+                "MANUAL",
+                parsePositiveDecimal(position.quantity, "Количество позиции")
             )
         }
     }
 
+    suspend fun closeDemoPositionPartially(positionId: Long, quantityText: String) =
+        withContext(Dispatchers.IO) {
+            require(positionId > 0) { "Некорректный идентификатор позиции." }
+            val requestedQuantity = parsePositiveDecimal(quantityText, "Количество частичного закрытия")
+            require(requestedQuantity.scale() <= 8) {
+                "Количество не должно содержать больше 8 знаков после запятой."
+            }
+            database.withTransaction {
+                val position = paperDao.findPosition(positionId)
+                    ?: throw IllegalArgumentException("PAPER-позиция не найдена.")
+                require(position.status == "OPEN") { "Эта PAPER-позиция уже закрыта." }
+                val openQuantity = parsePositiveDecimal(position.quantity, "Количество позиции")
+                require(requestedQuantity <= openQuantity) {
+                    "Нельзя закрыть больше количества, чем осталось в позиции."
+                }
+                val instrument = database.marketDao().findInstrument(position.symbol)
+                    ?: throw IllegalStateException("Текущая DEMO-цена инструмента недоступна.")
+                closePositionWithinTransaction(
+                    position,
+                    parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена"),
+                    "PARTIAL",
+                    requestedQuantity
+                )
+            }
+        }
+
     private suspend fun closePositionWithinTransaction(
         position: PaperPositionEntity,
         marketPrice: BigDecimal,
-        reason: String
+        reason: String,
+        quantityToClose: BigDecimal
     ) {
         val executionPrice = marketPrice.multiply(SELL_EXECUTION_FACTOR)
-        val quantity = parsePositiveDecimal(position.quantity, "Количество позиции")
+        val openQuantity = parsePositiveDecimal(position.quantity, "Количество позиции")
+        require(quantityToClose > BigDecimal.ZERO && quantityToClose <= openQuantity) {
+            "Количество закрытия должно быть больше нуля и не превышать остаток позиции."
+        }
+        val remainingQuantity = openQuantity.subtract(quantityToClose).stripTrailingZeros()
         val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа с издержками")
-        val proceeds = executionPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
-        val realizedPnl = executionPrice.subtract(entryPrice).multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+        val proceeds = executionPrice.multiply(quantityToClose).setScale(2, RoundingMode.HALF_UP)
+        val fillPnl = executionPrice.subtract(entryPrice).multiply(quantityToClose).setScale(2, RoundingMode.HALF_UP)
+        val accumulatedPnl = (position.realizedPnl?.let(::BigDecimal) ?: BigDecimal.ZERO)
+            .add(fillPnl).setScale(2, RoundingMode.HALF_UP)
         val currentAccount = paperDao.findAccount()
             ?: throw IllegalStateException("PAPER-счёт не найден.")
         val updatedCash = BigDecimal(currentAccount.cashBalance).add(proceeds).setScale(2, RoundingMode.HALF_UP)
+        val fullyClosed = remainingQuantity.compareTo(BigDecimal.ZERO) == 0
         val now = System.currentTimeMillis()
         paperDao.updatePosition(position.copy(
-            status = "CLOSED",
+            quantity = if (fullyClosed) position.quantity else remainingQuantity.toPlainString(),
+            status = if (fullyClosed) "CLOSED" else "OPEN",
             exitPrice = executionPrice.stripTrailingZeros().toPlainString(),
-            realizedPnl = realizedPnl.toPlainString(),
-            closedAt = now
+            realizedPnl = accumulatedPnl.toPlainString(),
+            closedAt = if (fullyClosed) now else null
         ))
         paperDao.updateCashBalance(updatedCash.toPlainString())
         paperDao.insertEvent(PaperEventEntity(
-            eventType = "PAPER_CLOSE",
-            summary = "Закрыта DEMO-позиция " + position.symbol + " (" + reason + "); PnL: " + realizedPnl + " USD.",
+            eventType = if (fullyClosed) "PAPER_CLOSE" else "PAPER_PARTIAL_CLOSE",
+            summary = (if (fullyClosed) "Закрыта" else "Частично закрыта") +
+                " DEMO-позиция " + position.symbol + " (" + reason + "); закрыто: " +
+                quantityToClose.stripTrailingZeros().toPlainString() + "; остаток: " +
+                (if (fullyClosed) "0" else remainingQuantity.toPlainString()) +
+                "; PnL сделки: " + fillPnl.toPlainString() + " USD; PnL накопленный: " +
+                accumulatedPnl.toPlainString() + " USD.",
             occurredAt = now
         ))
     }
