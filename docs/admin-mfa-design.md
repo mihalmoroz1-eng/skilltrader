@@ -1,0 +1,75 @@
+# Owner MFA design — TOTP and recovery
+
+Status: design approved for implementation planning; not implemented  
+Branch: feature/market-data-intelligence  
+Decision date: 2026-11-29
+
+## Goal and scope
+
+Add a second factor to the existing single-owner administrator login. The first hosted release remains one-owner only: no registration, invitations, additional users, or public beta. This design does not authorize hosting, database provisioning, migrations, deployment, online Android, or paid services.
+
+## Authentication flow
+
+1. Owner submits the configured email and password.
+2. Server verifies the existing scrypt password hash and shared account-wide login throttle.
+3. If MFA is enabled, server issues only a short-lived, narrowly scoped MFA challenge (not an application/admin session). Challenge lifetime: 5 minutes; one use; bound to the configured owner identity and stored server-side.
+4. Owner submits a six-digit TOTP code. Server verifies RFC 6238 using HMAC-SHA1, 30-second time steps, and a small clock-skew window of current step ±1. A matched time step cannot be replayed.
+5. Only after successful second-factor verification does the server create the existing database-backed admin session and set the HttpOnly cookie.
+6. If MFA is not yet enrolled, first enrollment must use a separate short-lived setup state. It must not grant access to workspace, PAPER, metrics, or streaming routes. Enrollment becomes active only after the owner confirms a valid TOTP code.
+
+Do not reuse the existing full admin JWT as an MFA challenge. Challenge state must be separate from admin_sessions and must never satisfy protectedProcedure or admin HTTP middleware.
+
+## TOTP secret protection
+
+- Generate at least 160 random bits using Node.js crypto.
+- Encrypt the TOTP secret at rest with AES-256-GCM using a dedicated 32-byte ADMIN_MFA_ENCRYPTION_KEY, independent from AUTH_SESSION_SECRET.
+- Store a fresh random 12-byte nonce and the authentication tag with the ciphertext. Authenticate a fixed application-purpose string as AAD.
+- Never store the raw TOTP secret in plaintext in MySQL, logs, URLs, analytics, GitHub Actions artifacts, or client storage.
+- Show the provisioning URI/QR only during enrollment; do not persist it in browser storage. The UI should also offer a one-time manual setup key.
+- If the encryption key is missing or invalid, MFA enrollment and verification must fail closed; do not silently disable MFA.
+
+## Recovery codes
+
+- Generate 10 independent cryptographically random codes with at least 128 bits of entropy each.
+- Display the codes exactly once after enrollment. Do not email them or store plaintext copies.
+- Store only SHA-256 hashes of the high-entropy codes. A successful recovery-code use must atomically mark that code consumed before issuing an admin session.
+- Do not provide an email-based reset or security-question bypass. Recovery requires one unused recovery code.
+- If all recovery codes are lost, recovery is an explicit operator-assisted process: take a verified backup, stop the application, use a documented database maintenance procedure to clear MFA state, rotate the encryption key if compromise is suspected, and force a fresh enrollment. Never add a public reset endpoint.
+
+## Persistence and migration
+
+A dedicated migration should add one owner MFA record (owner email, encrypted secret, nonce, tag, enabled timestamp, last accepted TOTP step, created/updated timestamps) and a recovery-code table (hashed code, consumed timestamp, created timestamp). Enforce one active owner MFA record and unique recovery-code hashes. The schema must support atomic one-time consumption and replay prevention.
+
+The migration must be registered in Drizzle and covered by schema/store tests. It must not be applied to a real database as part of code implementation. Application requires a separately approved staging database, verified backup/restore test, and explicit owner approval.
+
+## Abuse controls and audit
+
+- Reuse the shared MySQL-backed account-wide login throttle, but add a separate shared MFA verification budget to prevent repeated OTP guessing.
+- Apply generic authentication errors so the login UI does not disclose whether the password, TOTP, or recovery code was wrong.
+- Log only event type, timestamp, and coarse outcome. Never log codes, recovery tokens, encrypted/plaintext secrets, or provisioning URIs.
+- Ensure MFA challenges expire, are one-time, are invalidated on successful use, and cannot be used from a different owner identity.
+- Add regression tests for wrong/expired/replayed challenges, TOTP clock skew boundaries, TOTP step replay, recovery-code single-use under concurrent requests, encryption-key failure, database failure, and assurance that challenge tokens cannot access protected routes.
+
+## UI requirements
+
+- Login screen: password step followed by a dedicated six-digit MFA prompt.
+- Enrollment screen: setup key, QR code generated locally in the browser, confirmation field, and explicit warning to save recovery codes.
+- Owner settings: MFA enabled/disabled status, regenerate recovery codes (requires current password + TOTP), and rotate MFA (requires current factor or recovery code).
+- No session inventory UI is part of the MFA implementation; track it separately.
+- Do not put TOTP/recovery values in query strings, localStorage, analytics, or application logs.
+
+## Acceptance gates
+
+- [ ] RFC 6238 test vectors pass.
+- [ ] Encryption/decryption round-trip and tamper detection tests pass.
+- [ ] Password-only login cannot obtain an admin session once MFA is enabled.
+- [ ] MFA challenge is short-lived, one-time, owner-bound, and cannot authorize protected procedures.
+- [ ] TOTP replay and recovery-code replay are rejected, including concurrent requests.
+- [ ] Shared MFA throttling works across application instances and fails closed.
+- [ ] UI enrollment, login, recovery, rotation, and logout flows pass automated tests.
+- [ ] CI passes on supported Node versions, secret scanning, Docker smoke, and offline Android build.
+- [ ] Staging verification is performed only after separately approved hosting/database setup and migration approval.
+
+## Explicit non-actions
+
+No MFA secret, recovery code, or encryption key was generated. No environment secret was read or changed. No database was provisioned or migrated. No hosting, deployment, publication, merge, or trading action was performed.
