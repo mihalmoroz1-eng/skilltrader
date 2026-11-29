@@ -67,7 +67,7 @@ describe("StrategyFactoryAgent", () => {
   it("parses DeepSeek strategy output after discarding its reasoning block", async () => {
     const call = vi.fn(async () => ({
       ...modelResult(goodSpec),
-      choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\\n" + JSON.stringify(goodSpec) }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\n" + JSON.stringify(goodSpec) }, finish_reason: "stop" }],
       model: "deepseek-r1:8b",
     }));
     const agent = new StrategyFactoryAgent(call, () => now);
