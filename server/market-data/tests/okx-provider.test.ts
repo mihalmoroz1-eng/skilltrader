@@ -36,6 +36,26 @@ describe("OKX Spot public provider", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+
+  it("paginates requests above the OKX 300-candle page limit", async () => {
+    const base = 1_700_000_000_000;
+    const makeRow = (timestamp: number) => [String(timestamp), "100", "105", "99", "103", "1", "1", "100", "1"];
+    const firstPage = Array.from({ length: 300 }, (_, index) => makeRow(base - index * 60_000));
+    const secondPage = Array.from({ length: 50 }, (_, index) => makeRow(base - (300 + index) * 60_000));
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "0", data: firstPage }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "0", data: secondPage }), { status: 200 }));
+    const provider = new OkxSpotProvider(request as typeof fetch);
+    const candles = await provider.fetchCandles("BTCUSDT", "1m", 350);
+    expect(candles).toHaveLength(350);
+    expect(candles[0].openTime).toBe(base - 349 * 60_000);
+    expect(candles[349].openTime).toBe(base);
+    expect(request).toHaveBeenCalledTimes(2);
+    const secondUrl = new URL(String(request.mock.calls[1][0]));
+    expect(secondUrl.searchParams.get("limit")).toBe("50");
+    expect(secondUrl.searchParams.get("after")).toBe(String(base - 299 * 60_000));
+  });
+
   it("maps OKX rate limit response codes", async () => {
     const provider = new OkxSpotProvider(
       vi.fn(async () => new Response(JSON.stringify({ code: "50011", msg: "rate limit", data: [] }), { status: 200 })) as typeof fetch,
