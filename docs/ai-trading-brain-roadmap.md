@@ -25,7 +25,7 @@ This is not an autonomous live-trading bot. AI agents never receive exchange tra
 | Agent registry | Implemented | Immutable role IDs, prompt version, permitted input scope, output contract, timeout, one-call budget and explicit authority restrictions in `shared/agentRegistry.ts`. |
 | Run-scoped mission lifecycle | Implemented for Market Intelligence | State machine, attempt limits, safe failure codes and per-run mission summaries in `shared/agentMissions.ts`; the UI shows successful missions for the current request only. |
 | Persistent mission queue and journal | Not implemented | No durable queue, background worker, cross-request cancellation or persisted failure journal exists. |
-| AI Strategy Factory | Not implemented | No guarded AI-to-strategy-spec-to-test pipeline exists yet. |
+| AI Strategy Factory | Implemented for research-only evaluation | Guarded Strategy Author, strict four-template spec compiler, OOS Walk-Forward, benchmark, cost stress and Monte Carlo; cross-template parameter robustness and persistent catalog remain open. |
 | ML retraining and model drift governance | Not implemented | No production training, calibration or drift-monitoring pipeline is connected. |
 | Owner-only hosted release and Android online | Gated | Hosting, DB migrations, staging auth, CORS/WebView and deployment approvals remain open. |
 
@@ -64,9 +64,21 @@ Still outstanding in Phase 1: a persistent queue, a durable agent journal, true 
 - [x] Keep Market Intelligence and deterministic Signal Validation separate.
 - [x] Require manual owner action before a candidate enters the PAPER approval lifecycle.
 - [ ] Add explicit candidate expiry and revalidation against a fresh market snapshot.
-- [ ] Add multi-timeframe evidence alignment and conflict handling without averaging away contradictions.
+- [x] Add deterministic higher-timeframe evidence alignment. The server selects confirmation intervals (15m → 1h + 4h), validates freshness and candle quality, and blocks conflicts or insufficient evidence before PAPER review.
 - [ ] Add a full signal lifecycle history: created, validated, accepted, dismissed, expired, superseded, PAPER-opened and closed.
 - [ ] Show the reason for every rejected or inconclusive candidate.
+
+#### Multi-timeframe delivery — 2026-11-29
+
+The MTF gate is integrated into the owner-only Market Intelligence route. Confirmation data is fetched from public Binance Spot candles; the server, not the client, chooses the higher intervals. For a 15m primary analysis the gate checks 1h and 4h independently. Every confirmation requires fresh, ready, gap-free data with at least 50 closed candles and closed-candle EMA20/EMA50/MACD evidence. A contradictory higher timeframe rejects the candidate; neutral, stale, incomplete or missing evidence produces an inconclusive result. The UI shows the per-timeframe direction, data quality, age and digest. No additional LLM calls are made. The final candidate identifier and validation digest bind the higher-timeframe evidence.
+
+Verified HEAD: `918920d649199309cd5d5d35c15507e9b0838346`.
+- CI: Node 22 + Node 24 type checks and production builds passed; 84 test files / 514 tests passed on Node 22; the Node 24 V8 coverage run passed. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46282975571
+- Docker Image Smoke: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46282975676
+- Secret Scanning: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46282975640
+- Android Offline Demo APK on this SHA is still running and is not included in the verification claim.
+
+Still open: explicit expiry/revalidation against a fresh snapshot at review time, complete durable signal lifecycle history and a full reason UX for all rejected/inconclusive paths. No DB migrations or deployment were performed.
 
 Acceptance: candidates are reproducible from their source data and ruleset version; expired signals cannot be accepted; the server rejects client-created or altered candidates.
 
