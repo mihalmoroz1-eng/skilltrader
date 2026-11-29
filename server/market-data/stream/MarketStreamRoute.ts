@@ -73,14 +73,14 @@ export function createMarketStreamHandler(
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
-    session.send(": connected\\n\\n");
+    session.send(": connected\n\n");
 
     heartbeat = setInterval(() => {
-      session.send(": keepalive\\n\\n");
+      session.send(": keepalive\n\n");
     }, 20_000);
 
     const sendEvent = (event: MarketStreamEvent) => {
-      session.send("event: " + event.eventType + "\\ndata: " + JSON.stringify(event) + "\\n\\n");
+      session.send("event: " + event.eventType + "\ndata: " + JSON.stringify(event) + "\n\n");
     };
 
     try {
@@ -90,7 +90,7 @@ export function createMarketStreamHandler(
       session.setUnsubscribe(stop);
     } catch {
       if (!session.isClosed) {
-        session.send("event: stream-error\\ndata: " + JSON.stringify({ message: "Market data stream is temporarily unavailable" }) + "\\n\\n");
+        session.send("event: stream-error\ndata: " + JSON.stringify({ message: "Market data stream is temporarily unavailable" }) + "\n\n");
         session.close();
         res.end();
       }
