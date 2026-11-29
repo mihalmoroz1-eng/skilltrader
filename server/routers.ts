@@ -70,6 +70,13 @@ import { PaperExecutionError } from "./paper-execution/core/PaperExecutionEngine
 import { BinanceUsdMInstrumentRulesProvider } from "./paper-execution/providers/BinanceUsdMInstrumentRulesProvider";
 import { marketRegimeRequestSchema } from "@shared/marketRegime";
 import { runMarketRegimeAnalysis, MarketRegimeInputError } from "./market-regime/core/MarketRegimeEngine";
+import {
+  agentMemoryArchiveSchema,
+  agentMemoryCreateSchema,
+  agentMemoryListSchema,
+  agentMissionListSchema,
+} from "@shared/agentMemory";
+import { agentBrainStore } from "./agent-control/AgentBrainStore";
 
 
 const marketDataService = new MarketDataService(new BinanceSpotProvider());
@@ -344,6 +351,92 @@ export const appRouter = router({
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подтвердить MFA. Повторите попытку." });
         }
       }),
+  }),
+
+  agentBrain: router({
+    missions: router({
+      list: adminProcedure
+        .input(agentMissionListSchema)
+        .query(async ({ ctx, input }) => {
+          try {
+            return await agentBrainStore.listMissions(ctx.user.openId, input);
+          } catch (error) {
+            console.error("[AI Brain] Mission history unavailable", error instanceof Error ? error.name : "unknown");
+            throw new TRPCError({
+              code: "SERVICE_UNAVAILABLE",
+              message: "Журнал миссий недоступен. Проверьте подключение БД и применение миграции 0011.",
+            });
+          }
+        }),
+    }),
+    memory: router({
+      list: adminProcedure
+        .input(agentMemoryListSchema)
+        .query(async ({ ctx, input }) => {
+          try {
+            return await agentBrainStore.listMemory(ctx.user.openId, input);
+          } catch (error) {
+            console.error("[AI Brain] Memory list unavailable", error instanceof Error ? error.name : "unknown");
+            throw new TRPCError({
+              code: "SERVICE_UNAVAILABLE",
+              message: "Память AI Brain недоступна. Проверьте БД и миграцию 0011.",
+            });
+          }
+        }),
+      create: adminProcedure
+        .input(agentMemoryCreateSchema)
+        .mutation(async ({ ctx, input }) => {
+          try {
+            return await agentBrainStore.createMemory(ctx.user.openId, input);
+          } catch (error) {
+            console.error("[AI Brain] Memory write failed", error instanceof Error ? error.name : "unknown");
+            throw new TRPCError({
+              code: "SERVICE_UNAVAILABLE",
+              message: "Не удалось сохранить память AI Brain. Проверьте БД и миграцию 0011.",
+            });
+          }
+        }),
+      archive: adminProcedure
+        .input(agentMemoryArchiveSchema)
+        .mutation(async ({ ctx, input }) => {
+          try {
+            const archived = await agentBrainStore.archiveMemory(ctx.user.openId, input.memoryId);
+            if (!archived) {
+              throw new TRPCError({ code: "NOT_FOUND", message: "Запись памяти не найдена или уже архивирована." });
+            }
+            return { success: true as const };
+          } catch (error) {
+            if (error instanceof TRPCError) throw error;
+            console.error("[AI Brain] Memory archive failed", error instanceof Error ? error.name : "unknown");
+            throw new TRPCError({
+              code: "SERVICE_UNAVAILABLE",
+              message: "Не удалось архивировать запись памяти AI Brain.",
+            });
+          }
+        }),
+      retrieveContext: adminProcedure
+        .input(z.object({
+          agentId: z.enum(["market", "strategy", "risk", "critic", "bull", "bear", "research", "strategy_author"]),
+          query: z.string().trim().min(2).max(120),
+          limit: z.number().int().min(1).max(20).default(8),
+        }).strict())
+        .query(async ({ ctx, input }) => {
+          try {
+            return await agentBrainStore.retrieveContext(
+              ctx.user.openId,
+              input.agentId,
+              input.query,
+              input.limit,
+            );
+          } catch (error) {
+            console.error("[AI Brain] Memory retrieval failed", error instanceof Error ? error.name : "unknown");
+            throw new TRPCError({
+              code: "SERVICE_UNAVAILABLE",
+              message: "Не удалось получить контекст из памяти AI Brain.",
+            });
+          }
+        }),
+    }),
   }),
 
   paper: router({
