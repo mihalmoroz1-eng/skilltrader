@@ -52,6 +52,8 @@
 
 ## Аудит и исправления 2026-11-29
 
+- [x] PAPER provenance CI validation: GitHub Actions run `46247313249` passed on Node 22 and Node 24; Secret Scanning run `46247313230` passed. Latest implementation commit: `6db2f41634208b3719eecaf4cc5c6f0a38f28e24`.
+
 - [x] Офлайн Android demo больше не запускает корневой запрос `auth.me`: `AuthGate` пропускает серверную авторизацию при `VITE_APP_MODE=android-demo`.
 - [x] Удалён заранее заполненный адрес администратора из формы входа.
 - [x] Исправлено ожидаемое имя Android applicationId в instrumented smoke test: `com.skilltrader.demo`. Сам тест на устройстве ещё не запускался.
@@ -62,7 +64,7 @@
 - [x] Добавлен UI-переключатель Binance Spot / OKX Spot для live-панели. Источник технического анализа меняется вместе с выбором биржи.
 - [x] Реализован публичный read-only Bybit Spot adapter: V5 `/v5/market/kline`, `category=spot`, нормализация OHLCV, проверка envelope/decimal/timestamp, timeout/retry и ограничение ответа; поддерживаемые интервалы отображаются в общий контракт, неподдерживаемые отклоняются до сетевого запроса. Добавлены provider/normalizer/router/schema tests.
 - [x] Реализован публичный read-only KuCoin Spot adapter с общей нормализацией, пагинацией по временным окнам, дедупликацией граничных свечей и тестами.
-- [ ] Привязать exchange/provider к PAPER signal reviews и positions, чтобы источник сигнала, правила инструмента и цена исполнения не смешивались.
+- [x] PAPER source lineage: signal reviews now retain the market-data provider; virtual positions separately persist market-data, execution mark-price and instrument-rule provider IDs. PAPER UI displays all three sources. Legacy rows receive explicit Binance defaults. Migration `0005_paper_market_provenance.sql` is registered but has NOT been applied to a live database.
 - [ ] Спроектировать WebSocket/streaming, reconnect, sequence-gap handling и stale-data status; текущая live-панель использует polling.
 - [ ] Выбрать окончательный Android applicationId до первой публикации; текущий идентификатор содержит `.demo`.
 - [ ] Защитить `main` правилами GitHub и обязательными checks/review; API GitHub сейчас возвращает `protected=false` и не показывает required status checks.
