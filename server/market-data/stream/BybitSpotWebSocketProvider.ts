@@ -1,4 +1,5 @@
 import { normalizeBybitKlines } from "../core/BybitMarketDataNormalizer";
+import type { MarketInterval } from "../core/MarketDataTypes";
 import type { MarketStreamKey, MarketStreamPayload, MarketStreamProvider } from "./MarketStreamTypes";
 
 type BybitSocket = {
@@ -57,7 +58,7 @@ function nextOpenTime(openTime: number, interval: string): number | null {
   return Number.isSafeInteger(next) ? next : null;
 }
 
-function parseBybitCandle(value: unknown, interval: string) {
+function parseBybitCandle(value: unknown, interval: MarketInterval) {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   if (typeof row.interval !== "string" || row.interval !== interval ||
@@ -67,7 +68,7 @@ function parseBybitCandle(value: unknown, interval: string) {
   if (start === null || end === null || end < start) return null;
   const normalized = normalizeBybitKlines([[
     String(start), row.open, row.high, row.low, row.close, row.volume, row.turnover,
-  ]], interval as never)[0];
+  ]], interval)[0];
   if (!normalized || normalized.closeTime !== end) return null;
   return { candle: normalized, isFinal: row.confirm };
 }
@@ -264,7 +265,7 @@ export class BybitSpotWebSocketProvider implements MarketStreamProvider {
       const sourceEventTime = safeTimestamp(root.ts);
       for (const value of root.data) {
         try {
-          const parsed = parseBybitCandle(value, interval);
+          const parsed = parseBybitCandle(value, key.interval);
           if (!parsed) {
             emit({ eventType: "status", status: "degraded", reason: "provider-error" });
             continue;
