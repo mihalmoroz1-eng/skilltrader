@@ -80,4 +80,39 @@ describe("shared administrator account login limiter", () => {
     await expect(limiter.consume()).rejects.toThrow("database unavailable");
     await expect(limiter.reset()).rejects.toThrow("database unavailable");
   });
+  it("isolates MFA verification attempts from the password-login bucket", async () => {
+    let now = 5_000;
+    const sharedStore = createSharedTestStore();
+    const accountLimiter = createAdminAccountLoginLimiter(sharedStore, {
+      maxAttempts: 2,
+      now: () => now,
+    });
+    const mfaLimiter = createAdminAccountLoginLimiter(sharedStore, {
+      bucketKey: "administrator-mfa",
+      maxAttempts: 2,
+      now: () => now,
+    });
+
+    await expect(accountLimiter.consume()).resolves.toBe(true);
+    await expect(accountLimiter.consume()).resolves.toBe(true);
+    await expect(accountLimiter.consume()).resolves.toBe(false);
+
+    await expect(mfaLimiter.consume()).resolves.toBe(true);
+    await expect(mfaLimiter.consume()).resolves.toBe(true);
+    await expect(mfaLimiter.consume()).resolves.toBe(false);
+
+    await mfaLimiter.reset();
+    await expect(mfaLimiter.consume()).resolves.toBe(true);
+    await expect(accountLimiter.consume()).resolves.toBe(false);
+  });
+
+  it("rejects invalid bucket identifiers before touching the store", () => {
+    expect(() => createAdminAccountLoginLimiter(createSharedTestStore(), {
+      bucketKey: "administrator:mfa",
+    })).toThrow("Invalid administrator attempt limiter configuration");
+    expect(() => createAdminAccountLoginLimiter(createSharedTestStore(), {
+      bucketKey: "x".repeat(65),
+    })).toThrow("Invalid administrator attempt limiter configuration");
+  });
+
 });
