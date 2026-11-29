@@ -1,10 +1,6 @@
 import { ADMIN_SESSION_TTL_MS, COOKIE_NAME } from "@shared/const";
 import { z } from "zod";
-import {
-  verifyAdminCredentials,
-  consumeAdminLoginAttempt,
-  resetAdminLoginAttempts,
-} from "./_core/adminAuth";
+import { verifyAdminCredentials } from "./_core/adminAuth";
 import {
   consumeAdminAccountLoginAttempt,
   resetAdminAccountLoginAttempts,
@@ -97,13 +93,8 @@ export const appRouter = router({
         password: z.string().min(1).max(256),
       }))
       .mutation(async ({ ctx, input }) => {
-        const ipKey = `ip:${ctx.req.ip || "unknown"}`;
-        // There is one configured administrator. Use a fixed account bucket so
-        // attackers cannot evade it by cycling arbitrary email addresses.
-        const withinIpLimit = consumeAdminLoginAttempt(ipKey);
-        if (!withinIpLimit) {
-          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
-        }
+        // One owner identity means a shared account-wide bucket is stronger
+        // and more predictable than per-process IP buckets.
         let withinAccountLimit: boolean;
         try {
           withinAccountLimit = await consumeAdminAccountLoginAttempt();
@@ -141,7 +132,6 @@ export const appRouter = router({
             message: "Вход временно недоступен: не удалось обновить состояние ограничителя.",
           });
         }
-        resetAdminLoginAttempts(ipKey);
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: ADMIN_SESSION_TTL_MS,
