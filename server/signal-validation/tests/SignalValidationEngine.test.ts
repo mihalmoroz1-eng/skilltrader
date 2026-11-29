@@ -98,6 +98,8 @@ describe("deterministic signal validation engine", () => {
     expect(result.executionEligible).toBe(false);
     expect(result.requiresSeparateAccountRiskEngine).toBe(true);
     expect(result.manualReviewOnly).toBe(true);
+    expect(result.provenance.marketDataSource).toBe("binance-spot");
+    expect(result.candidate?.marketDataSource).toBe("binance-spot");
     expect(result.provenance.validationDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
