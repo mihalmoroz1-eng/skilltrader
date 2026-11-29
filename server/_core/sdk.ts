@@ -1,11 +1,12 @@
 import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, ADMIN_SESSION_TTL_MS, decodeOAuthState } from "@shared/const";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/schema";
+import { databaseAdminSessionStore, type AdminSessionStore } from "../adminSessions";
 import { ENV } from "./env";
 import type {
   ExchangeTokenRequest,
@@ -24,6 +25,7 @@ export type SessionPayload = {
   name: string;
   email?: string;
   role?: "admin";
+  jti?: string;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -83,7 +85,7 @@ const createOAuthHttpClient = (): AxiosInstance =>
     timeout: AXIOS_TIMEOUT_MS,
   });
 
-class SDKServer {
+export class SDKServer {
   private readonly client: AxiosInstance;
   private readonly oauthService: OAuthService;
 
@@ -189,11 +191,57 @@ class SDKServer {
   async createAdminSessionToken(email: string): Promise<string> {
     const normalizedEmail = email.trim().toLowerCase();
     const openId = `admin_${createHash("sha256").update(normalizedEmail).digest("hex").slice(0, 48)}`;
-    return this.signSessionWithSecret(
-      { openId, appId: ENV.appId, name: "Administrator", email: normalizedEmail, role: "admin" },
+    const now = Date.now();
+    const jti = randomUUID();
+    const expiresAt = Math.floor((now + ADMIN_SESSION_TTL_MS) / 1000);
+    const token = await this.signSessionWithSecret(
+      { openId, appId: ENV.appId, name: "Administrator", email: normalizedEmail, role: "admin", jti },
       { expiresInMs: ADMIN_SESSION_TTL_MS },
       this.getAdminSessionSecret(),
     );
+    // Persist before returning the token. If storage is unavailable, login fails
+    // closed and no usable session is issued.
+    await this.adminSessionStore.create({
+      id: jti,
+      email: normalizedEmail,
+      expiresAt,
+      createdAt: Math.floor(now / 1000),
+    });
+    return token;
+  }
+
+  async revokeAdminSessionFromRequest(req: Request): Promise<boolean> {
+    const token = this.parseCookies(req.headers.cookie).get(COOKIE_NAME);
+    if (!token) return false;
+
+    let payload: Record<string, unknown>;
+    try {
+      const verified = await jwtVerify(token, this.getAdminSessionSecret(), {
+        algorithms: ["HS256"],
+      });
+      payload = verified.payload as Record<string, unknown>;
+    } catch {
+      return false;
+    }
+
+    const jti = payload.jti;
+    const email = payload.email;
+    if (
+      payload.role !== "admin" ||
+      !isNonEmptyString(jti) ||
+      !isNonEmptyString(email) ||
+      email.trim().toLowerCase() !== ENV.adminEmail.trim().toLowerCase() ||
+      !isNonEmptyString(payload.openId) ||
+      !payload.openId.startsWith("admin_") ||
+      payload.appId !== ENV.appId
+    ) {
+      return false;
+    }
+
+    // Storage errors intentionally propagate so logout cannot claim that a
+    // server-side revocation succeeded when it did not.
+    await this.adminSessionStore.revoke(jti, Math.floor(Date.now() / 1000));
+    return true;
   }
 
   async signSession(
@@ -249,7 +297,7 @@ class SDKServer {
         const { payload } = await jwtVerify(cookieValue, new TextEncoder().encode(candidate.secret), {
           algorithms: ["HS256"],
         });
-        const { openId, appId, name, email, role, iat, exp } = payload as Record<string, unknown>;
+        const { openId, appId, name, email, role, iat, exp, jti } = payload as Record<string, unknown>;
 
         if (
           !isNonEmptyString(openId) ||
@@ -269,11 +317,17 @@ class SDKServer {
             candidate.kind !== "admin" ||
             !openId.startsWith("admin_") ||
             !isNonEmptyString(email) ||
+            !isNonEmptyString(jti) ||
             !Number.isSafeInteger(iat) ||
             !Number.isSafeInteger(exp) ||
             (exp as number) <= (iat as number) ||
             ((exp as number) - (iat as number)) * 1000 > ADMIN_SESSION_TTL_MS
           ) {
+            return null;
+          }
+          // Database lookup on every admin request makes logout revocation
+          // effective across server instances. Any storage error fails closed.
+          if (!(await this.adminSessionStore.isActive(jti as string, Math.floor(Date.now() / 1000)))) {
             return null;
           }
         }
