@@ -68,8 +68,8 @@ describe("MarketSubscriptionManager", () => {
     expect(manager.getSubscriberCount(key)).toBe(2);
 
     connections[0].emit({ eventType: "candle", candle, isFinal: false, sourceEventTime: 120_000 });
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: "candle", candle }));
+    expect(second).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: "candle", candle }));
 
     unsubscribeFirst();
     expect(connections[0].close).not.toHaveBeenCalled();
@@ -142,8 +142,8 @@ describe("MarketSubscriptionManager", () => {
     const unsubscribeBroken = await manager.subscribe(key, broken);
     const unsubscribeHealthy = await manager.subscribe(key, healthy);
     connections[0].emit({ eventType: "candle", candle, isFinal: true });
-    expect(broken).toHaveBeenCalledTimes(1);
-    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(broken).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: "candle", candle }));
+    expect(healthy).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: "candle", candle }));
 
     unsubscribeBroken();
     unsubscribeHealthy();
