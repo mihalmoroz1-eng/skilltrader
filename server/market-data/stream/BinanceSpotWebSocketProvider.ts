@@ -182,17 +182,23 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
       const candleData = kline as Record<string, unknown>;
       if (candleData.s !== key.symbol || candleData.i !== key.interval) return;
 
-      const normalized = normalizeBinanceKlines([[
-        candleData.t,
-        candleData.o,
-        candleData.h,
-        candleData.l,
-        candleData.c,
-        candleData.v,
-        candleData.T,
-        candleData.q,
-        candleData.n,
-      ]])[0];
+      let normalized;
+      try {
+        normalized = normalizeBinanceKlines([[
+          candleData.t,
+          candleData.o,
+          candleData.h,
+          candleData.l,
+          candleData.c,
+          candleData.v,
+          candleData.T,
+          candleData.q,
+          candleData.n,
+        ]])[0];
+      } catch {
+        emit({ eventType: "status", status: "degraded", reason: "provider-error" });
+        return;
+      }
 
       if (!normalized || ![normalized.open, normalized.high, normalized.low, normalized.close, normalized.volume, normalized.quoteVolume].every(value => DECIMAL.test(value))) return;
 
@@ -238,11 +244,18 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
       let opened = false;
       const timeout = setTimeout(() => {
         if (opened || disposed || currentSocket !== socket) return;
-        try { socket.close(); } catch { /* Ignore handshake timeout close errors. */ }
         if (!initialSettled) {
           initialSettled = true;
+          disposed = true;
+          currentSocket = null;
+          socket.onopen = null;
+          socket.onmessage = null;
+          socket.onerror = null;
+          socket.onclose = null;
+          try { socket.close(); } catch { /* Ignore handshake timeout close errors. */ }
           rejectInitial(new Error("Binance WebSocket connection timed out"));
         } else {
+          try { socket.close(); } catch { /* Ignore reconnect timeout close errors. */ }
           scheduleReconnect();
         }
       }, this.initialConnectionTimeoutMs);
