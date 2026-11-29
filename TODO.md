@@ -60,9 +60,13 @@
 - [x] Исторические свечи и Futures order-book snapshots разделены по `source`: обновлены unique/range indexes, запросы и проверки провайдера; миграция `0004_source_scoped_historical_data.sql` зарегистрирована в Drizzle journal. Миграция ещё не применена к реальной базе.
 - [x] Добавлен публичный read-only OKX Spot adapter (`okx-spot`) с общей нормализацией, пагинацией до 1000 свечей, ограничением размера ответа, retry policy и тестами.
 - [x] Добавлен UI-переключатель Binance Spot / OKX Spot для live-панели. Источник технического анализа меняется вместе с выбором биржи.
-- [ ] Реализовать публичные read-only адаптеры Bybit и KuCoin с нормализацией в общий контракт, пагинацией и тестами.
+- [x] Реализован публичный read-only Bybit Spot adapter: V5 `/v5/market/kline`, `category=spot`, нормализация OHLCV, проверка envelope/decimal/timestamp, timeout/retry и ограничение ответа; поддерживаемые интервалы отображаются в общий контракт, неподдерживаемые отклоняются до сетевого запроса. Добавлены provider/normalizer/router/schema tests.
+- [ ] Реализовать публичный read-only KuCoin Spot adapter с нормализацией в общий контракт, пагинацией и тестами.
 - [ ] Привязать exchange/provider к PAPER signal reviews и positions, чтобы источник сигнала, правила инструмента и цена исполнения не смешивались.
 - [ ] Спроектировать WebSocket/streaming, reconnect, sequence-gap handling и stale-data status; текущая live-панель использует polling.
 - [ ] Выбрать окончательный Android applicationId до первой публикации; текущий идентификатор содержит `.demo`.
 - [ ] Защитить `main` правилами GitHub и обязательными checks/review; API GitHub сейчас возвращает `protected=false` и не показывает required status checks.
 - [ ] Добавить admin monitoring UI и alerting; сейчас есть защищённый `/api/metrics`, но не полноценная панель и уведомления.
+
+
+- [x] Bybit adapter CI validation: GitHub Actions run #1037 (`46245355545`) passed on Node 22 and Node 24, including type check, tests, coverage and production build. Secret Scanning run `46245355481` passed. Commit: `887083834be936296bfc226d4d3f6a4bf61b3a74`.
