@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 class PaperRepository(
     private val database: SkillTradeDatabase
@@ -25,7 +27,10 @@ class PaperRepository(
             PaperAccountEntity(
                 id = 1,
                 initialBalance = STARTING_BALANCE.toPlainString(),
-                cashBalance = STARTING_BALANCE.toPlainString()
+                cashBalance = STARTING_BALANCE.toPlainString(),
+                riskDayKey = currentRiskDayKey(),
+                dailyStartEquity = STARTING_BALANCE.toPlainString(),
+                peakEquity = STARTING_BALANCE.toPlainString()
             )
         )
     }
@@ -42,8 +47,14 @@ class PaperRepository(
         val notional = executionPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
 
         database.withTransaction {
-            val currentAccount = paperDao.findAccount()
-                ?: throw IllegalStateException("PAPER-счёт ещё не инициализирован. Перезапустите приложение.")
+            val currentAccount = refreshRiskStateWithinTransaction()
+            require(!currentAccount.tradingHalted) {
+                when (currentAccount.haltReason) {
+                    "DAILY_LOSS" -> "Открытие заблокировано: достигнут дневной лимит убытка 3%."
+                    "MAX_DRAWDOWN" -> "Открытие заблокировано: достигнут лимит просадки портфеля 10%."
+                    else -> "Открытие PAPER-позиций временно заблокировано Risk Engine."
+                }
+            }
             val initialBalance = BigDecimal(currentAccount.initialBalance)
             val cashBalance = BigDecimal(currentAccount.cashBalance)
             val maxPosition = initialBalance.multiply(MAX_POSITION_FRACTION)
@@ -122,6 +133,65 @@ class PaperRepository(
             }
             evaluateProtectionTriggers()
         }
+
+    suspend fun evaluateRiskLimits(): PaperAccountEntity = withContext(Dispatchers.IO) {
+        database.withTransaction { refreshRiskStateWithinTransaction() }
+    }
+
+    private suspend fun refreshRiskStateWithinTransaction(): PaperAccountEntity {
+        val account = paperDao.findAccount()
+            ?: throw IllegalStateException("PAPER-счёт не найден.")
+        val positions = paperDao.findOpenPositions()
+        var equity = BigDecimal(account.cashBalance)
+        positions.forEach { position ->
+            val instrument = database.marketDao().findInstrument(position.symbol) ?: return@forEach
+            val price = runCatching { parsePositiveDecimal(instrument.lastPrice, "Рыночная цена") }
+                .getOrNull() ?: return@forEach
+            equity = equity.add(price.multiply(parsePositiveDecimal(position.quantity, "Количество позиции")))
+        }
+        equity = equity.setScale(2, RoundingMode.HALF_UP)
+        val today = currentRiskDayKey()
+        val previousDay = account.riskDayKey
+        val dayStart = if (previousDay == null || previousDay != today) {
+            equity
+        } else {
+            account.dailyStartEquity?.let(::BigDecimal) ?: equity
+        }
+        var peak = account.peakEquity?.let(::BigDecimal) ?: equity
+        if (equity > peak) peak = equity
+        var halted = account.tradingHalted
+        var reason = account.haltReason
+        if (previousDay == null || previousDay != today) {
+            if (reason == "DAILY_LOSS") {
+                halted = false
+                reason = null
+            }
+        }
+        val dailyLossLimit = BigDecimal(account.initialBalance).multiply(MAX_DAILY_LOSS_FRACTION)
+        val dailyLoss = dayStart.subtract(equity)
+        if (!halted && dailyLoss >= dailyLossLimit) {
+            halted = true
+            reason = "DAILY_LOSS"
+        }
+        val drawdownLimit = peak.multiply(MAX_DRAWDOWN_FRACTION)
+        val drawdown = peak.subtract(equity)
+        if (!halted && drawdown >= drawdownLimit) {
+            halted = true
+            reason = "MAX_DRAWDOWN"
+        }
+        val updated = account.copy(
+            riskDayKey = today,
+            dailyStartEquity = dayStart.toPlainString(),
+            peakEquity = peak.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+            tradingHalted = halted,
+            haltReason = reason
+        )
+        if (updated != account) paperDao.updateAccount(updated)
+        updated
+    }
+
+    private fun currentRiskDayKey(): String =
+        LocalDate.now(ZoneOffset.UTC).toString()
 
     suspend fun evaluateProtectionTriggers(): Int = withContext(Dispatchers.IO) {
         database.withTransaction {
@@ -256,6 +326,8 @@ class PaperRepository(
         private val STARTING_BALANCE = BigDecimal("10000.00")
         private val MAX_POSITION_FRACTION = BigDecimal("0.10")
         private val MAX_TOTAL_EXPOSURE_FRACTION = BigDecimal("0.30")
+        private val MAX_DAILY_LOSS_FRACTION = BigDecimal("0.03")
+        private val MAX_DRAWDOWN_FRACTION = BigDecimal("0.10")
         // Explicit demo assumptions: 0.10% fee and 0.05% adverse slippage per side.
         private val BUY_EXECUTION_FACTOR = BigDecimal("1.0005").multiply(BigDecimal("1.001"))
         private val SELL_EXECUTION_FACTOR = BigDecimal("0.9995").multiply(BigDecimal("0.999"))
