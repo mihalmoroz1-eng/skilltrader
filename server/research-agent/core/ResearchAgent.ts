@@ -208,7 +208,7 @@ function extractText(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content.filter((part): part is { type: "text"; text: string } =>
     typeof part === "object" && part !== null && "type" in part && part.type === "text" &&
-    "text" in part && typeof part.text === "string").map(part => part.text).join("\n").trim();
+    "text" in part && typeof part.text === "string").map(part => part.text).join("\n").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
 export class ResearchAgent {
