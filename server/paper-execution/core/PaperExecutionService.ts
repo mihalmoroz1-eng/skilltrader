@@ -194,6 +194,8 @@ export class PaperExecutionService {
       validation.status !== "valid" ||
       validation.primaryDirection !== signal.direction ||
       validation.multiTimeframe?.status !== "aligned" ||
+      validation.multiTimeframe.primaryDirection !== signal.direction ||
+      validation.reasonCode !== "multi_timeframe_aligned" ||
       validation.confirmationIntervals.length === 0
     ) {
       throw new PaperSignalRevalidationError("inconclusive", validation.reasonCode);
