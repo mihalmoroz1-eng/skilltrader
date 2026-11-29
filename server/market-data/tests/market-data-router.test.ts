@@ -77,6 +77,24 @@ describe("protected market data tRPC query", () => {
     expect(String(request.mock.calls[0][0])).toContain("instId=BTC-USDT");
   });
 
+
+  it("runs technical analysis on the selected OKX public source", async () => {
+    const base = 1_700_000_000_000;
+    const rows = Array.from({ length: 96 }, (_, index) => {
+      const openTime = base + index * 900_000;
+      const close = String(100 + index / 10);
+      return [String(openTime), "100", "106", "99", close, "1", "1", "100", "1"];
+    });
+    const request = vi.fn(async () => new Response(JSON.stringify({ code: "0", msg: "", data: rows }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const result = await createCaller("market-data-okx-analysis-user").marketData.analysis({
+      symbol: "BTCUSDT", interval: "15m", limit: 96, exchange: "okx",
+    });
+    expect(result.source).toBe("okx-spot");
+    expect(result.candles).toHaveLength(96);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("requires an authenticated user", async () => {
     await expect(createCaller(null).marketData.candles({ symbol: "TST2USDT", interval: "1m", limit: 1 }))
       .rejects.toMatchObject({ code: "UNAUTHORIZED" });
