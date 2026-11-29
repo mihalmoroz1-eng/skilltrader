@@ -5,7 +5,7 @@ import type { PaperExecutionStore } from "../core/PaperExecutionService";
 import { PaperExecutionService } from "../core/PaperExecutionService";
 import type { PaperAccountRecord } from "../core/DrizzlePaperExecutionStore";
 import type { PaperPosition, PaperSignalRecord } from "../core/PaperExecutionEngine";
-import type { SignalValidationResult } from "@shared/signalValidation";
+import type { SignalCandidate, SignalValidationResult } from "@shared/signalValidation";
 
 const now = Date.UTC(2027, 0, 15, 12);
 const account: PaperAccountRecord = {
@@ -68,7 +68,7 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
 
 
 function createSignalValidation(status: "reviewable" | "no_candidate"): SignalValidationResult {
-  const candidate = status === "reviewable" ? {
+  const candidate: SignalCandidate | null = status === "reviewable" ? {
     signalId: "f".repeat(24),
     direction: "LONG" as const,
     symbol: "BTCUSDT",
@@ -120,6 +120,7 @@ describe("PAPER execution service", () => {
     expect(result.position?.instrumentRulesSource).toBe("binance-usdm-instrument-rules");
     expect(h.getSignal().status).toBe("consumed");
     expect(h.store.openPositionAtomic).toHaveBeenCalledOnce();
+    expect(vi.mocked(h.store.openPositionAtomic).mock.calls[0][0].expectedSignalExpiresAt).toBe(signal.expiresAt);
     expect(result.exchangeOrderSent).toBe(false);
   });
 
