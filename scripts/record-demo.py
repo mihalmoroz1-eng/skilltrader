@@ -108,7 +108,7 @@ async def record(url: str, output: Path) -> None:
             await show_section(page, "#market-3d-scene", "Объёмный обзор рынка", "Интерактивная 3D-визуализация демонстрационных свечей", 4.0)
             await show_section(page, "#agent-network", "Сеть AI-ролей", "Глобус показывает роли и схему связей; реальные миссии в offline DEMO не запускаются", 4.5)
             await show_section(page, "#live-market-title", "Биржевые котировки", "Публичный live-поток не подключён в автономной DEMO-сборке", 2.5)
-            await show_section(page, "#market-intelligence-title", "AI Market Intelligence", "Серверный анализ и вызовы Ollama отключены в автономной DEMO-сборке", 2.5)
+            await show_section(page, "section.market-intelligence-panel", "AI Market Intelligence", "Серверный анализ и вызовы Ollama отключены в автономной DEMO-сборке", 2.5)
             await show_section(page, "#paper-execution", "PAPER Execution", "Серверный PAPER-контур здесь отключён; реальные ордера всегда выключены", 2.5)
             await show_section(page, "#demo-journal", "Журнал сценариев", "Проверяем сохранённую запись и локальную историю", 3.0)
 
