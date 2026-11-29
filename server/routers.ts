@@ -1165,6 +1165,18 @@ export const appRouter = router({
           const analysis = await marketIntelligenceOrchestrator.analyze(processed, {
             includeBullBearDebate: input.includeBullBearDebate,
           });
+          let agentMissionLogStored = false;
+          try {
+            await agentBrainStore.recordCompletedRun(
+              ctx.user.openId,
+              analysis.runId,
+              analysis.agentMissions,
+            );
+            agentMissionLogStored = true;
+          } catch (error) {
+            // AI analysis remains usable when the optional audit store is not yet migrated.
+            console.warn("[AI Brain] Completed mission log was not persisted", error instanceof Error ? error.name : "unknown");
+          }
           const primaryValidation = validateSignalCandidate(analysis);
           const confirmationIntervals = getHigherConfirmationIntervals(input.interval);
           const confirmationSnapshots = await Promise.all(
@@ -1184,7 +1196,7 @@ export const appRouter = router({
           } catch (error) {
             console.warn("[PAPER] Could not persist signal validation lifecycle", error instanceof Error ? error.name : "unknown");
           }
-          return { ...analysis, signalValidation, multiTimeframe, paperReviewRecordStored };
+          return { ...analysis, signalValidation, multiTimeframe, paperReviewRecordStored, agentMissionLogStored };
         } catch (error) {
           if (error instanceof MarketIntelligenceTrustGateError) {
             console.info("[Market Intelligence] Trust gate blocked the run", error.reason);
