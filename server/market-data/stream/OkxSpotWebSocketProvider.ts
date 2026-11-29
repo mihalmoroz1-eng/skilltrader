@@ -160,6 +160,12 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       }, this.heartbeatIntervalMs);
     };
     const process = (raw: string, socket: OkxSocket, onSubscribed: () => void) => {
+      // OKX heartbeat replies are the literal text "pong", not JSON.
+      if (raw === "pong") {
+        if (heartbeatTimeout) clearTimeout(heartbeatTimeout);
+        heartbeatTimeout = null;
+        return;
+      }
       let message: unknown;
       try { message = JSON.parse(raw) as unknown; } catch { emit({ eventType: "status", status: "degraded", reason: "provider-error" }); return; }
       if (!message || typeof message !== "object") return;
