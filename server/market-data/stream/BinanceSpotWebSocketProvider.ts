@@ -20,6 +20,7 @@ export type BinanceStreamOptions = {
   initialConnectionTimeoutMs?: number;
   reconnectBaseDelayMs?: number;
   reconnectMaxDelayMs?: number;
+  stableConnectionMs?: number;
   random?: () => number;
 };
 
@@ -78,6 +79,7 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
   private readonly initialConnectionTimeoutMs: number;
   private readonly reconnectBaseDelayMs: number;
   private readonly reconnectMaxDelayMs: number;
+  private readonly stableConnectionMs: number;
   private readonly random: () => number;
 
   constructor(options: BinanceStreamOptions = {}) {
@@ -91,12 +93,14 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
     this.initialConnectionTimeoutMs = options.initialConnectionTimeoutMs ?? 10_000;
     this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 500;
     this.reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? 30_000;
+    this.stableConnectionMs = options.stableConnectionMs ?? 30_000;
     this.random = options.random ?? Math.random;
 
     for (const [name, value] of [
       ["initialConnectionTimeoutMs", this.initialConnectionTimeoutMs],
       ["reconnectBaseDelayMs", this.reconnectBaseDelayMs],
       ["reconnectMaxDelayMs", this.reconnectMaxDelayMs],
+      ["stableConnectionMs", this.stableConnectionMs],
     ] as const) {
       if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) {
         throw new Error(`${name} must be a positive safe integer`);
@@ -116,6 +120,7 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
     let disposed = false;
     let currentSocket: BinanceSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let stableConnectionTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempt = 0;
     let latestOpenTime: number | null = null;
     let initialSettled = false;
@@ -132,10 +137,16 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
       reconnectTimer = null;
     };
 
+    const clearStableConnectionTimer = () => {
+      if (stableConnectionTimer !== null) clearTimeout(stableConnectionTimer);
+      stableConnectionTimer = null;
+    };
+
     const dispose = () => {
       if (disposed) return;
       disposed = true;
       clearReconnectTimer();
+      clearStableConnectionTimer();
       const socket = currentSocket;
       currentSocket = null;
       if (socket) {
@@ -265,12 +276,16 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
         }
         opened = true;
         clearTimeout(timeout);
-        reconnectAttempt = 0;
+        clearStableConnectionTimer();
         if (!initialSettled) {
           initialSettled = true;
           resolveInitial(dispose);
         } else if (isReconnect) {
           emit({ eventType: "status", status: "live", reason: "provider-ready" });
+          stableConnectionTimer = setTimeout(() => {
+            stableConnectionTimer = null;
+            if (!disposed && currentSocket === socket && opened) reconnectAttempt = 0;
+          }, this.stableConnectionMs);
         }
       };
 
@@ -286,6 +301,7 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
 
       socket.onclose = () => {
         clearTimeout(timeout);
+        clearStableConnectionTimer();
         if (currentSocket === socket) currentSocket = null;
         if (disposed) return;
         if (!initialSettled) {
