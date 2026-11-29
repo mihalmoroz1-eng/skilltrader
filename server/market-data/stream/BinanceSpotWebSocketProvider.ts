@@ -38,7 +38,8 @@ function nextOpenTime(openTime: number, interval: string): number | null {
   const unit = match[2];
   if (unit === "M") {
     const date = new Date(openTime);
-    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + amount, date.getUTCDate());
+    // Binance monthly klines open on the first UTC day of each month.
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + amount, 1);
   }
   const multipliers: Record<string, number> = {
     m: 60_000,
