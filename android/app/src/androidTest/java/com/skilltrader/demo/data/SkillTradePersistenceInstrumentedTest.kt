@@ -180,6 +180,69 @@ class SkillTradePersistenceInstrumentedTest {
     }
 
     @Test
+    fun dailyLossLimitBlocksNewPaperPositions() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.0148")
+
+            val bitcoin = database.marketDao().findInstrument("BTCUSDT")!!
+            database.marketDao().replaceAll(listOf(bitcoin.copy(lastPrice = "45000")))
+            val riskAccount = paperRepository.evaluateRiskLimits()
+
+            assertTrue(riskAccount.tradingHalted)
+            assertEquals("DAILY_LOSS", riskAccount.haltReason)
+            var rejected = false
+            try {
+                paperRepository.openDemoPosition("BTCUSDT", "0.0001")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("Daily loss threshold must block additional PAPER entries.", rejected)
+            assertEquals(1, database.paperDao().findOpenPositions().size)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun portfolioDrawdownLimitPersistsAsTradingHalt() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.0148")
+            paperRepository.openDemoPosition("ETHUSDT", "0.284")
+            paperRepository.openDemoPosition("SOLUSDT", "6.73")
+
+            val account = database.paperDao().findAccount()!!
+            database.paperDao().updateAccount(account.copy(dailyStartEquity = "1000000.00"))
+            val instruments = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT").map { symbol ->
+                database.marketDao().findInstrument(symbol)!!.copy(lastPrice = "1")
+            }
+            database.marketDao().replaceAll(instruments)
+
+            val riskAccount = paperRepository.evaluateRiskLimits()
+            assertTrue(riskAccount.tradingHalted)
+            assertEquals("MAX_DRAWDOWN", riskAccount.haltReason)
+
+            var rejected = false
+            try {
+                paperRepository.openDemoPosition("BTCUSDT", "0.0001")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("Portfolio drawdown must permanently halt new PAPER entries.", rejected)
+            assertEquals("MAX_DRAWDOWN", database.paperDao().findAccount()?.haltReason)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun oversizedPaperPositionIsRejectedWithoutChangingAccount() = runBlocking {
         val database = newInMemoryDatabase()
         try {
