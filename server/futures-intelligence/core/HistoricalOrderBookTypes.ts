@@ -34,11 +34,12 @@ export interface HistoricalOrderBookStore {
   upsert(record: HistoricalOrderBookSnapshotRecord): Promise<void>;
   list(
     symbol: string,
+    source: string,
     startTime: number,
     endTime: number,
     limit: number,
   ): Promise<HistoricalOrderBookSnapshotRecord[]>;
-  latestAtOrBefore(symbol: string, timestamp: number): Promise<HistoricalOrderBookSnapshotRecord | null>;
+  latestAtOrBefore(symbol: string, source: string, timestamp: number): Promise<HistoricalOrderBookSnapshotRecord | null>;
 }
 
 export type HistoricalOrderBookCaptureResult = {
