@@ -133,7 +133,12 @@ class PaperRepository(
                 val stopLossHit = position.stopLossPrice?.let { marketPrice <= BigDecimal(it) } ?: false
                 val takeProfitHit = position.takeProfitPrice?.let { marketPrice >= BigDecimal(it) } ?: false
                 if (stopLossHit || takeProfitHit) {
-                    closePositionWithinTransaction(position, marketPrice, if (stopLossHit) "STOP_LOSS" else "TAKE_PROFIT")
+                    closePositionWithinTransaction(
+                        position,
+                        marketPrice,
+                        if (stopLossHit) "STOP_LOSS" else "TAKE_PROFIT",
+                        parsePositiveDecimal(position.quantity, "Количество позиции")
+                    )
                     closedCount++
                 }
             }
