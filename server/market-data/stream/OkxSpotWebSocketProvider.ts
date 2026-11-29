@@ -200,17 +200,16 @@ export class OkxSpotWebSocketProvider implements MarketStreamProvider {
       if (arg?.channel !== channel || arg?.instId !== instId || !Array.isArray(root.data)) return;
       for (const row of root.data) {
         if (!Array.isArray(row)) continue;
-        const eventTime = timestamp(row[0]);
         try {
           const candle = normalizeOkxKlines([row], key.interval)[0];
-          if (!candle || eventTime === null) continue;
+          if (!candle) continue;
           if (latestOpenTime !== null) {
             const expected = nextOpen(latestOpenTime, key.interval);
-            if (expected !== null && candle.openTime > expected) emit({ eventType: "gap", sourceEventTime: eventTime, reason: "missing-candle", expected, received: candle.openTime });
+            if (expected !== null && candle.openTime > expected) emit({ eventType: "gap", sourceEventTime: null, reason: "missing-candle", expected, received: candle.openTime });
             if (candle.openTime < latestOpenTime) continue;
           }
           latestOpenTime = Math.max(latestOpenTime ?? 0, candle.openTime);
-          emit({ eventType: "candle", sourceEventTime: eventTime, candle, isFinal: row[8] === "1" });
+          emit({ eventType: "candle", sourceEventTime: null, candle, isFinal: row[8] === "1" });
         } catch {
           emit({ eventType: "status", status: "degraded", reason: "provider-error" });
         }

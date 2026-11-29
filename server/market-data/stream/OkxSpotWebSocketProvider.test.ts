@@ -41,7 +41,7 @@ describe("OKX Spot WebSocket provider", () => {
     const dispose = await connected;
     sockets[0].message(JSON.stringify(update));
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({
-      eventType: "candle", isFinal: true,
+      eventType: "candle", sourceEventTime: null, isFinal: true,
       candle: expect.objectContaining({ open: "100", close: "103", tradeCount: 0 }),
     }));
     dispose();
