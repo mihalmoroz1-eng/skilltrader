@@ -94,6 +94,12 @@ function result(payload: unknown, model: string): InvokeResult {
 }
 
 function responseForAgent(agent: string): unknown {
+  if (agent.includes("Bull Case Agent")) {
+    return { strength: "strong", evidenceCodes: ["close_above_ema20", "ema20_above_ema50", "macd_histogram_positive"] };
+  }
+  if (agent.includes("Bear Case Agent")) {
+    return { strength: "insufficient", evidenceCodes: [] };
+  }
   if (agent.includes("Market Agent")) {
     return { regime: "uptrend", momentum: "positive", evidenceCodes: ["ema20_above_ema50", "trend_structure_up", "macd_histogram_positive"] };
   }
@@ -109,24 +115,34 @@ function responseForAgent(agent: string): unknown {
 function fakeModelCall(overrides?: {
   critic?: unknown;
   market?: unknown;
+  bull?: unknown;
+  bear?: unknown;
   onCall?: (params: InvokeParams) => void;
 }) {
   return vi.fn(async (params: InvokeParams) => {
     overrides?.onCall?.(params);
     const systemMessage = params.messages[0]?.content;
     const systemText = typeof systemMessage === "string" ? systemMessage : "";
-    const agent = systemText.includes("Market Agent")
-      ? "market"
-      : systemText.includes("Strategy Context Agent")
-        ? "strategy"
-        : systemText.includes("Risk Context Agent")
-          ? "risk"
-          : "critic";
+    const agent = systemText.includes("Bull Case Agent")
+      ? "bull"
+      : systemText.includes("Bear Case Agent")
+        ? "bear"
+        : systemText.includes("Market Agent")
+          ? "market"
+          : systemText.includes("Strategy Context Agent")
+            ? "strategy"
+            : systemText.includes("Risk Context Agent")
+              ? "risk"
+              : "critic";
     const payload = agent === "critic"
       ? overrides?.critic ?? responseForAgent(systemText)
       : agent === "market"
         ? overrides?.market ?? responseForAgent(systemText)
-        : responseForAgent(systemText);
+        : agent === "bull"
+          ? overrides?.bull ?? responseForAgent(systemText)
+          : agent === "bear"
+            ? overrides?.bear ?? responseForAgent(systemText)
+            : responseForAgent(systemText);
     return result(payload, `fixture-${agent}`);
   });
 }
@@ -147,7 +163,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(output.risk.regime).toBe("normal");
     expect(output.critic.verdict).toBe("consistent");
     expect(output.provenance.source).toBe("binance-spot");
-    expect(output.provenance.promptVersion).toBe("2026-11-24.1");
+    expect(output.provenance.promptVersion).toBe("2026-11-29.1");
     expect(output.provenance.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(output.noTradeSignalGenerated).toBe(true);
     expect(output.noOrderExecuted).toBe(true);
@@ -158,6 +174,42 @@ describe("trust-gated market intelligence orchestrator", () => {
       expect(params.maxRetries).toBe(0);
       expect(params.timeoutMs).toBe(20_000);
     }
+  });
+
+  it("runs optional Bull and Bear agents without changing the default four-call path", async () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const call = fakeModelCall();
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, () => "debate-run-id");
+
+    const output = await orchestrator.analyze(createProcessed(now), { includeBullBearDebate: true });
+
+    expect(call).toHaveBeenCalledTimes(6);
+    expect(output.debate?.bull.strength).toBe("strong");
+    expect(output.debate?.bull.evidenceCodes).toContain("ema20_above_ema50");
+    expect(output.debate?.bear.strength).toBe("insufficient");
+    expect(output.debate?.bear.evidenceCodes).toEqual([]);
+    expect(output.provenance.modelByAgent.bull).toBe("fixture-bull");
+    expect(output.provenance.modelByAgent.bear).toBe("fixture-bear");
+    expect(output.noTradeSignalGenerated).toBe(true);
+    expect(output.noOrderExecuted).toBe(true);
+
+    for (const params of call.mock.calls.map((entry) => entry[0])) {
+      expect(params.tools).toBeUndefined();
+      expect(params.toolChoice).toBe("none");
+      expect(params.maxRetries).toBe(0);
+    }
+  });
+
+  it("rejects Bull/Bear evidence that is not supported by the server allow-list", async () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const call = fakeModelCall({
+      bull: { strength: "strong", evidenceCodes: ["close_below_ema20", "ema20_below_ema50"] },
+    });
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+
+    await expect(
+      orchestrator.analyze(createProcessed(now), { includeBullBearDebate: true }),
+    ).rejects.toBeInstanceOf(MarketIntelligenceAgentOutputError);
   });
 
   it("does not invoke any agent when market data is stale or degraded", async () => {
