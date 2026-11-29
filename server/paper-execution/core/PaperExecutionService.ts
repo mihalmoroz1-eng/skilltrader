@@ -8,9 +8,10 @@ import {
   type PaperAccountConfig, type PaperAccountSnapshot, type PaperSignalReviewScan,
 } from "./PaperExecutionEngine";
 import { DrizzlePaperExecutionStore } from "./DrizzlePaperExecutionStore";
+import type { PaperSignalRevalidator, PaperSignalRevalidationResult } from "./PaperSignalRevalidator";
 
 export type PaperExecutionStore = Pick<DrizzlePaperExecutionStore,
-  "createAccount" | "getAccount" | "getSignal" | "recordSignalReview" | "setSignalStatus" | "expireSignal" |
+  "createAccount" | "getAccount" | "getSignal" | "recordSignalReview" | "setSignalStatus" | "expireSignal" | "supersedeSignal" |
   "getOpenPositions" | "getPosition" | "listPositions" | "openPositionAtomic" |
   "closePositionAtomic" | "getPortfolio"
 >;
@@ -39,6 +40,18 @@ export class PaperMarketDataFreshnessError extends PaperExecutionError {
   constructor(readonly quoteStatuses: Record<string, PaperMarketQuoteStatus>) {
     super("PAPER market data is stale or unavailable; position valuation and state changes are blocked");
     this.name = "PaperMarketDataFreshnessError";
+  }
+}
+
+export class PaperSignalRevalidationError extends PaperExecutionError {
+  constructor(
+    readonly status: "rejected" | "inconclusive",
+    readonly reasonCode: string,
+  ) {
+    super(status === "rejected"
+      ? "Signal no longer matches the latest trusted market evidence"
+      : "Signal revalidation could not be completed with trusted fresh market data");
+    this.name = "PaperSignalRevalidationError";
   }
 }
 
@@ -123,7 +136,70 @@ export class PaperExecutionService {
     private readonly rulesProvider: PaperInstrumentRulesProvider,
     private readonly futuresProvider: FuturesMarketProvider,
     private readonly now: () => number = Date.now,
+    private readonly signalRevalidator?: PaperSignalRevalidator,
   ) {}
+
+  private async revalidateSignal(
+    userOpenId: string,
+    signal: PaperSignalRecord,
+  ): Promise<PaperSignalRevalidationResult> {
+    if (!this.signalRevalidator) {
+      throw new PaperSignalRevalidationError("inconclusive", "revalidator_not_configured");
+    }
+
+    let validation: PaperSignalRevalidationResult;
+    try {
+      validation = await this.signalRevalidator.revalidate(signal);
+    } catch {
+      throw new PaperSignalRevalidationError("inconclusive", "market_data_unavailable");
+    }
+
+    const completedAt = this.now();
+    const timestampValid = Number.isSafeInteger(completedAt) && completedAt >= 0 &&
+      Number.isSafeInteger(validation.checkedAt) && validation.checkedAt >= 0 &&
+      validation.checkedAt <= completedAt &&
+      completedAt - validation.checkedAt <= PAPER_MAX_MARKET_DATA_AGE_MS &&
+      /^[a-f0-9]{64}$/.test(validation.digest);
+    if (!timestampValid) {
+      throw new PaperSignalRevalidationError("inconclusive", "revalidation_result_stale_or_invalid");
+    }
+
+    const audit = {
+      checkedAt: validation.checkedAt,
+      digest: validation.digest,
+      reasonCode: validation.reasonCode,
+      primaryDirection: validation.primaryDirection,
+      confirmationIntervals: validation.confirmationIntervals,
+      multiTimeframeStatus: validation.multiTimeframe?.status ?? null,
+    } as const;
+
+    if (validation.status === "rejected") {
+      if (validation.reasonCode === "signal_expired") {
+        await this.store.expireSignal(userOpenId, signal.signalId, completedAt);
+      } else {
+        const superseded = await this.store.supersedeSignal(
+          userOpenId,
+          signal.signalId,
+          completedAt,
+          audit,
+        );
+        if (!superseded) {
+          throw new PaperSignalRevalidationError("rejected", "signal_state_changed_during_revalidation");
+        }
+      }
+      throw new PaperSignalRevalidationError("rejected", validation.reasonCode);
+    }
+    if (
+      validation.status !== "valid" ||
+      validation.primaryDirection !== signal.direction ||
+      validation.multiTimeframe?.status !== "aligned" ||
+      validation.confirmationIntervals.length === 0
+    ) {
+      throw new PaperSignalRevalidationError("inconclusive", validation.reasonCode);
+    }
+
+    return validation;
+  }
 
   async initializeAccount(userOpenId: string, input: PaperAccountInitializeInput) {
     const now = this.now();
@@ -193,7 +269,25 @@ export class PaperExecutionService {
   }
 
   async acceptSignal(userOpenId: string, signalId: string) {
-    return this.store.setSignalStatus(userOpenId, signalId, "accepted", this.now());
+    const signal = await this.store.getSignal(userOpenId, signalId);
+    if (!signal || signal.status !== "pending") {
+      throw new PaperExecutionError("Signal is missing or no longer pending");
+    }
+    const validation = await this.revalidateSignal(userOpenId, signal);
+    const acceptedAt = this.now();
+    if (!Number.isSafeInteger(acceptedAt) || acceptedAt < validation.checkedAt ||
+        acceptedAt >= signal.expiresAt ||
+        acceptedAt - validation.checkedAt > PAPER_MAX_MARKET_DATA_AGE_MS) {
+      throw new PaperSignalRevalidationError("inconclusive", "signal_or_market_data_expired_during_acceptance");
+    }
+    return this.store.setSignalStatus(userOpenId, signalId, "accepted", acceptedAt, {
+      checkedAt: validation.checkedAt,
+      digest: validation.digest,
+      reasonCode: validation.reasonCode,
+      primaryDirection: validation.primaryDirection,
+      confirmationIntervals: validation.confirmationIntervals,
+      multiTimeframeStatus: validation.multiTimeframe?.status ?? null,
+    });
   }
 
   async dismissSignal(userOpenId: string, signalId: string) {
@@ -288,14 +382,32 @@ export class PaperExecutionService {
     const snapshot = await this.accountSnapshot(userOpenId, riskNow);
     const nowAfterSnapshot = this.now();
     await assertFreshSignal(nowAfterSnapshot, "during risk evaluation");
-    assertFreshMarketQuote(market, signal.symbol, this.futuresProvider.id, nowAfterSnapshot);
-    snapshot.snapshot.snapshotAt = nowAfterSnapshot;
+
+    // Revalidate the actual Spot thesis and every higher timeframe after the
+    // account/quote snapshot, immediately before deterministic PAPER sizing.
+    const revalidation = await this.revalidateSignal(userOpenId, signal);
+    const nowAfterRevalidation = this.now();
+    await assertFreshSignal(nowAfterRevalidation, "after fresh market revalidation");
+    assertFreshMarketQuote(market, signal.symbol, this.futuresProvider.id, nowAfterRevalidation);
+
+    const refreshedMarkPrices = Object.fromEntries(Object.entries(snapshot.markPrices).map(([symbol, status]) => {
+      const dataAgeMs = status.fetchedAt === null ? null : nowAfterRevalidation - status.fetchedAt;
+      if (dataAgeMs === null || dataAgeMs < 0 || dataAgeMs > PAPER_MAX_MARKET_DATA_AGE_MS) {
+        return [symbol, { ...status, status: "stale" as const, reasonCode: "quote_stale" as const, dataAgeMs }];
+      }
+      return [symbol, { ...status, dataAgeMs }];
+    }));
+    if (Object.values(refreshedMarkPrices).some(status => status.status !== "fresh")) {
+      throw new PaperMarketDataFreshnessError(refreshedMarkPrices);
+    }
+
+    snapshot.snapshot.snapshotAt = nowAfterRevalidation;
     const result = preparePaperPosition({
       userOpenId, account: snapshot.snapshot, signal, instrument,
       markPrice: market.markPrice, executionPriceSource: market.source,
       instrumentRulesSource: this.rulesProvider.id,
       stopPrice: input.stopPrice, targetPrice: input.targetPrice,
-      currentOpenPositions: snapshot.openPositions.length, now: nowAfterSnapshot,
+      currentOpenPositions: snapshot.openPositions.length, now: nowAfterRevalidation,
     });
     if (result.status !== "opened" || !result.position || !result.accountCashBalanceAfter) return result;
 
@@ -308,10 +420,18 @@ export class PaperExecutionService {
       expectedOpenPositions: snapshot.openPositions.length,
       newCashBalance: result.accountCashBalanceAfter,
       newDailyLoss: snapshot.realizedDailyLossForToday,
-      dailyLossDate: utcDate(nowAfterSnapshot),
+      dailyLossDate: utcDate(nowAfterRevalidation),
       expectedSignalCreatedAt: signal.createdAt,
       expectedSignalExpiresAt: signal.expiresAt,
-      now: nowAfterSnapshot,
+      revalidationAudit: {
+        checkedAt: revalidation.checkedAt,
+        digest: revalidation.digest,
+        reasonCode: revalidation.reasonCode,
+        primaryDirection: revalidation.primaryDirection,
+        confirmationIntervals: revalidation.confirmationIntervals,
+        multiTimeframeStatus: revalidation.multiTimeframe?.status ?? null,
+      },
+      now: nowAfterRevalidation,
     });
     return { ...result, position };
   }
