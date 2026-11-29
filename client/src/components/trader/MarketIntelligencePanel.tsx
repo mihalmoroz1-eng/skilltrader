@@ -74,6 +74,7 @@ const CHECK_LABELS: Record<string, string> = {
   strategy_alignment: "Соответствие контексту стратегии",
   technical_risk_gate: "Детерминированный технический фильтр риска",
   account_risk_engine: "Серверный расчёт денежного риска и размера позиции",
+  multi_timeframe_alignment: "Подтверждение старшими таймфреймами",
 };
 const CASE_STRENGTH_LABELS: Record<string, string> = {
   strong: "Сильный набор наблюдений",
@@ -453,6 +454,32 @@ export default function MarketIntelligencePanel() {
               ) : (
                 <p className="market-intelligence-note">По текущим правилам подтверждённый кандидат направления не сформирован.</p>
               )}
+
+              <div className="market-mtf-confirmations">
+                <div className="market-mtf-heading">
+                  <strong>Multi-Timeframe Confirmation</strong>
+                  <span className={"is-" + data.multiTimeframe.status}>
+                    {data.multiTimeframe.status === "aligned" ? "Согласовано" : data.multiTimeframe.status === "conflict" ? "Конфликт" : "Недостаточно данных"}
+                  </span>
+                </div>
+                {data.multiTimeframe.confirmations.length > 0 ? (
+                  data.multiTimeframe.confirmations.map(item => (
+                    <div className="market-mtf-row" key={item.interval}>
+                      <strong>{item.interval}</strong>
+                      <span className={"is-" + item.direction.toLowerCase()}>
+                        {item.direction === "LONG" ? "Бычий" : item.direction === "SHORT" ? "Медвежий" : item.direction === "NEUTRAL" ? "Нейтральный" : "Нет подтверждения"}
+                      </span>
+                      <small>
+                        {item.qualityStatus} · {item.closedCandleCount} свечей ·
+                        {item.dataAgeMs === null ? " возраст неизвестен" : " " + Math.round(item.dataAgeMs / 1000) + " сек."}
+                      </small>
+                    </div>
+                  ))
+                ) : (
+                  <p>Для выбранного основного интервала нет доступного старшего интервала подтверждения.</p>
+                )}
+                <small className="market-mtf-digest">Gate SHA-256: {data.multiTimeframe.digest.slice(0, 20)}…</small>
+              </div>
 
               <div className="market-signal-checks">
                 {data.signalValidation.checks.map((check) => (
