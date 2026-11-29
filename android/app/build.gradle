@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+def rawBuildNumber = System.getenv('GITHUB_RUN_NUMBER') ?: System.getenv('BUILD_NUMBER') ?: '1'
+def buildNumber = (rawBuildNumber ==~ /[1-9][0-9]{0,8}/) ? rawBuildNumber.toInteger() : 1
+
 android {
     namespace = "com.skilltrader.demo"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +10,8 @@ android {
         applicationId "com.skilltrader.demo"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
