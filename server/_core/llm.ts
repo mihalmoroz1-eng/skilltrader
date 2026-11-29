@@ -486,20 +486,15 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   }
 
   const resolvedMaxTokens = max_tokens ?? maxTokens;
-  if (typeof resolvedMaxTokens === "number") {
-    payload.max_tokens = resolvedMaxTokens;
-  }
-
   const resolvedMaxCompletionTokens = max_completion_tokens ?? maxCompletionTokens;
-  if (typeof resolvedMaxCompletionTokens === "number") {
-    payload.max_completion_tokens = resolvedMaxCompletionTokens;
-  }
-
-  if (thinking) {
-    payload.thinking = thinking;
-  }
-  if (reasoning) {
-    payload.reasoning = reasoning;
+  if (ENV.llmProvider === "ollama") {
+    const tokenLimit = resolvedMaxTokens ?? resolvedMaxCompletionTokens;
+    if (typeof tokenLimit === "number") payload.max_tokens = tokenLimit;
+  } else {
+    if (typeof resolvedMaxTokens === "number") payload.max_tokens = resolvedMaxTokens;
+    if (typeof resolvedMaxCompletionTokens === "number") payload.max_completion_tokens = resolvedMaxCompletionTokens;
+    if (thinking) payload.thinking = thinking;
+    if (reasoning) payload.reasoning = reasoning;
   }
 
   const normalizedResponseFormat = normalizeResponseFormat({
