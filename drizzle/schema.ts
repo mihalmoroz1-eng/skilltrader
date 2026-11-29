@@ -32,6 +32,16 @@ export const adminSessions = mysqlTable("admin_sessions", {
   emailIndex: index("admin_sessions_email_idx").on(table.email),
 }));
 
+/** Shared single-owner login attempt window; intentionally contains no IP or email data. */
+export const adminLoginAttempts = mysqlTable("admin_login_attempts", {
+  bucketKey: varchar("bucketKey", { length: 64 }).primaryKey(),
+  attemptCount: int("attemptCount", { unsigned: true }).notNull(),
+  windowStartedAt: bigint("windowStartedAt", { mode: "number", unsigned: true }).notNull(),
+  expiresAt: bigint("expiresAt", { mode: "number", unsigned: true }).notNull(),
+}, table => ({
+  expiryIndex: index("admin_login_attempts_expires_at_idx").on(table.expiresAt),
+}));
+
 /** Decimal exchange values are strings; no floating-point conversion is performed. */
 export const historicalCandles = mysqlTable("historical_candles", {
   id: bigint("id", { mode: "number", unsigned: true }).autoincrement().primaryKey(),
