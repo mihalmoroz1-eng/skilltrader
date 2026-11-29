@@ -136,3 +136,9 @@
 - [x] **CI для shared admin login limiter — HEAD `1d5c134c6c87d988ed1202132da959a4a195108d`.** Node 22/24 type checks, tests, V8 coverage и production builds — success; Docker Image Smoke и Secret Scanning — success. Android Offline Demo APK workflow на момент этой записи ещё выполняется. CI: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46271731098 .
 
 - [x] Подготовлен `docs/admin-auth-staging-migration-runbook.md`: preflight, backup/restore test, `pnpm db:migrate`, проверки обеих auth-таблиц, staging login/logout/replay tests и failure/rollback procedure. Это инструкция, не запуск миграции.
+
+
+## MFA hardening — 2026-11-29
+
+- [x] Подготовлена спецификация owner-only TOTP MFA и одноразовых recovery codes: `docs/admin-mfa-design.md`. Определены challenge-only flow без выдачи admin session до второго фактора, AES-256-GCM шифрование TOTP secret отдельным ключом, защита от replay, атомарное использование recovery code, shared throttling, UI и acceptance tests. Это только проектирование: код MFA не реализован, секреты не создавались, миграции не применялись.
+- [ ] Реализовать TOTP primitives и RFC 6238 test vectors; затем challenge/session store, recovery codes, shared MFA throttle, login/enrollment UI и route-level tests.
