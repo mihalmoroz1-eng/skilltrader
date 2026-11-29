@@ -58,7 +58,7 @@ describe("request authentication — private single-owner access", () => {
       name: "Ordinary user",
     });
 
-    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Administrator session required");
   });
 
