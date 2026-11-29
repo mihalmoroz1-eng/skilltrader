@@ -57,6 +57,52 @@ class SkillTradePersistenceInstrumentedTest {
     }
 
     @Test
+    fun stopLossClosesPositionWhenMarketPriceCrossesLevel() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            val marketRepository = MarketRepository(context, database.marketDao())
+            marketRepository.seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.001")
+            val position = database.paperDao().findOpenPositions().single()
+            paperRepository.setProtection(position.id, "67000", "68000")
+            assertEquals("67000", database.paperDao().findPosition(position.id)?.stopLossPrice)
+            val current = database.marketDao().findInstrument("BTCUSDT")!!
+            database.marketDao().replaceAll(listOf(current.copy(lastPrice = "66900")))
+            assertEquals(1, paperRepository.evaluateProtectionTriggers())
+            assertEquals("CLOSED", database.paperDao().findPosition(position.id)?.status)
+            assertTrue(database.paperDao().findOpenPositions().isEmpty())
+            assertTrue(paperRepository.recentEvents.first().any { it.summary.contains("STOP_LOSS") })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun invalidLongProtectionLevelsAreRejected() = runBlocking {
+        val database = newInMemoryDatabase()
+        try {
+            MarketRepository(context, database.marketDao()).seedDemoCatalogIfEmpty()
+            val paperRepository = PaperRepository(database)
+            paperRepository.initializeAccount()
+            paperRepository.openDemoPosition("BTCUSDT", "0.001")
+            val position = database.paperDao().findOpenPositions().single()
+            var rejected = false
+            try {
+                paperRepository.setProtection(position.id, "68000", "67000")
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("Long SL must be below entry and TP above entry.", rejected)
+            assertEquals(null, database.paperDao().findPosition(position.id)?.stopLossPrice)
+            assertEquals(null, database.paperDao().findPosition(position.id)?.takeProfitPrice)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun oversizedPaperPositionIsRejectedWithoutChangingAccount() = runBlocking {
         val database = newInMemoryDatabase()
         try {
