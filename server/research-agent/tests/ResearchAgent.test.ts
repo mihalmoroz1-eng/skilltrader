@@ -58,6 +58,17 @@ describe("Research Agent", () => {
     expect(paramsSeen?.maxRetries).toBe(0);
   });
 
+  it("parses DeepSeek output after discarding its reasoning block", async () => {
+    const call = vi.fn(async () => ({
+      id: "deepseek", created: now, model: "deepseek-r1:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\\n" + JSON.stringify(goodOutput) }, finish_reason: "stop" }],
+    }));
+    const agent = new ResearchAgent(call, () => now);
+    const result = await agent.analyze(processed(), futures());
+    expect(result.assessment).toBe("constructive");
+    expect(result.provenance.model).toBe("deepseek-r1:8b");
+  });
+
   it("rejects stale Spot data before model access", async () => {
     const call = invokeWith(goodOutput);
     const input = processed();
