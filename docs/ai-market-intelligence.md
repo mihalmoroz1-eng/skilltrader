@@ -61,7 +61,9 @@ The two debate agents add exactly two model calls. They are opt-in, are not run 
 
 ### Critic Agent
 
-Checks whether the three core structured outputs are consistent with the same canonical facts and evidence allow-list. When debate is requested, it additionally sees both cases and checks their evidence support; it must not select a winning side merely because the cases oppose each other. It returns only a verdict and fixed conflict codes. It is another model call, not an independent auditor or proof of correctness.
+Checks whether the three core structured outputs are consistent with the same canonical facts and evidence allow-list. It does not receive optional Bull/Bear outputs. This separation is intentional: adding a debate must not change the core Critic verdict, the deterministic Signal Validation status or PAPER eligibility. It returns only a verdict and fixed conflict codes. It is another model call, not an independent auditor or proof of correctness.
+
+Bull and Bear outputs are independently validated against their strict role-specific Zod schemas, fixed JSON Schema enums, duplicate-code checks and the server evidence allow-list. They are displayed as two opposing evidence summaries, not adjudicated or ranked by the core Critic.
 
 ### Orchestrator
 
