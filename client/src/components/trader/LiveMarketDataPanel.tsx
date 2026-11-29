@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, RefreshCw, ShieldCheck } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import "./LiveMarketDataPanel.css";
+import type { MarketInterval } from "./marketIntervals";
+import { isMarketDataStale, STREAM_STALE_CHECK_MS } from "./marketFreshness";
 
 const OFFLINE_MODE = import.meta.env.VITE_APP_MODE === "android-demo";
 const SYMBOLS = [
@@ -26,28 +28,11 @@ const INTERVALS = [
   { value: "1w", label: "1н" },
   { value: "1M", label: "1мес" },
 ] as const;
-type MarketInterval = (typeof INTERVALS)[number]["value"];
 type StreamCandle = {
   openTime: number; closeTime: number; open: string; high: string; low: string;
   close: string; volume: string; quoteVolume: string; tradeCount: number;
 };
 type StreamStatus = "connecting" | "live" | "reconnecting" | "degraded" | "disconnected";
-const STREAM_STALE_CHECK_MS = 15_000;
-const STREAM_STALE_MIN_MS = 5 * 60_000;
-const STREAM_STALE_MAX_MS = 24 * 60 * 60_000;
-
-function marketFreshnessThreshold(interval: MarketInterval): number {
-  if (interval === "1M") return STREAM_STALE_MAX_MS;
-  const match = /^(\d+)(m|h|d|w)$/.exec(interval);
-  if (!match) return STREAM_STALE_MIN_MS;
-  const amount = Number(match[1]);
-  const unitMs = match[2] === "m" ? 60_000
-    : match[2] === "h" ? 60 * 60_000
-      : match[2] === "d" ? 24 * 60 * 60_000
-        : 7 * 24 * 60 * 60_000;
-  return Math.min(STREAM_STALE_MAX_MS, Math.max(STREAM_STALE_MIN_MS, amount * unitMs * 5));
-}
-
 const KUCOIN_STREAM_INTERVALS = new Set<string>(["1m", "3m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "1w"]);
 
 function formatDecimal(value: string): string {
@@ -172,7 +157,7 @@ export default function LiveMarketDataPanel() {
     const freshnessTimer = window.setInterval(() => {
       if (staleRecoveryStarted || recoveryInFlight) return;
       const lastEventAt = latestStreamEventAt;
-      if (lastEventAt === null || Date.now() - lastEventAt <= marketFreshnessThreshold(interval)) return;
+      if (!isMarketDataStale(lastEventAt, Date.now(), interval)) return;
       staleRecoveryStarted = true;
       setMarketDataStale(true);
       setStreamStatus("degraded");
