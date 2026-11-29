@@ -229,7 +229,7 @@ function MfaSetupPanel() {
                   maxLength={6}
                   required
                   value={code}
-                  onChange={event => setCode(event.target.value.replace(/[^A-Fa-f0-9]/giu, "").slice(0, 32).toUpperCase())}
+                  onChange={event => setCode(event.target.value.replace(/\D/gu, "").slice(0, 6))}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-center text-lg tracking-[0.4em]"
                 />
               </label>
