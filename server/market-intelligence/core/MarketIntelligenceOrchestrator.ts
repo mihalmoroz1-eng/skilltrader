@@ -506,12 +506,12 @@ async function invokeAgent(
   if (agent === "bull" || agent === "bear") {
     const isBull = agent === "bull";
     const schema = isBull ? bullCaseAgentOutputSchema : bearCaseAgentOutputSchema;
-    const allowedCodes = isBull ? BULL_CASE_EVIDENCE_CODES : BEAR_CASE_EVIDENCE_CODES;
+    const allowedCodes: readonly string[] = isBull ? BULL_CASE_EVIDENCE_CODES : BEAR_CASE_EVIDENCE_CODES;
     const output = parseOutput(response, schema, agent);
     const evidenceCodes = output.evidenceCodes;
     const hasDuplicates = new Set(evidenceCodes).size !== evidenceCodes.length;
     const unsupportedEvidence = evidenceCodes.some(code =>
-      !allowedCodes.includes(code as never) || !facts.availableEvidenceCodes.includes(code),
+      !allowedCodes.includes(code) || !facts.availableEvidenceCodes.includes(code),
     );
     const invalidStrength =
       (output.strength === "insufficient" && evidenceCodes.length !== 0) ||
