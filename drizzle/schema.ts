@@ -101,13 +101,14 @@ export const paperSignalReviews = mysqlTable("paper_signal_reviews", {
   thesisCodes: text("thesisCodes").notNull(),
   status: mysqlEnum("status", ["pending", "accepted", "dismissed", "consumed", "expired", "superseded"]).default("pending").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  expiresAt: timestamp("expiresAt").notNull(),
+  createdAtMs: bigint("createdAtMs", { mode: "number", unsigned: true }).notNull(),
+  expiresAtMs: bigint("expiresAtMs", { mode: "number", unsigned: true }).notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => ({
   userSignalUnique: uniqueIndex("paper_signal_reviews_user_signal_unique").on(table.userOpenId, table.signalId),
   userStatusIndex: index("paper_signal_reviews_user_status_idx").on(table.userOpenId, table.status),
-  userMarketStatusIndex: index("paper_signal_reviews_user_market_status_idx")
-    .on(table.userOpenId, table.symbol, table.interval, table.status, table.createdAt),
+  userMarketCreatedAtIndex: index("paper_signal_reviews_user_market_created_at_idx")
+    .on(table.userOpenId, table.symbol, table.interval, table.createdAtMs),
 }));
 
 export const paperPositions = mysqlTable("paper_positions", {
