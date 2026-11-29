@@ -71,14 +71,16 @@ class SkillTradePersistenceInstrumentedTest {
             val partiallyClosed = database.paperDao().findPosition(position.id)
             assertEquals("OPEN", partiallyClosed?.status)
             assertEquals("0.0005", partiallyClosed?.quantity)
-            assertEquals("-0.10", partiallyClosed?.realizedPnl)
+            assertEquals("-0.11", partiallyClosed?.realizedPnl)
+            assertEquals("33.67", partiallyClosed?.entryCostRemaining)
             assertEquals("9966.22", database.paperDao().findAccount()?.cashBalance)
             assertEquals("PAPER_PARTIAL_CLOSE", paperRepository.recentEvents.first().first().eventType)
 
             paperRepository.closeDemoPosition(position.id)
             val fullyClosed = database.paperDao().findPosition(position.id)
             assertEquals("CLOSED", fullyClosed?.status)
-            assertEquals("-0.20", fullyClosed?.realizedPnl)
+            assertEquals("-0.21", fullyClosed?.realizedPnl)
+            assertEquals("0.00", fullyClosed?.entryCostRemaining)
             assertEquals("9999.79", database.paperDao().findAccount()?.cashBalance)
         } finally {
             database.close()
