@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Database, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, BrainCircuit, Database, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { MARKET_DATA_INTERVALS } from "@shared/marketData";
 import "./HistoricalBacktestPanel.css";
@@ -48,6 +48,7 @@ export default function HistoricalBacktestPanel() {
   const [macdSignalPeriod, setMacdSignalPeriod] = useState("9");
   const [breakoutLookbackPeriod, setBreakoutLookbackPeriod] = useState("20");
   const [breakoutBufferBps, setBreakoutBufferBps] = useState("10");
+  const [strategyObjective, setStrategyObjective] = useState("Найди устойчивую трендовую или пробойную гипотезу с умеренной частотой сделок и контролем просадки. Нужна проверяемая стратегия, а не обещание доходности.");
 
   const startTime = Date.parse(`${startDate}T00:00:00.000Z`);
   const endTime = Date.parse(`${endDate}T23:59:59.999Z`);
@@ -70,11 +71,13 @@ export default function HistoricalBacktestPanel() {
     onSuccess: () => setQueryEnabled(true),
   });
   const backtest = trpc.backtesting.run.useMutation();
+  const strategyFactory = trpc.strategyFactory.propose.useMutation();
 
   useEffect(() => {
     setQueryEnabled(false);
     ingest.reset();
     backtest.reset();
+    strategyFactory.reset();
   }, [symbol, interval, startDate, endDate, strategy, rsiPeriod, rsiOversoldLevel, rsiOverboughtLevel, macdFastPeriod, macdSlowPeriod, macdSignalPeriod, breakoutLookbackPeriod, breakoutBufferBps]);
 
   const loadedCandles = candles.data ?? [];
@@ -91,6 +94,38 @@ export default function HistoricalBacktestPanel() {
       Number(rsiOverboughtLevel) - Number(rsiOversoldLevel) >= 10)) &&
     (strategy !== "breakout" || (Number.isInteger(Number(breakoutLookbackPeriod)) && Number(breakoutLookbackPeriod) >= 2 && Number(breakoutLookbackPeriod) <= 500 &&
       Number.isInteger(Number(breakoutBufferBps)) && Number(breakoutBufferBps) >= 0 && Number(breakoutBufferBps) <= 500));
+
+  const requestStrategyDraft = () => {
+    if (!rangeValid || strategyObjective.trim().length < 20) return;
+    strategyFactory.mutate({
+      objective: strategyObjective.trim(),
+      symbol: symbol.trim().toUpperCase(),
+      interval,
+      allowedStrategies: ["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout"],
+    });
+  };
+
+  const applyStrategyDraft = () => {
+    const spec = strategyFactory.data?.spec;
+    if (!spec) return;
+    setStrategy(spec.strategyId);
+    const parameters = spec.parameters;
+    if (spec.strategyId === "ema_crossover") {
+      // The current UI defaults remain visible for EMA; its periods are fixed at 20/50 in runBacktest.
+    } else if (spec.strategyId === "rsi_mean_reversion") {
+      if (parameters.rsiPeriod !== null) setRsiPeriod(String(parameters.rsiPeriod));
+      if (parameters.rsiOversoldLevel !== null) setRsiOversoldLevel(String(parameters.rsiOversoldLevel));
+      if (parameters.rsiOverboughtLevel !== null) setRsiOverboughtLevel(String(parameters.rsiOverboughtLevel));
+    } else if (spec.strategyId === "macd_momentum") {
+      if (parameters.macdFastPeriod !== null) setMacdFastPeriod(String(parameters.macdFastPeriod));
+      if (parameters.macdSlowPeriod !== null) setMacdSlowPeriod(String(parameters.macdSlowPeriod));
+      if (parameters.macdSignalPeriod !== null) setMacdSignalPeriod(String(parameters.macdSignalPeriod));
+    } else if (spec.strategyId === "breakout") {
+      if (parameters.breakoutLookbackPeriod !== null) setBreakoutLookbackPeriod(String(parameters.breakoutLookbackPeriod));
+      if (parameters.breakoutBufferBps !== null) setBreakoutBufferBps(String(parameters.breakoutBufferBps));
+    }
+    backtest.reset();
+  };
 
   const startIngestion = () => {
     setQueryEnabled(false);
@@ -177,6 +212,58 @@ export default function HistoricalBacktestPanel() {
             </div>
           )}
 
+          <div className="history-backtest-divider" />
+          <div className="history-backtest-subheading">
+            <div><div className="eyebrow">AI STRATEGY FACTORY</div><h3><BrainCircuit size={17} /> ИИ-конструктор стратегий</h3></div>
+            <span>1 draft · no execution authority</span>
+          </div>
+          <div className="history-ai-factory">
+            <p>AI Strategy Author предлагает гипотезу в рамках четырёх встроенных шаблонов. Генерируемый текст не исполняется как код.</p>
+            <label>Задача для ИИ
+              <textarea
+                value={strategyObjective}
+                onChange={event => setStrategyObjective(event.target.value)}
+                maxLength={600}
+                rows={3}
+                placeholder="Опишите, какую рыночную гипотезу нужно исследовать…"
+              />
+            </label>
+            <div className="history-actions">
+              <button type="button" onClick={requestStrategyDraft}
+                disabled={!rangeValid || strategyObjective.trim().length < 20 || strategyFactory.isPending}>
+                <Sparkles size={14} /> {strategyFactory.isPending ? "Формирование черновика…" : "Создать стратегию с ИИ"}
+              </button>
+            </div>
+            {strategyFactory.error && <p className="history-error">{safeError(strategyFactory.error)}</p>}
+            {strategyFactory.data && (
+              <div className="history-ai-proposal" role="status">
+                <div className="history-result-heading">
+                  <strong>{strategyFactory.data.spec.name}</strong>
+                  <span>DRAFT · {strategyFactory.data.spec.strategyId}</span>
+                </div>
+                <p>{strategyFactory.data.spec.hypothesis}</p>
+                <div className="history-ai-logic">
+                  <div><span>Вход</span>{strategyFactory.data.spec.entryLogic}</div>
+                  <div><span>Выход</span>{strategyFactory.data.spec.exitLogic}</div>
+                </div>
+                <div className="history-ai-parameters">
+                  {Object.entries(strategyFactory.data.spec.parameters)
+                    .filter((entry): entry is [string, number] => typeof entry[1] === "number")
+                    .map(([key, value]) => <span key={key}>{key}: <strong>{value}</strong></span>)}
+                </div>
+                <div className="history-result-foot">
+                  Model: {strategyFactory.data.provenance.model} · Prompt: {strategyFactory.data.provenance.promptVersion}
+                  · Calls: {strategyFactory.data.modelCallCount} · Digest: {strategyFactory.data.provenance.specDigest.slice(0, 12)}
+                </div>
+                <ul className="history-ai-warnings">
+                  {strategyFactory.data.warnings.map(item => <li key={item}>{item}</li>)}
+                </ul>
+                <button type="button" className="history-backtest-run" onClick={applyStrategyDraft}>
+                  Применить параметры к Backtest
+                </button>
+              </div>
+            )}
+          </div>
           <div className="history-backtest-divider" />
           <div className="history-backtest-subheading"><div><div className="eyebrow">STRATEGY ENGINE</div><h3>Параметры backtest</h3></div><span>1x exposure cap</span></div>
           <div className="history-backtest-settings">
