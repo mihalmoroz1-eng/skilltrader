@@ -9,7 +9,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-let testSdk: SDKServer;\nlet testStore: AdminSessionStore;
+let testSdk: SDKServer;
+let testStore: AdminSessionStore;
 
 function requestWithCookie(token?: string) {
   return {
@@ -41,7 +42,8 @@ describe("request authentication — private single-owner access", () => {
         if (session && session.revokedAt === undefined) session.revokedAt = now;
       },
     };
-    testStore = store;\n    testSdk = new SDKServer(undefined, store);
+    testStore = store;
+    testSdk = new SDKServer(undefined, store);
   }
 
   it("rejects requests without a session cookie", async () => {
