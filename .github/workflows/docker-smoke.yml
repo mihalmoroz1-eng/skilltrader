@@ -1,0 +1,56 @@
+name: Docker Image Smoke
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-smoke:
+    name: Build and smoke-test production container
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build production image
+        run: docker build --pull --tag skilltrader:smoke .
+
+      - name: Start production container
+        run: |
+          docker run --detach --rm \
+            --name skilltrader-docker-smoke \
+            --publish 127.0.0.1:3100:3000 \
+            --env PORT=3000 \
+            skilltrader:smoke
+
+      - name: Verify HTTP health endpoint
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \
+            --retry 20 --retry-delay 2 --retry-connrefused \
+            http://127.0.0.1:3100/api/health)"
+          printf '%s\n' "$response"
+          RESPONSE="$response" node --input-type=module -e '
+            const body = JSON.parse(process.env.RESPONSE ?? "");
+            if (body.status !== "ok") {
+              throw new Error("Unexpected health response");
+            }
+          '
+
+      - name: Container diagnostics on failure
+        if: failure()
+        run: docker logs skilltrader-docker-smoke || true
+
+      - name: Stop production container
+        if: always()
+        run: docker rm --force skilltrader-docker-smoke || true
