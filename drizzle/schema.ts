@@ -202,3 +202,14 @@ export const adminMfaChallenges = mysqlTable("admin_mfa_challenges", {
 }, table => ({
   expiryIndex: index("admin_mfa_challenges_expires_at_idx").on(table.expiresAt),
 }));
+
+
+/** Single-use recovery codes are stored only as SHA-256 hashes. */
+export const adminMfaRecoveryCodes = mysqlTable("admin_mfa_recovery_codes", {
+  codeHash: varchar("codeHash", { length: 64 }).primaryKey(),
+  ownerId: varchar("ownerId", { length: 32 }).notNull(),
+  usedAt: bigint("usedAt", { mode: "number", unsigned: true }),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+}, table => ({
+  ownerUsageIndex: index("admin_mfa_recovery_codes_owner_usage_idx").on(table.ownerId, table.usedAt),
+}));
