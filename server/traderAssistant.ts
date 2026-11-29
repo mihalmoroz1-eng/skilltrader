@@ -350,6 +350,7 @@ function extractText(content: unknown): string {
     )
     .map((part) => part.text)
     .join("\n")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim();
 }
 
