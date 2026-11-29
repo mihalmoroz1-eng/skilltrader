@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BinanceSocketFactory } from "./BinanceSpotWebSocketProvider";
 import { BinanceSpotWebSocketProvider } from "./BinanceSpotWebSocketProvider";
+import { nextOpenTime } from "./BinanceSpotWebSocketProvider";
 
 class FakeSocket {
   onopen: ((event: Event) => void) | null = null;
@@ -42,6 +43,12 @@ function binanceKline(overrides: Record<string, unknown> = {}) {
 }
 
 describe("Binance Spot WebSocket provider", () => {
+  it("calculates monthly candle boundaries using the first UTC day", () => {
+    expect(nextOpenTime(Date.UTC(2026, 0, 1), "1M")).toBe(Date.UTC(2026, 1, 1));
+    expect(nextOpenTime(Date.UTC(2026, 11, 1), "1M")).toBe(Date.UTC(2027, 0, 1));
+    expect(nextOpenTime(Date.UTC(2026, 0, 1), "3M")).toBe(Date.UTC(2026, 3, 1));
+  });
+
   it("opens the public kline stream and normalizes candle events", async () => {
     const sockets: FakeSocket[] = [];
     const factory: BinanceSocketFactory = url => {
