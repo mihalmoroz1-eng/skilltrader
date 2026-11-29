@@ -19,6 +19,16 @@ AI Trading Brain coordinates specialized agents. It is an analysis and research 
 
 All registry entries disable tools, private account data, trade-signal authority, PAPER mutation authority and live execution authority. Market intelligence uses four required model calls; the optional Bull/Bear debate increases the run budget to six. Retries are disabled in the registry.
 
+## Local reasoning model
+
+- Default provider: Ollama local runtime; default model tag: `deepseek-r1:8b`.
+- The selected Ollama tag is the DeepSeek-R1-0528 Qwen3 8B build. It is the shared inference engine behind the eight specialized prompts, not an additional ninth role.
+- Each role keeps its own system prompt, input scope, output schema, timeout and one-call budget. Model output is parsed and checked against server-derived evidence allow-lists.
+- Ollama is local-only by default at `http://127.0.0.1:11434/v1`; no cloud key is needed. The model weights are downloaded manually and are not bundled in the repository.
+- Reasoning blocks such as `<think>...</think>` are discarded before any agent result or user-facing response is parsed.
+- Ollama's OpenAI-compatible chat endpoint does not support `tool_choice`; local requests omit it. No agent has tools configured, so no tool execution path is available.
+- If Ollama is unavailable or the model is missing, the agent call fails visibly; there is no silent fallback to a paid provider.
+
 ## Memory and audit model
 
 - agent_memory_entries stores owner-authored, owner-approved knowledge.
