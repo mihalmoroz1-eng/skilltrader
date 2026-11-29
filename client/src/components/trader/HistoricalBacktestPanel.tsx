@@ -40,6 +40,8 @@ export default function HistoricalBacktestPanel() {
   const [takeProfitBps, setTakeProfitBps] = useState("400");
   const [allowShort, setAllowShort] = useState(false);
   const [strategy, setStrategy] = useState<"ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout">("ema_crossover");
+  const [fastEmaPeriod, setFastEmaPeriod] = useState("20");
+  const [slowEmaPeriod, setSlowEmaPeriod] = useState("50");
   const [rsiPeriod, setRsiPeriod] = useState("14");
   const [rsiOversoldLevel, setRsiOversoldLevel] = useState("30");
   const [rsiOverboughtLevel, setRsiOverboughtLevel] = useState("70");
@@ -78,7 +80,7 @@ export default function HistoricalBacktestPanel() {
     ingest.reset();
     backtest.reset();
     strategyFactory.reset();
-  }, [symbol, interval, startDate, endDate, strategy, rsiPeriod, rsiOversoldLevel, rsiOverboughtLevel, macdFastPeriod, macdSlowPeriod, macdSignalPeriod, breakoutLookbackPeriod, breakoutBufferBps]);
+  }, [symbol, interval, startDate, endDate, strategy, rsiPeriod, rsiOversoldLevel, rsiOverboughtLevel, macdFastPeriod, macdSlowPeriod, macdSignalPeriod, breakoutLookbackPeriod, breakoutBufferBps, fastEmaPeriod, slowEmaPeriod]);
 
   const loadedCandles = candles.data ?? [];
   const canBacktest = rangeValid && loadedCandles.length > 0 && loadedCandles.length <= 50_000 &&
@@ -87,6 +89,7 @@ export default function HistoricalBacktestPanel() {
     Number.isInteger(Number(stopLossBps)) && Number(stopLossBps) >= 10 && Number(stopLossBps) <= 5_000 &&
     Number.isInteger(Number(takeProfitBps)) && Number(takeProfitBps) >= 10 && Number(takeProfitBps) <= 10_000 &&
     Number(riskBps) < Number(stopLossBps) &&
+    (strategy !== "ema_crossover" || (Number.isInteger(Number(fastEmaPeriod)) && Number(fastEmaPeriod) >= 2 && Number(fastEmaPeriod) <= 100 && Number.isInteger(Number(slowEmaPeriod)) && Number(slowEmaPeriod) > Number(fastEmaPeriod) && Number(slowEmaPeriod) <= 300)) &&
     (strategy !== "macd_momentum" || (Number.isInteger(Number(macdFastPeriod)) && Number(macdFastPeriod) >= 2 && Number(macdFastPeriod) <= 100 && Number.isInteger(Number(macdSlowPeriod)) && Number(macdSlowPeriod) > Number(macdFastPeriod) && Number(macdSlowPeriod) <= 300 && Number.isInteger(Number(macdSignalPeriod)) && Number(macdSignalPeriod) >= 2 && Number(macdSignalPeriod) <= 100)) &&
     (strategy !== "rsi_mean_reversion" || (Number.isInteger(Number(rsiPeriod)) && Number(rsiPeriod) >= 2 && Number(rsiPeriod) <= 100 &&
       Number.isInteger(Number(rsiOversoldLevel)) && Number(rsiOversoldLevel) >= 5 && Number(rsiOversoldLevel) <= 45 &&
@@ -111,7 +114,8 @@ export default function HistoricalBacktestPanel() {
     setStrategy(spec.strategyId);
     const parameters = spec.parameters;
     if (spec.strategyId === "ema_crossover") {
-      // The current UI defaults remain visible for EMA; its periods are fixed at 20/50 in runBacktest.
+      if (parameters.fastEmaPeriod !== null) setFastEmaPeriod(String(parameters.fastEmaPeriod));
+      if (parameters.slowEmaPeriod !== null) setSlowEmaPeriod(String(parameters.slowEmaPeriod));
     } else if (spec.strategyId === "rsi_mean_reversion") {
       if (parameters.rsiPeriod !== null) setRsiPeriod(String(parameters.rsiPeriod));
       if (parameters.rsiOversoldLevel !== null) setRsiOversoldLevel(String(parameters.rsiOversoldLevel));
@@ -142,7 +146,7 @@ export default function HistoricalBacktestPanel() {
       symbol: symbol.trim().toUpperCase(), interval, startTime, endTime,
       startingCapital: Number(startingCapital), riskBps: Number(riskBps),
       stopLossBps: Number(stopLossBps), takeProfitBps: Number(takeProfitBps),
-      feeBps: 5, slippageBps: 5, fastEmaPeriod: 20, slowEmaPeriod: 50, allowShort,
+      feeBps: 5, slippageBps: 5, fastEmaPeriod: Number(fastEmaPeriod), slowEmaPeriod: Number(slowEmaPeriod), allowShort,
       strategy, rsiPeriod: Number(rsiPeriod), rsiOversoldLevel: Number(rsiOversoldLevel), rsiOverboughtLevel: Number(rsiOverboughtLevel),
       macdFastPeriod: Number(macdFastPeriod), macdSlowPeriod: Number(macdSlowPeriod), macdSignalPeriod: Number(macdSignalPeriod),
       breakoutLookbackPeriod: Number(breakoutLookbackPeriod), breakoutBufferBps: Number(breakoutBufferBps),
@@ -273,6 +277,10 @@ export default function HistoricalBacktestPanel() {
               <option value="macd_momentum">MACD Momentum</option>
               <option value="breakout">Breakout</option>
             </select></label>
+            {strategy === "ema_crossover" && <>
+              <label>EMA Fast<input type="number" min="2" max="100" value={fastEmaPeriod} onChange={event => setFastEmaPeriod(event.target.value)} /></label>
+              <label>EMA Slow<input type="number" min="3" max="300" value={slowEmaPeriod} onChange={event => setSlowEmaPeriod(event.target.value)} /></label>
+            </>}
             {strategy === "rsi_mean_reversion" && <>
               <label>RSI Period<input type="number" min="2" max="100" value={rsiPeriod} onChange={event => setRsiPeriod(event.target.value)} /></label>
               <label>RSI Oversold<input type="number" min="5" max="45" value={rsiOversoldLevel} onChange={event => setRsiOversoldLevel(event.target.value)} /></label>
