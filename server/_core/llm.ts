@@ -246,6 +246,7 @@ export function assertLLMConfigured() {
 function assertChatLLMConfigured(): void {
   if (ENV.llmProvider === "ollama") {
     if (!ENV.ollamaModel.trim()) throw new LlmConfigurationError("OLLAMA_MODEL");
+    if (!ENV.ollamaCriticModel.trim()) throw new LlmConfigurationError("OLLAMA_MODEL");
     return;
   }
   platformApiBase();
@@ -467,7 +468,9 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     messages: messages.map(normalizeMessage),
   };
 
-  const resolvedModel = ENV.llmProvider === "ollama" ? ENV.ollamaModel : model;
+  const resolvedModel = ENV.llmProvider === "ollama"
+    ? (model === ENV.ollamaCriticModel ? ENV.ollamaCriticModel : ENV.ollamaModel)
+    : model;
   if (resolvedModel) {
     payload.model = resolvedModel;
   }
