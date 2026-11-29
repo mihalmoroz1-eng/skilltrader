@@ -36,6 +36,13 @@
       "when": 1795910400000,
       "tag": "0004_source_scoped_historical_data",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795914000000,
+      "tag": "0005_paper_market_provenance",
+      "breakpoints": true
     }
   ]
 }
