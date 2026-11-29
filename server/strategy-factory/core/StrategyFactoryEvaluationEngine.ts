@@ -15,10 +15,6 @@ import {
   type StrategyBenchmarkResult,
 } from "../../backtesting/core/StrategyBenchmarkEngine";
 import { compileStrategySpec } from "./StrategySpecCompiler";
-import type {
-  StrategyFactoryEvaluationRequest,
-  StrategySpec,
-} from "@shared/strategyFactory";
 
 const MONTE_CARLO_SIMULATIONS = 1_000;
 const MIN_MONTE_CARLO_TRADES = 10;
