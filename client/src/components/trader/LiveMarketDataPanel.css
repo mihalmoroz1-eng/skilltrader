@@ -121,35 +121,53 @@
   font-weight: 600;
 }
 
-.live-market-sparkline {
+.live-market-candles {
   min-width: 0;
-  height: 88px;
+  height: 180px;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
-.live-market-sparkline svg {
+.live-market-candles svg {
   display: block;
   width: 100%;
-  height: 68px;
-  overflow: visible;
+  height: 150px;
+  overflow: hidden;
 }
 
-.live-market-sparkline-line {
-  fill: none;
-  stroke: #92d94b;
-  stroke-width: 1.8;
+.live-market-candle-grid {
+  stroke: var(--border, rgba(255,255,255,0.12));
+  stroke-width: 1;
+  stroke-dasharray: 4 7;
   vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
-.live-market-sparkline.is-falling .live-market-sparkline-line {
-  stroke: #e87979;
+.live-market-candle-wick,
+.live-market-candle-body {
+  vector-effect: non-scaling-stroke;
 }
 
-.live-market-sparkline-caption {
+.live-market-candle-wick {
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.live-market-candle-body {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+.live-market-candles .is-up {
+  color: #92d94b;
+}
+
+.live-market-candles .is-down {
+  color: #e87979;
+}
+
+.live-market-candles-caption {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -217,8 +235,12 @@
     gap: 14px;
   }
 
-  .live-market-sparkline {
-    height: 80px;
+  .live-market-candles {
+    height: 150px;
+  }
+
+  .live-market-candles svg {
+    height: 120px;
   }
 
   .live-market-metrics {
