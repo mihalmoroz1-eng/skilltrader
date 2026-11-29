@@ -105,7 +105,7 @@ See [AI Trading Brain roadmap](docs/ai-trading-brain-roadmap.md) and [competitor
 - Express 4, tRPC 11, Zod 4.
 - Drizzle ORM and MySQL 2 driver for persistent services.
 - Vitest 2 for unit, integration and route-level tests.
-- Kotlin 2.3.20, Jetpack Compose, Room 2.8.5 and Android Gradle Plugin 8.13.0 for native Android packaging.
+- Kotlin 2.3.20, Jetpack Compose, Room 2.8.5 and Android Gradle Plugin 9.6.0 for native Android packaging.
 
 ## Local development
 

@@ -2,18 +2,21 @@
 
 ## Current Android target
 
-The Android module is being migrated from the generated Capacitor shell to a native Kotlin + Jetpack Compose application. The native app is intentionally DEMO/PAPER-only at this stage.
+The Android module is migrating from a generated Capacitor shell to a native Kotlin + Jetpack Compose application. The native app is intentionally DEMO/PAPER-only at this stage.
 
-- Kotlin + Jetpack Compose UI.
+- Android Gradle Plugin 9.6.0, Gradle 9.8.2, built-in Kotlin 2.4.20 and Compose compiler plugin 2.4.20.
+- Compile SDK 37; target SDK 36; minimum SDK 24.
 - Room local database for market seed data, virtual account, positions and events.
 - The Android assets folder contains the synthetic offline seed catalogue.
 - No exchange credentials, private exchange API, real orders, withdrawals or LIVE mode.
 - Google Mobile Ads SDK and UMP are the only approved non-MIT/Apache dependency exception.
 - No mediation SDKs.
 
+AGP 9.6 uses built-in Kotlin. Do not re-add org.jetbrains.kotlin.android; the Compose compiler plugin remains declared through the version catalog.
+
 ## Build locally
 
-Requirements: Windows 11 / Linux, JDK 21, Android SDK Platform 36 and Build Tools 36.0.0.
+Requirements: Windows 11 / Linux, JDK 21, Android SDK Platform 37 and Build Tools 37.0.0.
 
 Windows PowerShell:
 
@@ -27,11 +30,19 @@ Linux:
     ./gradlew --no-daemon clean selfTest
     ./gradlew --no-daemon assembleDebug
 
+Expected debug APK: app/build/outputs/apk/debug/app-debug.apk.
+
 Debug builds use Google's official test AdMob app and ad-unit IDs. They must never be treated as monetized production builds.
 
 ## Release signing
 
 Create and securely back up an upload keystore on the developer's own computer. Never commit the keystore or passwords to Git.
+
+Generate a key with JDK keytool (it will prompt for passwords; do not put passwords in shell history):
+
+    keytool -genkeypair -v -keystore skilltrade-upload.jks -alias skilltrade-upload -keyalg RSA -keysize 4096 -validity 10000
+
+Store the keystore outside the repository and keep a separate encrypted backup.
 
 Set these environment variables in the local release shell:
 
