@@ -480,7 +480,9 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     toolChoice || tool_choice,
     tools
   );
-  if (normalizedToolChoice) {
+  // Ollama OpenAI-compatible chat completions do not support tool_choice.
+  // SkillTrade agents intentionally have no tools, so omit this field locally.
+  if (normalizedToolChoice && ENV.llmProvider !== "ollama") {
     payload.tool_choice = normalizedToolChoice;
   }
 
