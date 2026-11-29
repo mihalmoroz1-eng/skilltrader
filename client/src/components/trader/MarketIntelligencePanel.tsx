@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, BrainCircuit, CheckCircle2, CircleAlert, Play, ShieldCheck } from "lucide-react";
+import { AlertTriangle, BrainCircuit, CheckCircle2, CircleAlert, Play, ShieldCheck, Swords } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { appendSignalAuditEvent, readSignalAuditJournal } from "@/lib/signalAuditJournal";
 import type { SignalAuditEvent } from "@shared/signalValidation";
@@ -74,6 +74,12 @@ const CHECK_LABELS: Record<string, string> = {
   technical_risk_gate: "Детерминированный технический фильтр риска",
   account_risk_engine: "Серверный расчёт денежного риска и размера позиции",
 };
+const CASE_STRENGTH_LABELS: Record<string, string> = {
+  strong: "Сильный набор наблюдений",
+  moderate: "Умеренный набор наблюдений",
+  weak: "Слабый набор наблюдений",
+  insufficient: "Недостаточно подтверждений",
+};
 const CHECK_STATE_LABELS: Record<string, string> = {
   passed: "Пройдено",
   failed: "Не пройдено",
@@ -131,6 +137,7 @@ function AgentCard({
 
 export default function MarketIntelligencePanel() {
   const [started, setStarted] = useState(false);
+  const [includeBullBearDebate, setIncludeBullBearDebate] = useState(false);
   const [auditEvents, setAuditEvents] = useState<SignalAuditEvent[]>(() => readSignalAuditJournal());
   const [auditStorageAvailable, setAuditStorageAvailable] = useState<boolean | null>(null);
   const [auditFeedback, setAuditFeedback] = useState("");
@@ -144,7 +151,10 @@ export default function MarketIntelligencePanel() {
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
-  const query = trpc.marketIntelligence.analyze.useQuery(REQUEST, {
+  const query = trpc.marketIntelligence.analyze.useQuery({
+    ...REQUEST,
+    includeBullBearDebate,
+  }, {
     enabled: false,
     retry: false,
     refetchOnWindowFocus: false,
@@ -215,7 +225,7 @@ export default function MarketIntelligencePanel() {
         <div>
           <div className="eyebrow">AI MARKET INTELLIGENCE</div>
           <h2 id="market-intelligence-title">Мультиагентный анализ · BTC / USDT</h2>
-          <p className="panel-subtitle">Четыре структурированных AI-этапа. Результат — аналитическая классификация, не торговый сигнал.</p>
+          <p className="panel-subtitle">Четыре базовых структурированных AI-этапа. Дополнительно можно запустить дискуссию Bull/Bear.</p>
         </div>
         <span className="market-intelligence-status"><ShieldCheck size={13} /> TRUST-GATED</span>
       </div>
@@ -230,7 +240,17 @@ export default function MarketIntelligencePanel() {
         <div className="market-intelligence-launch">
           <div>
             <strong>Запуск только вручную</strong>
-            <span>4 модельных вызова · лимит 2 запуска в минуту и 20 в сутки на пользователя</span>
+            <span>{includeBullBearDebate ? "6 модельных вызовов · базовый анализ и две противоположные гипотезы" : "4 модельных вызова · базовый анализ без дополнительной дискуссии"}</span>
+            <label className="market-intelligence-debate-toggle">
+              <input
+                type="checkbox"
+                checked={includeBullBearDebate}
+                onChange={(event) => setIncludeBullBearDebate(event.currentTarget.checked)}
+                disabled={query.isFetching}
+              />
+              <span>Добавить дискуссию Bull / Bear (+2 вызова)</span>
+            </label>
+            <span>Лимит: 2 запуска в минуту и 20 в сутки на пользователя.</span>
           </div>
           <button
             type="button"
@@ -247,7 +267,9 @@ export default function MarketIntelligencePanel() {
       {query.isFetching && (
         <div className="market-intelligence-progress" role="status">
           <BrainCircuit size={16} />
-          Market, Strategy Context и Risk работают параллельно; Critic проверит их результаты. Частичные выводы не публикуются.
+          {includeBullBearDebate
+            ? "Market, Strategy Context, Risk, Bull и Bear анализируют один набор фактов; Critic проверит согласованность. Частичные выводы не публикуются."
+            : "Market, Strategy Context и Risk работают параллельно; Critic проверит их результаты. Частичные выводы не публикуются."}
         </div>
       )}
 
@@ -292,6 +314,32 @@ export default function MarketIntelligencePanel() {
                 : <span className="market-intelligence-none">Конфликтные коды не возвращены</span>}
             </AgentCard>
           </div>
+
+          {data.debate && (
+            <section className="market-intelligence-debate" aria-labelledby="market-intelligence-debate-title">
+              <div className="market-intelligence-debate-heading">
+                <div>
+                  <div className="eyebrow">OPPOSING CASES</div>
+                  <h3 id="market-intelligence-debate-title"><Swords size={15} /> Дискуссия Bull / Bear</h3>
+                  <p>Обе стороны проверяют противоположные технические гипотезы на одном наборе серверных свидетельств. Победитель не назначается.</p>
+                </div>
+                <span>+2 AI-вызова</span>
+              </div>
+              <div className="market-intelligence-agent-grid">
+                <AgentCard title="Bull Case Agent" icon={<BrainCircuit size={15} />}>
+                  <strong>{CASE_STRENGTH_LABELS[data.debate.bull.strength] ?? data.debate.bull.strength}</strong>
+                  <EvidenceList codes={data.debate.bull.evidenceCodes} labels={EVIDENCE_LABELS} />
+                </AgentCard>
+                <AgentCard title="Bear Case Agent" icon={<Swords size={15} />}>
+                  <strong>{CASE_STRENGTH_LABELS[data.debate.bear.strength] ?? data.debate.bear.strength}</strong>
+                  <EvidenceList codes={data.debate.bear.evidenceCodes} labels={EVIDENCE_LABELS} />
+                </AgentCard>
+              </div>
+              <p className="market-intelligence-debate-note">
+                Дискуссия не генерирует торговый сигнал, не меняет результат Signal Validation и не разрешает открытие PAPER-позиции.
+              </p>
+            </section>
+          )}
 
           {data.signalValidation && (
             <section className="market-signal-validation" aria-labelledby="market-signal-title">
