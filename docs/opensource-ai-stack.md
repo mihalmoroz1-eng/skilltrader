@@ -15,7 +15,7 @@ The server supports:
 
 - `LLM_PROVIDER=ollama` (default)
 - `OLLAMA_API_URL=http://127.0.0.1:11434/v1`
-- `OLLAMA_MODEL=<installed-model-tag>`
+- `OLLAMA_MODEL=deepseek-r1:8b` (default)
 
 The provider sends requests to `/chat/completions`, omits the Authorization header, maps the completion token limit to `max_tokens`, and does not send provider-specific reasoning fields. The model tag is mandatory; the server does not silently download model weights.
 
@@ -26,11 +26,12 @@ Example local setup:
 ollama --version
 
 # Download a model only after reviewing that model's own license and hardware requirements.
-ollama pull <approved-model-tag>
+$env:OLLAMA_MODEL = "deepseek-r1:8b"
+ollama pull $env:OLLAMA_MODEL
 
 $env:LLM_PROVIDER = "ollama"
 $env:OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
-$env:OLLAMA_MODEL = "<approved-model-tag>"
+$env:OLLAMA_MODEL = "deepseek-r1:8b"
 
 pnpm test
 pnpm check
@@ -66,5 +67,5 @@ Repository license files were inspected on 2026-11-29. Transitive Python depende
 - The local provider adapter is committed but still requires CI verification and a real Ollama smoke test on the target machine.
 - No external Python research repository has been vendored or installed into the production dependency graph.
 - LangGraph.js has not been added as a dependency; the existing mission lifecycle is retained until a migration demonstrates measurable value.
-- No model is preselected or downloaded. Choose a model only after checking its own license, context window, structured-output behavior, latency and the available RAM/VRAM.
+- The selected default is `deepseek-r1:8b` from Ollama. The Ollama model catalog identifies this tag as the DeepSeek-R1-0528 Qwen3 8B build (about 5.2 GB); the model weights are listed under MIT. The weights are not downloaded automatically. Check available RAM/VRAM and the model manifest before installation. The local model is the inference engine for the existing typed agent roles; it does not receive tools or trading authority.
 - Image generation remains on its separate existing integration and is not part of this local text-inference adapter.
