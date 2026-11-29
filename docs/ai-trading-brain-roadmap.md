@@ -72,14 +72,22 @@ Acceptance: candidates are reproducible from their source data and ruleset versi
 
 ### Phase 3 — AI Strategy Factory
 
-- [ ] AI proposes a declarative strategy specification (known indicators, conditions, exits and parameter bounds), not arbitrary code.
-- [ ] Validate specs against a strict schema and a server-owned strategy DSL allow-list.
-- [ ] Compile only approved DSL constructs to deterministic strategy code; forbid filesystem, network, process, environment and secret access.
-- [ ] Run static checks and deterministic unit fixtures before any backtest.
-- [ ] Evaluate with chronological train / validation / untouched out-of-sample periods.
-- [ ] Run walk-forward, costs/slippage sensitivity, robustness and Monte Carlo tests.
+- [x] Add a dedicated Strategy Author Agent with one model call, zero retries, no tools, no private-account data and no signal/PAPER/LIVE authority.
+- [x] Define a strict versioned Zod contract and allow-list exactly four deterministic strategy templates already supported by the backtest engine: EMA crossover, RSI mean reversion, MACD momentum and breakout.
+- [x] Reject unknown fields, parameters that do not belong to the selected template, out-of-range values and inconsistent fast/slow or RSI thresholds.
+- [x] Add a server-side compiler that maps the accepted specification and owner-supplied execution limits into the canonical backtest request; no model-generated source code is evaluated.
+- [x] Add owner-authenticated `strategyFactory.propose` API and a strategy-draft panel in the historical backtest UI. The owner can inspect the hypothesis, entry/exit descriptions, numeric parameters and provenance, then explicitly apply parameters to the existing backtest form.
+- [x] Add unit tests for all four templates, malicious/unknown fields, invalid parameter combinations, model-call budget and anonymous route denial.
+- [ ] Add a single server-side evaluation flow for chronological train / validation / untouched out-of-sample periods.
+- [ ] Run walk-forward, costs/slippage sensitivity, robustness and Monte Carlo gates as a required promotion pipeline.
 - [ ] Benchmark against existing strategies and a buy-and-hold or suitable baseline.
-- [ ] Store strategy version, data digest, config, results and failure reasons; require manual promotion to the PAPER-only catalog.
+- [ ] Persist strategy version, data digest, configuration, results and failure reasons; require explicit owner promotion to the PAPER-only catalog.
+
+#### Initial delivery verification — 2026-11-29
+
+The initial Strategy Factory slice is implemented on `feature/market-data-intelligence`. CI on HEAD `3f0bb47f00aa1f379fcd726b4a9a607e6c647878`: Node 22 and Node 24 type checks, 82 test files / 503 tests and production builds passed; Docker Image Smoke and Secret Scanning passed. CI: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281113559 . Docker: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281113552 . Secret Scanning: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281113766 . Android Offline Demo APK was still running when this record was made and is not included in the pass claim.
+
+Current limitation: the UI creates a draft and applies its numeric parameters to the existing historical backtest form; the owner still starts the backtest manually. The strict compiler is independently unit-tested, but an integrated multi-stage OOS / walk-forward / Monte Carlo evaluation and persistent strategy catalog are not yet implemented. No database or migration was touched.
 
 Acceptance: no LLM-generated arbitrary code is executed; no future data leaks into training/testing; strategies that fail out-of-sample or risk gates cannot be promoted.
 
