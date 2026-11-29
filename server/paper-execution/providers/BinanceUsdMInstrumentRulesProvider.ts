@@ -2,6 +2,7 @@ import type { PaperInstrumentRules } from "../core/PaperExecutionEngine";
 import { FuturesProviderError } from "../../futures-intelligence/providers/BinanceUsdMFuturesProvider";
 
 export interface PaperInstrumentRulesProvider {
+  readonly id: string;
   getRules(symbol: string): Promise<PaperInstrumentRules>;
 }
 
@@ -44,6 +45,8 @@ export function parseBinanceInstrumentRules(payload: unknown, symbol: string): P
 }
 
 export class BinanceUsdMInstrumentRulesProvider implements PaperInstrumentRulesProvider {
+  readonly id = "binance-usdm-instrument-rules";
+
   constructor(
     private readonly fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
     private readonly timeoutMs = 10_000,
