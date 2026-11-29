@@ -156,6 +156,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const output = await orchestrator.analyze(createProcessed(now));
 
     expect(call).toHaveBeenCalledTimes(4);
+    expect(call.mock.calls[3][0].model).toBe("qwen3:8b");
     expect(output.runId).toBe("fixed-run-id");
     expect(output.status).toBe("reviewable");
     expect(output.market.regime).toBe("uptrend");
