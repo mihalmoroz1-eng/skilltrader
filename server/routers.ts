@@ -773,12 +773,12 @@ export const appRouter = router({
           });
           const signalValidation = validateSignalCandidate(analysis);
           let paperReviewRecordStored = false;
-          if (signalValidation.status === "reviewable") {
-            try {
-              paperReviewRecordStored = await paperExecutionService.recordSignalReview(ctx.user.openId, signalValidation);
-            } catch (error) {
-              console.warn("[PAPER] Could not persist reviewable signal", error instanceof Error ? error.name : "unknown");
-            }
+          try {
+            // Every trusted validation refreshes the server-side review lifecycle:
+            // older pending/accepted candidates for this symbol/interval are expired or superseded.
+            paperReviewRecordStored = await paperExecutionService.recordSignalReview(ctx.user.openId, signalValidation);
+          } catch (error) {
+            console.warn("[PAPER] Could not persist signal validation lifecycle", error instanceof Error ? error.name : "unknown");
           }
           return { ...analysis, signalValidation, paperReviewRecordStored };
         } catch (error) {
