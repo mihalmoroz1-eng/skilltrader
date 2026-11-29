@@ -20,6 +20,7 @@ import {
   type StrategyAgentOutput,
 } from "@shared/marketIntelligence";
 import { TRADER_ASSISTANT_MODEL } from "@shared/traderAssistant";
+import { ENV } from "../../_core/env";
 import {
   AI_AGENT_REGISTRY,
   createMarketIntelligenceCallPlan,
@@ -668,7 +669,7 @@ async function invokeCritic(
   const definition = AI_AGENT_REGISTRY.critic;
   try {
     const response = await modelCall({
-      model: TRADER_ASSISTANT_MODEL,
+      model: ENV.llmProvider === "ollama" ? ENV.ollamaCriticModel : TRADER_ASSISTANT_MODEL,
       messages: criticMessages(facts, market, strategy, risk),
       maxCompletionTokens: definition.maxCompletionTokens,
       timeoutMs: definition.timeoutMs,
