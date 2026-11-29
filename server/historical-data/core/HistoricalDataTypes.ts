@@ -40,6 +40,7 @@ export interface HistoricalCandleProvider {
   fetchCandles(
     symbol: string,
     interval: MarketInterval,
+    source: string,
     startTime: number,
     endTime: number,
     limit: number,
