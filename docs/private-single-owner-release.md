@@ -36,11 +36,11 @@ The first hosted release is a private console for one owner. It is not a public 
 
 ## Required hardening before private hosted beta
 
-1. Add automated route-level tests proving anonymous and non-admin sessions cannot read or mutate protected workspace, PAPER, signal, historical-data, metrics, or SSE resources.
+1. Add automated route-level tests proving anonymous and non-admin sessions cannot read or mutate protected workspace, PAPER, signal, historical-data, metrics, or SSE resources. (Caller-level coverage added; deployed HTTP penetration testing remains open.)
 2. Add explicit tests for the one-owner invariant: wrong email, wrong password, missing/short session secret, expired token, altered role, and mismatched configured owner are rejected.
-3. Ensure logout clears the exact cookie attributes used at login; test logout followed by access to a protected endpoint.
+3. Ensure logout clears the exact cookie attributes used at login and revokes the current server-side session; caller-level logout/replay tests are now in place.
 4. Add a documented secure password-hash generation and rotation procedure. Never store the plaintext password in GitHub, app settings exposed to the client, logs, or repository files.
-5. Add an owner-only session revocation strategy (at minimum, secret rotation invalidates all existing sessions); document the operational procedure.
+5. Add an owner-only session revocation strategy. (Implemented with the `admin_sessions` MySQL store and documented migration gate below.)
 6. Reassess SameSite and CORS once the approved first-party host is known. Permit only the exact required origin(s); never use wildcard CORS with credentials.
 7. Keep deployment to one instance until login throttling and all other in-memory quotas are moved to a shared store or protected by an equivalent verified platform-level limit.
 8. Verify the login, session expiry, logout and denied-access cases on the actual staging URL before connecting an online Android client.
@@ -62,18 +62,18 @@ No credentials were created or changed. No secrets were read from a deployment e
 
 A source review of the current branch confirmed the following route boundary:
 
-- The only public tRPC procedures in the application router are `auth.me`, `auth.login`, `auth.logout`, and `system.health`. `auth.me` returns the optional authenticated user (or null); login is the intended public credential exchange; logout only clears the session cookie. `system.health` returns a constant health flag.
+- The only public tRPC procedures in the application router are `auth.me`, `auth.login`, `auth.logout`, and `system.health`. `auth.me` returns the optional authenticated user (or null); login is the intended public credential exchange; logout revokes the current administrator session in the database and clears the browser cookie. `system.health` returns a constant health flag.
 - `system.notifyOwner` uses `adminProcedure`; all inspected workspace, market, research, historical-data, backtesting, signal and PAPER procedures use `protectedProcedure`.
 - The request context calls `sdk.authenticateRequest`; for ordinary application paths it rejects missing, non-admin, or wrong-owner sessions before populating `ctx.user`. Therefore the public procedure list above does not expose workspace or PAPER data.
 - `/api/metrics` and `/api/market-stream` independently authenticate through the same SDK boundary. `/api/health` is intentionally public and returns only liveness; `/api/ready` returns only a readiness status and does not expose database errors.
 - The global same-origin mutation guard is installed before the tRPC middleware, so it also covers public login and logout mutations. Cookie creation and clearing both use the same `getSessionCookieOptions` helper (HttpOnly, Secure, path=/, SameSite=None).
 
-This is a source-level review, not a deployed-host penetration test. Initial route-level tests now demonstrate anonymous denial for `paper.portfolio` and `paper.sync`, `auth.me` returning null to anonymous callers, and logout clearing the expected cookie attributes. They do not yet demonstrate denial across every protected router or a logout → subsequent protected-request denial sequence. Cookie SameSite=None remains a preview compatibility choice and must be reconsidered for the approved first-party hostname.
+This is a source-level review, not a deployed-host penetration test. Initial route-level tests covered anonymous denial for `paper.portfolio` and `paper.sync`; later tests expanded anonymous denial across the protected feature routers and added logout/revocation coverage. Cookie SameSite=None remains a preview compatibility choice and must be reconsidered for the approved first-party hostname.
 
 
 ## Route-level regression tests and CI — 2026-11-29
 
-Added `server/routers.auth-access.test.ts` with focused caller-level tests for anonymous `auth.me`, denial of anonymous `paper.portfolio` and `paper.sync`, and logout cookie clearing using the configured cookie attributes. The tests do not yet cover every protected router and do not simulate a subsequent protected request after logout; those remain explicit follow-up coverage.
+Added `server/routers.auth-access.test.ts` with focused caller-level tests for anonymous `auth.me`, denial of anonymous `paper.portfolio` and `paper.sync`, and logout cookie clearing using the configured cookie attributes. That initial coverage was expanded in the later section below to include the protected feature-router calls and server-side session revocation.
 
 The tests and current branch HEAD `76670f53f9e6413ac7670cd8cbe0ed8333f5baa6` passed GitHub Actions: CI on Node 22 and Node 24, Secret Scanning, Docker Image Smoke, and Android Offline Demo APK. The Android workflow produced artifact `skilltrader-android-offline-demo-178` (8,396,991 bytes; unexpired when checked). These are CI/build results only. They are not a physical-device test, live exchange connectivity test, deployed-host authentication test, or deployment approval.
 
