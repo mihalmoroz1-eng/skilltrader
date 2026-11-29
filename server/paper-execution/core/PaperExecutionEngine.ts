@@ -1,5 +1,6 @@
 import { evaluateAccountRisk } from "../../account-risk/core/AccountRiskEngine";
 import type { AccountRiskResult } from "@shared/accountRisk";
+import type { SignalCandidate, SignalValidationResult } from "@shared/signalValidation";
 
 const SCALE = 100_000_000n;
 function parse(value: string): bigint {
@@ -65,7 +66,39 @@ export type PaperSignalRecord = {
   direction: "LONG" | "SHORT";
   thesisCodes: string[];
   createdAt: number;
-  status: "pending" | "accepted" | "dismissed" | "consumed";
+  expiresAt: number;
+  status: "pending" | "accepted" | "dismissed" | "consumed" | "expired" | "superseded";
+};
+
+export type PaperSignalReviewScan = {
+  userOpenId: string;
+  marketRunId: string;
+  validationDigest: string;
+  marketEvidenceDigest: string;
+  marketDataSource: string;
+  symbol: string;
+  interval: string;
+  scannedAt: number;
+  validationStatus: SignalValidationResult["status"];
+  candidate: Pick<SignalCandidate, "signalId" | "direction" | "thesisCodes" | "createdAt" | "expiresAt"> | null;
+};
+
+export const PAPER_SIGNAL_EVENT_TYPES = [
+  "signal_recorded",
+  "signal_accepted",
+  "signal_dismissed",
+  "signal_expired",
+  "signal_superseded",
+] as const;
+
+export type PaperSignalEventType = (typeof PAPER_SIGNAL_EVENT_TYPES)[number];
+
+export type PaperSignalEventRecord = {
+  id: number;
+  eventType: PaperSignalEventType;
+  entityId: string | null;
+  eventPayload: string;
+  occurredAt: number;
 };
 
 export type PaperInstrumentRules = {
@@ -152,6 +185,16 @@ export function preparePaperPosition(input: {
   }
   if (signal.userOpenId !== input.userOpenId || signal.status !== "accepted") {
     throw new PaperExecutionError("Signal must be manually accepted by the authenticated user");
+  }
+  if (
+    !Number.isSafeInteger(signal.createdAt) ||
+    !Number.isSafeInteger(signal.expiresAt) ||
+    signal.createdAt < 0 ||
+    signal.expiresAt <= signal.createdAt ||
+    input.now < signal.createdAt ||
+    input.now >= signal.expiresAt
+  ) {
+    throw new PaperExecutionError("Signal approval expired; generate and approve a fresh signal");
   }
   if (signal.symbol !== instrument.symbol || signal.symbol !== signal.symbol.toUpperCase()) {
     throw new PaperExecutionError("Signal and instrument symbol do not match");
