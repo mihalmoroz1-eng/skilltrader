@@ -17,6 +17,7 @@ import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscript
 import type { MarketStreamEvent } from "../market-data/stream/MarketStreamTypes";
 import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "../market-data/stream/MarketStreamHttp";
 import { MarketStreamClientRegistry } from "../market-data/stream/MarketStreamClientRegistry";
+import { MarketStreamSseSession } from "../market-data/stream/MarketStreamSseSession";
 
 const requestMetrics = createRequestMetricsRegistry();
 const marketStreamManagers = new Map<string, MarketSubscriptionManager>([
@@ -134,16 +135,11 @@ async function startServer() {
       return;
     }
 
-    let closed = false;
-    let unsubscribe: (() => void) | null = null;
-    const closeStream = () => {
-      if (closed) return;
-      closed = true;
-      clearInterval(heartbeat);
-      unsubscribe?.();
-      unsubscribe = null;
-      releaseClient();
-    };
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    const session = new MarketStreamSseSession(res, releaseClient, () => {
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
+    });
 
     res.status(200);
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -151,44 +147,25 @@ async function startServer() {
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
-    res.write(": connected\n\n");
+    session.send(": connected\\n\\n");
 
-    const sendEvent = (event: MarketStreamEvent) => {
-      if (closed) return;
-      if (res.writableLength > 256 * 1024) {
-        closeStream();
-        res.end();
-        return;
-      }
-      res.write(`event: ${event.eventType}\ndata: ${JSON.stringify(event)}\n\n`);
-    };
-
-    const heartbeat = setInterval(() => {
-      if (closed) return;
-      if (res.writableLength > 256 * 1024) {
-        closeStream();
-        res.end();
-        return;
-      }
-      res.write(": keepalive\n\n");
+    heartbeat = setInterval(() => {
+      session.send(": keepalive\\n\\n");
     }, 20_000);
 
-    res.once("close", closeStream);
-    res.once("finish", closeStream);
+    const sendEvent = (event: MarketStreamEvent) => {
+      session.send(`event: ${event.eventType}\\ndata: ${JSON.stringify(event)}\\n\\n`);
+    };
 
     try {
       const manager = marketStreamManagers.get(key.exchange);
       if (!manager) throw new Error("Market stream provider is unavailable");
       const stop = await manager.subscribe(key, sendEvent);
-      if (closed) {
-        stop();
-        return;
-      }
-      unsubscribe = stop;
+      session.setUnsubscribe(stop);
     } catch {
-      if (!closed) {
-        res.write("event: stream-error\ndata: {\"message\":\"Market data stream is temporarily unavailable\"}\n\n");
-        closeStream();
+      if (!session.isClosed) {
+        session.send("event: stream-error\\ndata: {\\"message\\":\\"Market data stream is temporarily unavailable\\"}\\n\\n");
+        session.close();
         res.end();
       }
       console.warn(JSON.stringify({ event: "market_stream_unavailable", exchange: key.exchange }));
