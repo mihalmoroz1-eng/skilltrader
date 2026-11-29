@@ -8,7 +8,7 @@ const MAX_RESPONSE_BYTES = 1_048_576;
 const OKX_BARS: Partial<Record<MarketInterval, string>> = {
   "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m",
   "1h": "1H", "2h": "2H", "4h": "4H", "6h": "6H", "12h": "12H",
-  "1d": "1D", "3d": "3D", "1w": "1W", "1M": "1M",
+  "1d": "1D", "3d": "3D", "1w": "1W", "1M": "1Mutc",
 };
 const QUOTE_ASSETS = ["USDT", "USDC", "USD", "EUR", "BTC", "ETH"] as const;
 
