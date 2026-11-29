@@ -27,6 +27,7 @@ import { marketDataRateLimiter } from "./market-data/services/MarketDataRateLimi
 import { MarketIntelligenceOrchestrator, MarketIntelligenceAgentCallError, MarketIntelligenceAgentOutputError, MarketIntelligenceTrustGateError } from "./market-intelligence/core/MarketIntelligenceOrchestrator";
 import { MarketIntelligenceRateLimiter, marketIntelligenceRateLimiter } from "./market-intelligence/core/MarketIntelligenceRateLimiter";
 import { validateSignalCandidate } from "./signal-validation/core/SignalValidationEngine";
+import { applyMultiTimeframeSignalGate, evaluateMultiTimeframeSignalGate, getHigherConfirmationIntervals } from "./signal-validation/core/MultiTimeframeSignalGate";
 import { historicalDataRangeSchema, historicalDataQuerySchema } from "@shared/historicalData";
 import { BinanceSpotHistoricalProvider } from "./historical-data/providers/BinanceSpotHistoricalProvider";
 import { DrizzleHistoricalCandleStore } from "./historical-data/core/DrizzleHistoricalCandleStore";
@@ -865,7 +866,17 @@ export const appRouter = router({
           const analysis = await marketIntelligenceOrchestrator.analyze(processed, {
             includeBullBearDebate: input.includeBullBearDebate,
           });
-          const signalValidation = validateSignalCandidate(analysis);
+          const primaryValidation = validateSignalCandidate(analysis);
+          const confirmationIntervals = getHigherConfirmationIntervals(input.interval);
+          const confirmationSnapshots = await Promise.all(
+            confirmationIntervals.map(interval => marketDataService.getCandles(input.symbol, interval, 100)),
+          );
+          const confirmationProcessed = confirmationSnapshots.map(snapshot => processMarketData(snapshot));
+          const multiTimeframe = evaluateMultiTimeframeSignalGate(
+            primaryValidation.candidate?.direction ?? null,
+            confirmationProcessed,
+          );
+          const signalValidation = applyMultiTimeframeSignalGate(primaryValidation, multiTimeframe);
           let paperReviewRecordStored = false;
           try {
             // Every trusted validation refreshes the server-side review lifecycle:
@@ -874,7 +885,7 @@ export const appRouter = router({
           } catch (error) {
             console.warn("[PAPER] Could not persist signal validation lifecycle", error instanceof Error ? error.name : "unknown");
           }
-          return { ...analysis, signalValidation, paperReviewRecordStored };
+          return { ...analysis, signalValidation, multiTimeframe, paperReviewRecordStored };
         } catch (error) {
           if (error instanceof MarketIntelligenceTrustGateError) {
             console.info("[Market Intelligence] Trust gate blocked the run", error.reason);
