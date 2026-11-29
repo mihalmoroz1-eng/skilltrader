@@ -86,6 +86,15 @@ export type PaperSignalReviewScan = {
   > | null;
 };
 
+export type PaperSignalRevalidationAudit = {
+  checkedAt: number;
+  digest: string;
+  reasonCode: string;
+  primaryDirection: "LONG" | "SHORT" | "NEUTRAL" | "INSUFFICIENT";
+  confirmationIntervals: string[];
+  multiTimeframeStatus: "aligned" | "conflict" | "insufficient" | null;
+};
+
 export const PAPER_SIGNAL_EVENT_TYPES = [
   "signal_recorded",
   "signal_accepted",
