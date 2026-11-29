@@ -95,6 +95,7 @@ export default function LiveMarketDataPanel() {
       return;
     }
     setStreamStatus("connecting");
+    let recoveryInFlight = false;
     const params = new URLSearchParams({ exchange, symbol, interval });
     const source = new EventSource("/api/market-stream?" + params.toString());
     const readEvent = (event: Event): Record<string, unknown> | null => {
@@ -117,14 +118,23 @@ export default function LiveMarketDataPanel() {
         merged.set(candle.openTime, candle);
         return [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-96);
       });
-      setStreamStatus("live");
+      if (!recoveryInFlight) setStreamStatus("live");
+    };
+    const onGap = () => {
+      setStreamStatus("degraded");
+      if (recoveryInFlight) return;
+      recoveryInFlight = true;
+      void query.refetch()
+        .then(result => setStreamStatus(result.isError ? "degraded" : "live"))
+        .catch(() => setStreamStatus("degraded"))
+        .finally(() => { recoveryInFlight = false; });
     };
     source.addEventListener("status", onStatus);
     source.addEventListener("candle", onCandle);
-    source.addEventListener("gap", () => setStreamStatus("degraded"));
+    source.addEventListener("gap", onGap);
     source.onerror = () => setStreamStatus("reconnecting");
     return () => source.close();
-  }, [auth.data, exchange, symbol, interval]);
+  }, [auth.data, exchange, symbol, interval, query.refetch]);
 
   const displayCandles = useMemo(() => {
     if (!query.data) return [];
