@@ -92,20 +92,20 @@ Acceptance: candidates are reproducible from their source data and ruleset versi
 - [x] Add a server-side owner-authenticated evaluation flow combining baseline backtest, non-overlapping chronological OOS Walk-Forward windows, Buy & Hold/risk-matched/cash benchmarks, 1x/1.5x/2x fee-and-slippage sensitivity and deterministic moving-block Monte Carlo bootstrap.
 - [x] Add an evaluation report to the owner UI with OOS returns/drawdown, benchmark delta, cost stress, Monte Carlo ranges and research assessment. The owner must start evaluation explicitly after loading at least 700 contiguous candles.
 - [x] Add unit tests for all four templates, malicious/unknown fields, invalid parameter combinations, model-call budget, anonymous route denial, OOS windows, data gaps, insufficient samples and deterministic Monte Carlo reproducibility.
-- [ ] Add parameter perturbation / robustness analysis for all four templates. The existing generic robustness engine is still EMA-only and is not treated as a full four-strategy promotion gate.
+- [x] Add bounded one-factor parameter sensitivity for all four templates. Up to six neighboring variants per template are evaluated on the same chronological OOS windows, with training history used only for indicator warm-up. No variant is fitted, ranked, selected or automatically promoted.
 - [ ] Add a predeclared strategy acceptance policy with minimum OOS sample size, return, drawdown, costs and robustness thresholds, calibrated without fitting thresholds to the same test data.
 - [ ] Persist strategy version, data digest, configuration, results and failure reasons; require explicit owner promotion to the PAPER-only catalog.
 
 #### Verified implementation — 2026-11-29
 
-The Strategy Factory first vertical slice and integrated research evaluation are implemented on `feature/market-data-intelligence`, HEAD `1f81896daae267e2c2478c8a64f9a9b768cb7782`.
+The Strategy Factory, integrated research evaluation and cross-template parameter sensitivity are implemented on `feature/market-data-intelligence`. Verified code HEAD: `7362b4a63495207028fa16a6853f4db2a15dc53c`.
 
-- CI: Node 22 and Node 24 type checks and production builds passed; 83 test files / 508 tests passed on Node 22, and the independent Node 24 V8 coverage run passed. CI: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281951285 .
-- Docker Image Smoke: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281955858
-- Secret Scanning: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281955863
-- Android Offline Demo APK: success; artifact `skilltrader-android-offline-demo-424`, 8,398,360 bytes, artifact ID `15318177941`. Build run: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46281951250 . It remains an offline demo, not an online client or public release.
+- CI on code HEAD: Node 22 and Node 24 type checks and production builds passed; 84 test files / 515 tests passed on Node 22; the independent Node 24 V8 coverage run passed. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46283561336
+- Docker Image Smoke: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46283561297
+- Secret Scanning: success. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46283561360
+- Android Offline Demo APK: success on the same code HEAD. https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46283561319 . It remains an offline demo, not an online client or public release.
 
-Current limitations: the existing Walk-Forward engine reports training diagnostics and independent validation windows; it does not fit or optimize parameters in the training window. Monte Carlo is a reproducible moving-block resampling of historical closed-trade returns, not a future forecast. Cost sensitivity is stress-tested, while cross-template parameter robustness remains outstanding. The output always sets `executionEligible=false`, `paperMutationEligible=false` and `promotionEligible=false`. No database, migrations, deployment or trading credentials were touched.
+Current limitations: the existing Walk-Forward engine reports training diagnostics and independent validation windows; it does not fit or optimize parameters in the training window. The parameter sensitivity test is a bounded one-factor perturbation, not a parameter search or a statistical proof of robustness. Monte Carlo is a reproducible moving-block resampling of historical closed-trade returns, not a future forecast. An independently predeclared acceptance policy, calibrated minimum evidence thresholds and a persistent strategy catalog remain outstanding. The output always sets `executionEligible=false`, `paperMutationEligible=false` and `promotionEligible=false`. No database, migrations, deployment or trading credentials were touched.
 
 Acceptance: no LLM-generated arbitrary code is executed; no future data leaks into training/testing; strategies that fail out-of-sample or risk gates cannot be promoted.
 
