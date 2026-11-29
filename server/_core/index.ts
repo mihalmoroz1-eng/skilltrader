@@ -16,6 +16,7 @@ import { KucoinSpotWebSocketProvider } from "../market-data/stream/KucoinSpotWeb
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
 import type { MarketStreamEvent } from "../market-data/stream/MarketStreamTypes";
 import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "../market-data/stream/MarketStreamHttp";
+import { MarketStreamClientRegistry } from "../market-data/stream/MarketStreamClientRegistry";
 
 const requestMetrics = createRequestMetricsRegistry();
 const marketStreamManagers = new Map<string, MarketSubscriptionManager>([
@@ -36,8 +37,7 @@ const marketStreamManagers = new Map<string, MarketSubscriptionManager>([
     maxSubscribersPerKey: 100,
   })],
 ]);
-const activeMarketStreamClients = new Map<string, number>();
-const MAX_MARKET_STREAMS_PER_USER = 5;
+const marketStreamClients = new MarketStreamClientRegistry(5);
 
 function requestTelemetry(req: Request, res: Response, next: NextFunction): void {
   const startedAt = process.hrtime.bigint();
@@ -128,20 +128,14 @@ async function startServer() {
       return;
     }
 
-    const currentCount = activeMarketStreamClients.get(user.openId) ?? 0;
-    if (currentCount >= MAX_MARKET_STREAMS_PER_USER) {
+    const releaseClient = marketStreamClients.acquire(user.openId);
+    if (!releaseClient) {
       res.status(429).json({ error: "Market stream connection limit reached" });
       return;
     }
-    activeMarketStreamClients.set(user.openId, currentCount + 1);
 
     let closed = false;
     let unsubscribe: (() => void) | null = null;
-    const releaseClient = () => {
-      const count = activeMarketStreamClients.get(user.openId) ?? 0;
-      if (count <= 1) activeMarketStreamClients.delete(user.openId);
-      else activeMarketStreamClients.set(user.openId, count - 1);
-    };
     const closeStream = () => {
       if (closed) return;
       closed = true;
