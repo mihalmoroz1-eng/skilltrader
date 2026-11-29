@@ -98,7 +98,7 @@ describe("protected market data tRPC query", () => {
 
   it("fetches public Bybit Spot candles when the exchange is selected", async () => {
     const bybitRows = [["1700000000000", "100", "105", "99", "103", "12.5", "1287.5"]];
-    const request = vi.fn(async () => new Response(JSON.stringify({
+    const request = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
       retCode: 0, retMsg: "OK", result: { category: "spot", symbol: "BTCUSDT", list: bybitRows },
     }), { status: 200 }));
     vi.stubGlobal("fetch", request);
