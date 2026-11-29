@@ -42,7 +42,7 @@ export function isSameOriginMarketStreamAllowed(input: MarketStreamOriginInput):
       if (origin.protocol === "https:") return true;
       return !input.production &&
         origin.protocol === "http:" &&
-        /^(localhost|127\.0\.0\.1)(:\\d+)?$/.test(requestHost);
+        /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestHost);
     } catch {
       return false;
     }
