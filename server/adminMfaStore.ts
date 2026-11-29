@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { adminMfa, adminMfaChallenges, adminMfaRecoveryCodes } from "../drizzle/schema";
 import { getDb } from "./db";
@@ -182,6 +182,7 @@ export class AdminMfaStore {
 
   async createLoginChallenge(now = Date.now()): Promise<AdminMfaChallenge> {
     const db = await requireDatabase();
+    await db.delete(adminMfaChallenges).where(lte(adminMfaChallenges.expiresAt, now));
     const token = randomBytes(32).toString("base64url");
     const expiresAt = now + CHALLENGE_TTL_MS;
     await db.insert(adminMfaChallenges).values({
