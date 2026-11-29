@@ -95,6 +95,40 @@ describe("protected market data tRPC query", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+
+  it("fetches public Bybit Spot candles when the exchange is selected", async () => {
+    const bybitRows = [["1700000000000", "100", "105", "99", "103", "12.5", "1287.5"]];
+    const request = vi.fn(async () => new Response(JSON.stringify({
+      retCode: 0, retMsg: "OK", result: { category: "spot", symbol: "BTCUSDT", list: bybitRows },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const result = await createCaller("market-data-bybit-user").marketData.candles({
+      symbol: "BTCUSDT", interval: "1m", limit: 1, exchange: "bybit",
+    });
+    expect(result.source).toBe("bybit-spot");
+    expect(result.candles[0].quoteVolume).toBe("1287.5");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(String(request.mock.calls[0][0])).toContain("category=spot");
+    expect(String(request.mock.calls[0][0])).toContain("interval=1");
+  });
+
+  it("runs technical analysis on the selected Bybit Spot source", async () => {
+    const base = 1_700_000_000_000;
+    const rows = Array.from({ length: 96 }, (_, index) => [
+      String(base + index * 900_000), "100", "120", "99", String(100 + index / 10), "1", "100",
+    ]);
+    const request = vi.fn(async () => new Response(JSON.stringify({
+      retCode: 0, retMsg: "OK", result: { category: "spot", symbol: "BTCUSDT", list: rows.reverse() },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const result = await createCaller("market-data-bybit-analysis-user").marketData.analysis({
+      symbol: "BTCUSDT", interval: "15m", limit: 96, exchange: "bybit",
+    });
+    expect(result.source).toBe("bybit-spot");
+    expect(result.candles).toHaveLength(96);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("requires an authenticated user", async () => {
     await expect(createCaller(null).marketData.candles({ symbol: "TST2USDT", interval: "1m", limit: 1 }))
       .rejects.toMatchObject({ code: "UNAUTHORIZED" });

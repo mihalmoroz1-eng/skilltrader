@@ -39,7 +39,8 @@ function StatusLine({ children, tone = "muted" }: { children: ReactNode; tone?: 
 }
 
 export default function LiveMarketDataPanel() {
-  const [exchange, setExchange] = useState<"binance" | "okx">("binance");
+  const [exchange, setExchange] = useState<"binance" | "okx" | "bybit">("binance");
+  const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : "Binance Spot";
   const request = useMemo(() => ({ ...REQUEST, exchange }), [exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
@@ -154,7 +155,7 @@ export default function LiveMarketDataPanel() {
       : data
         ? "ПОЛУЧЕНО С БИРЖИ"
         : query.isFetching
-          ? "ЗАПРОС К BINANCE"
+          ? "ЗАПРОС К БИРЖЕ"
           : "ОЖИДАНИЕ ДАННЫХ";
 
   return (
@@ -162,15 +163,16 @@ export default function LiveMarketDataPanel() {
       <div className="live-market-heading">
         <div>
           <div className="eyebrow">MARKET DATA INTELLIGENCE</div>
-          <h2 id="live-market-title">BTC / USDT · {exchange === "okx" ? "OKX Spot" : "Binance Spot"}</h2>
+          <h2 id="live-market-title">BTC / USDT · {exchangeLabel}</h2>
           <p className="panel-subtitle">Отдельный публичный поток. Не связан с демо-инструментом, уровнями риска или симуляцией.</p>
         </div>
         <div className="live-market-actions">
           <label className="live-market-exchange-select">
             <span>БИРЖА</span>
-            <select value={exchange} onChange={(event) => setExchange(event.currentTarget.value as "binance" | "okx")} aria-label="Выбрать биржу">
+            <select value={exchange} onChange={(event) => setExchange(event.currentTarget.value as "binance" | "okx" | "bybit")} aria-label="Выбрать биржу">
               <option value="binance">Binance Spot</option>
               <option value="okx">OKX Spot</option>
+              <option value="bybit">Bybit Spot</option>
             </select>
           </label>
           <StatusLine tone={query.error ? "warning" : data ? "good" : "muted"}>

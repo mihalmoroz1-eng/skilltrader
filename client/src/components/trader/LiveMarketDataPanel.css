@@ -327,3 +327,5 @@
   font-size: 11px;
   letter-spacing: normal;
 }
+
+.live-market-exchange-select select { min-width: 142px; }

@@ -19,6 +19,7 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { askTraderAssistant, TraderAssistantPipelineOutputError, traderAssistantRateLimiter } from "./traderAssistant";
 import { BinanceSpotProvider, MarketDataProviderError } from "./market-data/providers/BinanceSpotProvider";
 import { OkxSpotProvider } from "./market-data/providers/OkxSpotProvider";
+import { BybitSpotProvider } from "./market-data/providers/BybitSpotProvider";
 import { MarketDataNormalizationError } from "./market-data/core/MarketDataNormalizer";
 import { MarketDataValidationError } from "./market-data/core/MarketDataValidator";
 import { MarketDataProcessingError, processMarketData } from "./market-data/core/MarketDataProcessor";
@@ -63,6 +64,7 @@ const marketDataService = new MarketDataService(new BinanceSpotProvider());
 const marketDataServices = {
   binance: marketDataService,
   okx: new MarketDataService(new OkxSpotProvider()),
+  bybit: new MarketDataService(new BybitSpotProvider()),
 };
 const historicalDataService = new HistoricalDataIngestionService(
   new BinanceSpotHistoricalProvider(), new DrizzleHistoricalCandleStore(),
@@ -680,6 +682,10 @@ export const appRouter = router({
           if (error instanceof MarketDataProviderError && (error.kind === "timeout" || error.kind === "network" || (error.status !== undefined && error.status >= 500))) {
             console.warn("[Market Data] Analysis provider temporarily unavailable", error.kind, error.status ?? "no-status");
             throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Источник рыночных данных временно недоступен." });
+          }
+          if (error instanceof MarketDataProviderError &&
+              (error.kind === "invalid-request" || error.status === 400 || error.status === 404 || error.status === 422)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Биржа не приняла запрошенный торговый символ или интервал." });
           }
           if (
             error instanceof MarketDataRequestError ||
