@@ -15,12 +15,13 @@ Implemented on `feature/market-data-intelligence`:
 - Password login requests a second factor after enrollment; only a verified TOTP or unused recovery code can complete that login.
 - Admin session creation serializes against MFA activation in a MySQL transaction with a row lock; a password-only login that races enrollment is rejected or revoked before it can survive activation.
 - Ten 128-bit recovery codes are generated after enrollment, stored as SHA-256 hashes, and consumed with an atomic update. Regeneration requires both the current password and a fresh, unused TOTP code.
+- Login challenge verification now locks the challenge row and consumes the TOTP step or recovery code plus the challenge in one MySQL transaction. Failed attempts are incremented while holding the same challenge lock; a failed challenge deletion rolls back second-factor consumption.
 - Owner UI supports manual secret/URI enrollment, TOTP confirmation, recovery-code generation, and a login second-factor screen.
 
 Not yet complete:
 - Local QR-code generation and automated browser/UI coverage.
 - Secure MFA rotation and operator-assisted recovery procedures.
-- Database/store concurrency tests for the MFA activation/session-creation lock and challenge consumption, expiry/replay integration tests, and browser/UI coverage.
+- Real-MySQL integration/concurrency tests for MFA activation/session creation, challenge consumption, expiry, TOTP replay, and recovery-code replay; browser/UI coverage. Source-level transaction logic is implemented, but concurrency safety is not accepted until exercised against the supported MySQL driver and engine.
 - Staging verification and a verified database backup/restore procedure.
 
 The new migrations are committed but **not applied**. Before enabling MFA in any hosted environment, configure `ADMIN_MFA_ENCRYPTION_KEY`, take and verify a restorable backup, apply the migrations only with explicit approval, then complete staging verification.
@@ -85,7 +86,8 @@ The migration must be registered in Drizzle and covered by schema/store tests. I
 - [ ] Encryption/decryption round-trip and tamper detection tests pass.
 - [ ] Password-only login cannot obtain an admin session once MFA is enabled.
 - [ ] MFA challenge is short-lived, one-time, owner-bound, and cannot authorize protected procedures.
-- [ ] TOTP replay and recovery-code replay are rejected, including concurrent requests.
+- [ ] TOTP replay and recovery-code replay are rejected, including concurrent requests, verified against MySQL integration tests.
+- [ ] Challenge lock + second-factor consumption transaction passes multi-connection concurrency tests against the supported MySQL engine.
 - [ ] Shared MFA throttling works across application instances and fails closed.
 - [ ] UI enrollment, login, recovery, rotation, and logout flows pass automated tests.
 - [ ] CI passes on supported Node versions, secret scanning, Docker smoke, and offline Android build.
