@@ -1,12 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  BULL_CASE_EVIDENCE_CODES,
+  BEAR_CASE_EVIDENCE_CODES,
   MARKET_EVIDENCE_CODES,
   MARKET_INTELLIGENCE_PROMPT_VERSION,
   RISK_EVIDENCE_CODES,
+  bearCaseAgentOutputSchema,
+  bullCaseAgentOutputSchema,
   criticAgentOutputSchema,
   marketAgentOutputSchema,
   riskAgentOutputSchema,
   strategyAgentOutputSchema,
+  type BearCaseAgentOutput,
+  type BullCaseAgentOutput,
   type CriticAgentOutput,
   type MarketAgentOutput,
   type MarketIntelligenceResult,
@@ -29,7 +35,7 @@ const MAX_CONTEXT_CANDLES = 8;
 const AGENT_TIMEOUT_MS = 20_000;
 const AGENT_MAX_COMPLETION_TOKENS = 180;
 
-type AgentId = "market" | "strategy" | "risk" | "critic";
+type AgentId = "market" | "strategy" | "risk" | "bull" | "bear" | "critic";
 type AgentCall = (params: InvokeParams) => Promise<InvokeResult>;
 
 export class MarketIntelligenceTrustGateError extends Error {
@@ -150,6 +156,40 @@ const riskResponseFormat: ResponseFormat = {
   },
 };
 
+const bullCaseResponseFormat: ResponseFormat = {
+  type: "json_schema",
+  json_schema: {
+    name: "bull_case_analysis",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        strength: { type: "string", enum: ["strong", "moderate", "weak", "insufficient"] },
+        evidenceCodes: { type: "array", items: { type: "string", enum: [...BULL_CASE_EVIDENCE_CODES] }, maxItems: 5 },
+      },
+      required: ["strength", "evidenceCodes"],
+      additionalProperties: false,
+    },
+  },
+};
+
+const bearCaseResponseFormat: ResponseFormat = {
+  type: "json_schema",
+  json_schema: {
+    name: "bear_case_analysis",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        strength: { type: "string", enum: ["strong", "moderate", "weak", "insufficient"] },
+        evidenceCodes: { type: "array", items: { type: "string", enum: [...BEAR_CASE_EVIDENCE_CODES] }, maxItems: 5 },
+      },
+      required: ["strength", "evidenceCodes"],
+      additionalProperties: false,
+    },
+  },
+};
+
 const criticResponseFormat: ResponseFormat = {
   type: "json_schema",
   json_schema: {
@@ -194,9 +234,20 @@ const SYSTEM_PROMPTS: Record<Exclude<AgentId, "critic">, string> = {
 Это не пользовательский риск-профиль и не расчёт допустимого риска. Запрещено рассчитывать объём позиции, плечо, денежный риск, стоп, лимит потерь или давать совет.
 Используй только коды из availableRiskEvidenceCodes. Не выдумывай пороги и не выдавай плавающую точность за гарантию.
 Не вызывай инструменты. Верни только JSON по схеме; без свободного текста и chain-of-thought.`,
+  bull: `Ты — Bull Case Agent системы Skill Trader. Построй максимально сильную, но честную бычью техническую гипотезу только по переданным закрытым свечам и серверным фактам.
+Используй только допустимые bull evidence-коды, реально присутствующие в availableEvidenceCodes. Не считай индикаторы заново, не выдумывай факты и не скрывай отсутствие подтверждений.
+strength отражает качество текущих наблюдений, а не вероятность будущего роста. При недостатке подтверждений верни insufficient и пустой массив.
+Запрещены прогноз цены, LONG/SHORT-сигнал, рекомендация покупки, уровни входа/выхода, объём, плечо и исполнение.
+Не вызывай инструменты. Верни только JSON по схеме без свободного текста и chain-of-thought.`,
+  bear: `Ты — Bear Case Agent системы Skill Trader. Построй максимально сильную, но честную медвежью техническую гипотезу только по переданным закрытым свечам и серверным фактам.
+Используй только допустимые bear evidence-коды, реально присутствующие в availableEvidenceCodes. Не считай индикаторы заново, не выдумывай факты и не скрывай отсутствие подтверждений.
+strength отражает качество текущих наблюдений, а не вероятность будущего снижения. При недостатке подтверждений верни insufficient и пустой массив.
+Запрещены прогноз цены, LONG/SHORT-сигнал, рекомендация продажи, уровни входа/выхода, объём, плечо и исполнение.
+Не вызывай инструменты. Верни только JSON по схеме без свободного текста и chain-of-thought.`,
 };
 
-const CRITIC_SYSTEM_PROMPT = `Ты — Critic Agent системы Skill Trader. Независимо проверь, согласуются ли три структурированных вывода с переданными серверными фактами и разрешёнными evidence-кодами.
+const CRITIC_SYSTEM_PROMPT = `Ты — Critic Agent системы Skill Trader. Проверь согласованность Market, Strategy Context и Risk с серверными фактами и разрешёнными evidence-кодами.
+Если переданы Bull Case и Bear Case, помни: это намеренно противоположные гипотезы. Само их расхождение не является конфликтом; проверь, что каждый тезис использует только допустимые подтверждения. Не выбирай победителя и не создавай направление сделки.
 Не создавай новые факты, не пересчитывай значения и не превращай вывод в торговую рекомендацию. Наличие согласия агентов не доказывает точность прогноза.
 Если находишь противоречие или unsupported evidence, верни подходящий conflict code и verdict=contradictory. Если данных недостаточно — insufficient_evidence.
 Не вызывай инструменты. Не выдавай chain-of-thought. Верни только JSON по схеме.`;
@@ -371,6 +422,8 @@ function assertTrustGate(processed: ProcessedMarketData, now: number): void {
 function responseFormatFor(agent: Exclude<AgentId, "critic">): ResponseFormat {
   if (agent === "market") return marketResponseFormat;
   if (agent === "strategy") return strategyResponseFormat;
+  if (agent === "bull") return bullCaseResponseFormat;
+  if (agent === "bear") return bearCaseResponseFormat;
   return riskResponseFormat;
 }
 
@@ -433,7 +486,7 @@ async function invokeAgent(
   facts: AnalysisFacts,
   responseFormat: ResponseFormat,
   modelCall: AgentCall,
-): Promise<{ output: MarketAgentOutput | StrategyAgentOutput | RiskAgentOutput; model: string }> {
+): Promise<{ output: MarketAgentOutput | StrategyAgentOutput | RiskAgentOutput | BullCaseAgentOutput | BearCaseAgentOutput; model: string }> {
   let response: InvokeResult;
   try {
     response = await modelCall({
@@ -448,6 +501,26 @@ async function invokeAgent(
     });
   } catch (error) {
     throw new MarketIntelligenceAgentCallError(agent, error);
+  }
+
+  if (agent === "bull" || agent === "bear") {
+    const isBull = agent === "bull";
+    const schema = isBull ? bullCaseAgentOutputSchema : bearCaseAgentOutputSchema;
+    const allowedCodes = isBull ? BULL_CASE_EVIDENCE_CODES : BEAR_CASE_EVIDENCE_CODES;
+    const output = parseOutput(response, schema, agent);
+    const evidenceCodes = output.evidenceCodes;
+    const hasDuplicates = new Set(evidenceCodes).size !== evidenceCodes.length;
+    const unsupportedEvidence = evidenceCodes.some(code =>
+      !allowedCodes.includes(code as never) || !facts.availableEvidenceCodes.includes(code),
+    );
+    const invalidStrength =
+      (output.strength === "insufficient" && evidenceCodes.length !== 0) ||
+      (output.strength !== "insufficient" && evidenceCodes.length === 0) ||
+      (output.strength === "strong" && evidenceCodes.length < 2);
+    if (hasDuplicates || unsupportedEvidence || invalidStrength) {
+      throw new MarketIntelligenceAgentOutputError(agent);
+    }
+    return { output, model: response.model || TRADER_ASSISTANT_MODEL };
   }
 
   if (agent === "market") {
@@ -501,6 +574,7 @@ function criticMessages(
   market: MarketAgentOutput,
   strategy: StrategyAgentOutput,
   risk: RiskAgentOutput,
+  debate?: { bull: BullCaseAgentOutput; bear: BearCaseAgentOutput },
 ): Message[] {
   return [
     { role: "system", content: CRITIC_SYSTEM_PROMPT },
@@ -508,8 +582,8 @@ function criticMessages(
       role: "user",
       content: JSON.stringify({
         canonicalFacts: facts,
-        agentOutputs: { market, strategy, risk },
-        instruction: "Only inspect consistency and evidence support. Do not create a trade signal.",
+        agentOutputs: { market, strategy, risk, ...(debate ? { bullCase: debate.bull, bearCase: debate.bear } : {}) },
+        instruction: "Inspect core-agent consistency and evidence support; when debate exists, verify each side's evidence without selecting a winner. Do not create a trade signal.",
       }),
     },
   ];
@@ -521,12 +595,13 @@ async function invokeCritic(
   strategy: StrategyAgentOutput,
   risk: RiskAgentOutput,
   modelCall: AgentCall,
+  debate?: { bull: BullCaseAgentOutput; bear: BearCaseAgentOutput },
 ): Promise<{ output: CriticAgentOutput; model: string }> {
   let response: InvokeResult;
   try {
     response = await modelCall({
       model: TRADER_ASSISTANT_MODEL,
-      messages: criticMessages(facts, market, strategy, risk),
+      messages: criticMessages(facts, market, strategy, risk, debate),
       maxCompletionTokens: AGENT_MAX_COMPLETION_TOKENS,
       timeoutMs: AGENT_TIMEOUT_MS,
       maxRetries: 0,
@@ -559,20 +634,33 @@ export class MarketIntelligenceOrchestrator {
     private readonly createRunId: () => string = randomUUID,
   ) {}
 
-  async analyze(processed: ProcessedMarketData): Promise<MarketIntelligenceResult> {
+  async analyze(
+    processed: ProcessedMarketData,
+    options: { includeBullBearDebate?: boolean } = {},
+  ): Promise<MarketIntelligenceResult> {
     const now = this.now();
     assertTrustGate(processed, now);
     const facts = deriveEvidence(processed, now);
 
-    const [market, strategy, risk] = await Promise.all([
+    const [market, strategy, risk, debateAgents] = await Promise.all([
       invokeAgent("market", SYSTEM_PROMPTS.market, facts, responseFormatFor("market"), this.modelCall),
       invokeAgent("strategy", SYSTEM_PROMPTS.strategy, facts, responseFormatFor("strategy"), this.modelCall),
       invokeAgent("risk", SYSTEM_PROMPTS.risk, facts, responseFormatFor("risk"), this.modelCall),
+      options.includeBullBearDebate
+        ? Promise.all([
+            invokeAgent("bull", SYSTEM_PROMPTS.bull, facts, responseFormatFor("bull"), this.modelCall),
+            invokeAgent("bear", SYSTEM_PROMPTS.bear, facts, responseFormatFor("bear"), this.modelCall),
+          ])
+        : Promise.resolve(undefined),
     ]);
 
     const marketOutput = market.output as MarketAgentOutput;
     const strategyOutput = strategy.output as StrategyAgentOutput;
     const riskOutput = risk.output as RiskAgentOutput;
+    const debate = debateAgents ? {
+      bull: debateAgents[0].output as BullCaseAgentOutput,
+      bear: debateAgents[1].output as BearCaseAgentOutput,
+    } : undefined;
 
     const critic = await invokeCritic(
       facts,
@@ -580,6 +668,7 @@ export class MarketIntelligenceOrchestrator {
       strategyOutput,
       riskOutput,
       this.modelCall,
+      debate,
     );
 
     const consistent = critic.output.verdict === "consistent" && critic.output.conflictCodes.length === 0;
@@ -602,21 +691,24 @@ export class MarketIntelligenceOrchestrator {
       latestClosedCandleOpenTime: facts.latestClosedCandle.openTime,
       latestClosedCandleCloseTime: facts.latestClosedCandle.closeTime,
     };
+    const modelByAgent = {
+      market: market.model,
+      strategy: strategy.model,
+      risk: risk.model,
+      critic: critic.model,
+      ...(debateAgents ? { bull: debateAgents[0].model, bear: debateAgents[1].model } : {}),
+    };
     const resultBody = {
       market: marketOutput,
       strategy: strategyOutput,
       risk: riskOutput,
+      ...(debate ? { debate } : {}),
       critic: critic.output,
       serverEvidence,
       technicalRiskGate,
       facts,
       promptVersion: MARKET_INTELLIGENCE_PROMPT_VERSION,
-      modelByAgent: {
-        market: market.model,
-        strategy: strategy.model,
-        risk: risk.model,
-        critic: critic.model,
-      },
+      modelByAgent,
     };
 
     const warnings = [
@@ -630,6 +722,9 @@ export class MarketIntelligenceOrchestrator {
     if (!consistent) {
       warnings.push("The Critic Agent did not confirm cross-agent consistency; treat the result as inconclusive.");
     }
+    if (debate) {
+      warnings.push("Bull/Bear debate compares two evidence-bounded technical hypotheses. It is not a forecast, signal or approval to trade.");
+    }
 
     return {
       runId: this.createRunId(),
@@ -639,6 +734,7 @@ export class MarketIntelligenceOrchestrator {
       market: marketOutput,
       strategy: strategyOutput,
       risk: riskOutput,
+      ...(debate ? { debate } : {}),
       critic: critic.output,
       provenance: {
         source: processed.source,
@@ -654,12 +750,7 @@ export class MarketIntelligenceOrchestrator {
         closedCandleCount: processed.quality.closedCandleCount,
         gapCount: processed.quality.gapCount,
         promptVersion: MARKET_INTELLIGENCE_PROMPT_VERSION,
-        modelByAgent: {
-          market: market.model,
-          strategy: strategy.model,
-          risk: risk.model,
-          critic: critic.model,
-        },
+        modelByAgent,
         evidenceDigest: sha256(resultBody),
       },
       warnings,
