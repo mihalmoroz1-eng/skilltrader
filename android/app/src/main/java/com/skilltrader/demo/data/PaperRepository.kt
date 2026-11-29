@@ -98,6 +98,7 @@ class PaperRepository(
                     occurredAt = now
                 )
             )
+            refreshRiskStateWithinTransaction()
         }
     }
 
@@ -310,6 +311,7 @@ class PaperRepository(
                 accumulatedPnl.toPlainString() + " USD.",
             occurredAt = now
         ))
+        refreshRiskStateWithinTransaction()
     }
 
     private fun parsePositiveDecimal(value: String, label: String): BigDecimal {
