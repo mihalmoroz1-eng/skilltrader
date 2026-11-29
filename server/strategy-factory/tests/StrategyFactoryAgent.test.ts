@@ -73,7 +73,7 @@ describe("StrategyFactoryAgent", () => {
     const agent = new StrategyFactoryAgent(call, () => now);
     const result = await agent.propose(request);
     expect(result.status).toBe("draft");
-    expect(result.model).toBe("deepseek-r1:8b");
+    expect(result.provenance.model).toBe("deepseek-r1:8b");
   });
 
   it("rejects a strategy not allowed by the owner request", async () => {
