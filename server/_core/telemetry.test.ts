@@ -42,4 +42,20 @@ describe("HTTP request metrics", () => {
     expect(output).toContain("skilltrader_process_resident_memory_bytes 0");
     expect(output).toContain("skilltrader_process_heap_used_bytes 0");
   });
+
+  it("maps arbitrary extension methods to one bounded OTHER series", () => {
+    const metrics = createRequestMetricsRegistry();
+    metrics.observe("WOLF-ONE", 200, 10);
+    metrics.observe("WOLF-TWO", 200, 20);
+
+    const output = metrics.render({
+      uptimeSeconds: 1,
+      rssBytes: 1,
+      heapUsedBytes: 1,
+    });
+
+    expect(output).toContain('skilltrader_http_requests_total{method="OTHER",status_class="2xx"} 2');
+    expect(output).not.toContain("WOLF");
+    expect(output.match(/skilltrader_http_requests_total\{/g)).toHaveLength(1);
+  });
 });
