@@ -772,3 +772,6 @@
     grid-template-columns: 1fr;
   }
 }
+
+.market-signal-direction small.is-valid { color: #88b8a8; }
+.market-signal-direction small.is-expired { color: #ff9b9b; }
