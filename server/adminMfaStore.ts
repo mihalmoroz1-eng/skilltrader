@@ -35,7 +35,10 @@ function requireEncryptionKey(): Buffer {
   return key;
 }
 
-async function requireDatabase() {
+type AdminMfaDatabase = NonNullable<Awaited<ReturnType<typeof getDb>>>;
+type AdminMfaDatabaseProvider = () => Promise<AdminMfaDatabase>;
+
+async function requireDatabase(): Promise<AdminMfaDatabase> {
   const db = await getDb();
   if (!db) throw new Error("Administrator MFA database is unavailable");
   return db;
@@ -56,8 +59,9 @@ export type AdminMfaChallenge = {
 };
 
 export class AdminMfaStore {
+  constructor(private readonly databaseProvider: AdminMfaDatabaseProvider = requireDatabase) {}
   async status(): Promise<AdminMfaStatus> {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const rows = await db.select({ enabled: adminMfa.enabled })
       .from(adminMfa)
       .where(eq(adminMfa.id, ADMIN_MFA_ID))
@@ -67,7 +71,7 @@ export class AdminMfaStore {
   }
 
   async beginEnrollment(accountName: string, now = Date.now()) {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const existing = await db.select({ enabled: adminMfa.enabled })
       .from(adminMfa)
       .where(eq(adminMfa.id, ADMIN_MFA_ID))
@@ -113,7 +117,7 @@ export class AdminMfaStore {
   }
 
   async confirmEnrollment(code: string, now = Date.now()): Promise<string[] | null> {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const rows = await db.select()
       .from(adminMfa)
       .where(eq(adminMfa.id, ADMIN_MFA_ID))
@@ -164,7 +168,7 @@ export class AdminMfaStore {
   }
 
   async verifyAndConsumeCode(code: string, now = Date.now()): Promise<boolean> {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const rows = await db.select()
       .from(adminMfa)
       .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 1)))
@@ -193,7 +197,7 @@ export class AdminMfaStore {
   }
 
   async generateRecoveryCodes(now = Date.now()): Promise<string[]> {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const codes = Array.from({ length: 10 }, () =>
       randomBytes(16).toString("hex").toUpperCase().match(/.{1,4}/gu)!.join("-"),
     );
@@ -215,7 +219,7 @@ export class AdminMfaStore {
   async consumeRecoveryCode(code: string, now = Date.now()): Promise<boolean> {
     const normalized = code.replace(/-/gu, "").toUpperCase();
     if (!/^[A-F0-9]{32}$/u.test(normalized)) return false;
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const codeHash = createHash("sha256").update(normalized, "utf8").digest("hex");
     const result = await db.update(adminMfaRecoveryCodes)
       .set({ usedAt: now })
@@ -228,7 +232,7 @@ export class AdminMfaStore {
   }
 
   async createLoginChallenge(now = Date.now()): Promise<AdminMfaChallenge> {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     await db.delete(adminMfaChallenges).where(lte(adminMfaChallenges.expiresAt, now));
     const token = randomBytes(32).toString("base64url");
     const expiresAt = now + CHALLENGE_TTL_MS;
@@ -244,7 +248,7 @@ export class AdminMfaStore {
   async verifyLoginChallenge(token: string, code: string, now = Date.now()): Promise<boolean> {
     if (!/^[A-Za-z0-9_-]{43}$/u.test(token)) return false;
 
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     const tokenHash = hashChallenge(token);
 
     // Lock the challenge so concurrent requests share one attempt budget and
@@ -330,7 +334,7 @@ export class AdminMfaStore {
   }
 
   async discardPendingEnrollment(now = Date.now()): Promise<void> {
-    const db = await requireDatabase();
+    const db = await this.databaseProvider();
     await db.delete(adminMfa)
       .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 0)));
     await db.delete(adminMfaChallenges)
