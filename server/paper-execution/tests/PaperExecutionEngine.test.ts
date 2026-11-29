@@ -13,7 +13,7 @@ const account: PaperAccountSnapshot = {
 const signal: PaperSignalRecord = {
   userOpenId: "user-1", signalId: "a".repeat(24), marketRunId: "market-run",
   validationDigest: "b".repeat(64), marketEvidenceDigest: "c".repeat(64),
-  symbol: "BTCUSDT", interval: "15m", direction: "LONG",
+  marketDataSource: "binance-spot", symbol: "BTCUSDT", interval: "15m", direction: "LONG",
   thesisCodes: ["close_above_ema20", "ema20_above_ema50", "trend_structure_up"], createdAt: now - 60_000, status: "accepted",
 };
 const instrument: PaperInstrumentRules = {
@@ -25,7 +25,8 @@ describe("PAPER execution engine", () => {
   it("sizes a manually accepted signal with Account Risk Engine and creates a virtual position", () => {
     const result = preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.0", stopPrice: "98.0", targetPrice: "104.0",
+      markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     });
     expect(result.status).toBe("opened");
@@ -38,7 +39,8 @@ describe("PAPER execution engine", () => {
   it("rejects a signal that has not been manually accepted", () => {
     expect(() => preparePaperPosition({
       userOpenId: "user-1", account, signal: { ...signal, status: "pending" },
-      instrument, markPrice: "100.0", stopPrice: "98.0", targetPrice: "104.0",
+      instrument, markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     })).toThrow(PaperExecutionError);
   });
@@ -46,7 +48,8 @@ describe("PAPER execution engine", () => {
   it("rounds a non-tick mark reference to an adverse tick-aligned simulated fill", () => {
     const result = preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.05", stopPrice: "98.0", targetPrice: "104.0",
+      markPrice: "100.05", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     });
     expect(result.status).toBe("opened");
@@ -56,7 +59,8 @@ describe("PAPER execution engine", () => {
   it("rejects incorrect stop and target direction", () => {
     expect(() => preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.0", stopPrice: "101.0", targetPrice: "104.0",
+      markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "101.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     })).toThrow(/correct side/);
   });
@@ -64,7 +68,8 @@ describe("PAPER execution engine", () => {
   it("rejects prices that do not align to exchange tick size", () => {
     expect(() => preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.0", stopPrice: "98.05", targetPrice: "104.0",
+      markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.05", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     })).toThrow(/tick size/);
   });
@@ -72,7 +77,8 @@ describe("PAPER execution engine", () => {
   it("uses current mark notional rather than entry notional for gross exposure", () => {
     const opened = preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.0", stopPrice: "98.0", targetPrice: "104.0",
+      markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     });
     const position = opened.position!;
@@ -84,7 +90,8 @@ describe("PAPER execution engine", () => {
   it("marks open positions to market and preserves signed losses in fixed-point sums", () => {
     const opened = preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.0", stopPrice: "98.0", targetPrice: "104.0",
+      markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     });
     const mark = calculatePaperUnrealizedPnl(opened.position!, "95.0", account.feeBps, account.slippageBps);
@@ -95,7 +102,8 @@ describe("PAPER execution engine", () => {
   it("closes a virtual position and accounts for PnL and fees", () => {
     const opened = preparePaperPosition({
       userOpenId: "user-1", account, signal, instrument,
-      markPrice: "100.0", stopPrice: "98.0", targetPrice: "104.0",
+      markPrice: "100.0", executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules", stopPrice: "98.0", targetPrice: "104.0",
       currentOpenPositions: 0, now,
     });
     expect(opened.position).not.toBeNull();
