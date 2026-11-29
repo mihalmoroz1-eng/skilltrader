@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Activity, CheckCircle2, Clock3, History, Lock, RefreshCw, ShieldCheck, Wallet } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Clock3, History, Lock, RefreshCw, ShieldCheck, Wallet } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import "./PaperExecutionPanel.css";
 
@@ -48,6 +48,9 @@ function formatDateTime(timestamp: number) {
 
 function safeError(error: unknown) {
   const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && /stale or unavailable|устаревш|котировк/i.test(message)) {
+    return "Публичная mark-price котировка устарела или недоступна. Открытие/закрытие по ней заблокировано; обновите данные и повторите проверку.";
+  }
   if (typeof message === "string" && /expired|expiry|ист[её]к/i.test(message)) {
     return "Срок одобрения сигнала истёк. Запустите новый анализ и подтвердите свежий кандидат.";
   }
@@ -185,6 +188,33 @@ export default function PaperExecutionPanel() {
 
       {auth.data && portfolioData && account && (
         <>
+          {portfolioData.marketDataWarning && (
+            <div className="paper-market-warning" role="alert">
+              <AlertTriangle size={15} />
+              <span>
+                Mark-to-market отключён: для одной или нескольких открытых позиций нет свежей доверенной котировки.
+                Equity не рассчитывается по устаревшей цене; операции, требующие mark-price, блокируются.
+              </span>
+            </div>
+          )}
+          {portfolioData.markPrices && Object.keys(portfolioData.markPrices).length > 0 && (
+            <div className="paper-market-quotes" aria-label="Статус рыночных котировок PAPER">
+              <div className="paper-market-quotes-heading">Свежесть mark-price данных</div>
+              {Object.values(portfolioData.markPrices).map(quote => (
+                <div className="paper-market-quote-row" key={quote.symbol}>
+                  <strong>{quote.symbol}</strong>
+                  <span className={"paper-quote-status is-" + quote.status}>
+                    {quote.status === "fresh" ? "Свежая" : quote.status === "stale" ? "Устарела" : "Недоступна"}
+                  </span>
+                  <small>
+                    {quote.markPrice ? "Mark " + quote.markPrice + " · " : ""}
+                    {quote.dataAgeMs === null ? "возраст неизвестен" : Math.max(0, quote.dataAgeMs / 1000).toFixed(1) + " сек."}
+                    {" · "}{quote.reasonCode}
+                  </small>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="paper-account-summary">
             <div><span>Виртуальная equity</span><strong>{money(portfolioData.equity)}</strong></div>
             <div><span>Свободные средства</span><strong>{money(account.cashBalance)}</strong></div>
@@ -197,7 +227,16 @@ export default function PaperExecutionPanel() {
             <button type="button" onClick={() => sync.mutate()} disabled={sync.isPending || openPositions.length === 0}>{sync.isPending ? "Проверка…" : "Проверить Stop/Target"}</button>
           </div>
           {sync.error && <p className="paper-inline-error">{safeError(sync.error)}</p>}
-          {sync.data && <p className="paper-panel-note">Проверено позиций: {sync.data.checked}. Закрыто по условиям: {sync.data.closed.length}.</p>}
+          {sync.data && <p className="paper-panel-note">Проверено позиций: {sync.data.checked}. Закрыто по условиям: {sync.data.closed.length}. Отложено из-за данных: {sync.data.deferred.length}.</p>}
+          {sync.data?.deferred.length > 0 && (
+            <div className="paper-market-warning" role="alert">
+              <AlertTriangle size={14} />
+              <span>
+                Автоматическая PAPER-проверка отложена для: {sync.data.deferred.map(item => item.symbol + " (" + item.reasonCode + ")").join(", ")}.
+                Stop/Target не оценивались по устаревшей цене.
+              </span>
+            </div>
+          )}
         </>
       )}
 
