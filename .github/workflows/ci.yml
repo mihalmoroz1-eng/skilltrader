@@ -88,24 +88,38 @@ jobs:
           const reasonsFor = (licenses) => {
             const reasons = new Set();
             for (const license of licenses) {
-              if (/^(UNKNOWN|UNLICENSED|NOASSERTION)$/i.test(license)) {
+              const normalized = license.trim().toUpperCase();
+              if (["UNKNOWN", "UNLICENSED", "NOASSERTION"].includes(normalized)) {
                 reasons.add("Unknown or unlicensed declaration");
               }
               if (license.trim().endsWith("*")) {
                 reasons.add("License inferred from a LICENSE/README file");
               }
-              if (/\\b(?:AGPL|GPL|LGPL|MPL|EPL|CDDL|SSPL|BUSL)(?:-[0-9.]+)?\\b/i.test(license)) {
+              if (["AGPL-", "GPL-", "LGPL-", "MPL-", "EPL-", "CDDL-", "SSPL-", "BUSL-"].some((prefix) => normalized.includes(prefix))) {
                 reasons.add("Reciprocal/source-available identifier requires legal review");
               }
-              if (/^Unlicense$/i.test(license.trim())) {
+              if (normalized === "UNLICENSE") {
                 reasons.add("Unlicense: confirm dedication and notice handling");
               }
-              if (/\\bAND\\b/i.test(license)) {
+              if (normalized.includes(" AND ")) {
                 reasons.add("Combined license expression: verify both sets of obligations");
               }
             }
             return [...reasons];
           };
+
+          const classifierProbes = [
+            ["(MPL-2.0 OR Apache-2.0)", "Reciprocal/source-available identifier requires legal review"],
+            ["MIT AND ISC", "Combined license expression: verify both sets of obligations"],
+            ["MIT*", "License inferred from a LICENSE/README file"],
+            ["Unlicense", "Unlicense: confirm dedication and notice handling"],
+            ["UNKNOWN", "Unknown or unlicensed declaration"]
+          ];
+          for (const [license, expectedReason] of classifierProbes) {
+            if (!reasonsFor([license]).includes(expectedReason)) {
+              throw new Error("License classifier regression for: " + license);
+            }
+          }
 
           const candidates = rows
             .map((row) => ({ ...row, reasons: reasonsFor(row.licenses) }))
