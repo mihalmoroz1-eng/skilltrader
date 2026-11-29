@@ -61,7 +61,7 @@
 - [x] Добавлен публичный read-only OKX Spot adapter (`okx-spot`) с общей нормализацией, пагинацией до 1000 свечей, ограничением размера ответа, retry policy и тестами.
 - [x] Добавлен UI-переключатель Binance Spot / OKX Spot для live-панели. Источник технического анализа меняется вместе с выбором биржи.
 - [x] Реализован публичный read-only Bybit Spot adapter: V5 `/v5/market/kline`, `category=spot`, нормализация OHLCV, проверка envelope/decimal/timestamp, timeout/retry и ограничение ответа; поддерживаемые интервалы отображаются в общий контракт, неподдерживаемые отклоняются до сетевого запроса. Добавлены provider/normalizer/router/schema tests.
-- [ ] Реализовать публичный read-only KuCoin Spot adapter с нормализацией в общий контракт, пагинацией и тестами.
+- [x] Реализован публичный read-only KuCoin Spot adapter с общей нормализацией, пагинацией по временным окнам, дедупликацией граничных свечей и тестами.
 - [ ] Привязать exchange/provider к PAPER signal reviews и positions, чтобы источник сигнала, правила инструмента и цена исполнения не смешивались.
 - [ ] Спроектировать WebSocket/streaming, reconnect, sequence-gap handling и stale-data status; текущая live-панель использует polling.
 - [ ] Выбрать окончательный Android applicationId до первой публикации; текущий идентификатор содержит `.demo`.
@@ -70,3 +70,7 @@
 
 
 - [x] Bybit adapter CI validation: GitHub Actions run #1037 (`46245355545`) passed on Node 22 and Node 24, including type check, tests, coverage and production build. Secret Scanning run `46245355481` passed. Commit: `887083834be936296bfc226d4d3f6a4bf61b3a74`.
+
+- [x] KuCoin Spot adapter CI validation: GitHub Actions run #1040 (`46245897171`) passed on Node 22 and Node 24, including type check, tests, production build, production dependency audit and license review. Secret Scanning run `46245897170` passed. Commit: `a76a6298d460add2fc727fee825103da28bf93ee`.
+- [x] Live Market Data panel: added selectors for five common Spot pairs (BTC, ETH, SOL, XRP, DOGE against USDT) and 13 intervals shared by Binance, OKX, Bybit and KuCoin. The query key follows the selected exchange, symbol and interval. Offline Android demo remains network-disabled.
+- [x] Selector implementation CI validation: GitHub Actions run `46246235006` passed on Node 22 and Node 24; Secret Scanning run `46246234998` passed. Commit: `bbb5f38a847b58707430462429d12b8b3ffdd390`.
