@@ -46,6 +46,7 @@ describe("private single-owner tRPC access boundary", () => {
       ["historicalData.candles", () => caller.historicalData.candles(undefined as never)],
       ["marketData.candles", () => caller.marketData.candles(undefined as never)],
       ["marketIntelligence.analyze", () => caller.marketIntelligence.analyze(undefined as never)],
+      ["strategyFactory.propose", () => caller.strategyFactory.propose(undefined as never)],
       ["traderAssistant.chat", () => caller.traderAssistant.chat(undefined as never)],
     ];
 
