@@ -98,3 +98,5 @@
 - [ ] **Android online gate remains closed.** Offline APK device smoke-test и отдельные hosting/API/OAuth/CORS/privacy gates обязательны; текущий APK не получает INTERNET permission.
 
 - [x] Backend/staging readiness audit recorded in `docs/backend-staging-readiness-audit.md` (2026-11-29): verified CI/container status and documented DB/migration, admin-centric auth, per-instance quotas, platform dependencies, monitoring and live-connectivity gates. No hosting, database, deployment, merge or trading actions were performed.
+
+- [x] Added a separate `/api/ready` readiness endpoint. `/api/health` remains a database-independent liveness signal; readiness returns only `{ status: "ready" }` or `{ status: "not_ready" }`, checks `SELECT 1` when `DATABASE_URL` is configured, returns 503 when DB is missing/unavailable, sets `Cache-Control: no-store`, and does not expose driver errors or connection details. Added HTTP tests for ready, unavailable and error cases. CI verification is pending for the current branch head.
