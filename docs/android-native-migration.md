@@ -4,19 +4,20 @@
 
 The Android module is migrating from a generated Capacitor shell to a native Kotlin + Jetpack Compose application. The native app is intentionally DEMO/PAPER-only at this stage.
 
-- Android Gradle Plugin 9.6.0, Gradle 9.8.2, built-in Kotlin 2.4.20 and Compose compiler plugin 2.4.20.
-- Compile SDK 37; target SDK 36; minimum SDK 24.
+- Android Gradle Plugin 8.13.0, Gradle 8.14.3, Kotlin 2.3.20 and Compose compiler plugin 2.3.20.
+- Compose BOM 2025.10.00; Activity Compose 1.11.0; Core KTX 1.17.0; Lifecycle 2.10.0.
+- Compile SDK 36; target SDK 36; minimum SDK 24.
 - Room local database for market seed data, virtual account, positions and events.
 - The Android assets folder contains the synthetic offline seed catalogue.
 - No exchange credentials, private exchange API, real orders, withdrawals or LIVE mode.
 - Google Mobile Ads SDK and UMP are the only approved non-MIT/Apache dependency exception.
 - No mediation SDKs.
 
-AGP 9.6 uses built-in Kotlin. Do not re-add org.jetbrains.kotlin.android; the Compose compiler plugin remains declared through the version catalog.
+Kotlin's Compose compiler Gradle plugin is pinned to the same Kotlin version. KSP is pinned separately for Room annotation processing.
 
 ## Build locally
 
-Requirements: Windows 11 / Linux, JDK 21, Android SDK Platform 37 and Build Tools 37.0.0.
+Requirements: Windows 11 / Linux, JDK 21, Android SDK Platform 36 and Build Tools 36.0.0.
 
 Windows PowerShell:
 
@@ -81,7 +82,7 @@ Keep the upload keystore and its backup separate from the Play App Signing key m
 - Interstitial is eligible only during top-level navigation and is rate-limited to one display per 15 minutes. It is not triggered by opening/closing PAPER positions or confirming a signal.
 - Rewarded video is optional and unlocks a non-essential synthetic DEMO summary for 24 hours. It does not unlock trading, risk controls, or essential functionality.
 - UMP consent information is refreshed on every app launch. Ads are loaded only after canRequestAds() returns true. The privacy options entry point is shown when UMP reports it is required.
-- Debug uses official test IDs. Production builds reject test IDs.
+- Ad loading and presentation are blocked when consent is not granted or withdrawn. Debug uses official test IDs. Production builds reject test IDs.
 
 The AdMob publisher must create and publish the relevant EEA/UK/Swiss privacy messages in AdMob Privacy & messaging before production ad requests.
 

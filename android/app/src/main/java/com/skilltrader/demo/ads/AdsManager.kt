@@ -23,9 +23,28 @@ class AdsManager(context: Context) {
     @Volatile
     private var initialized = false
 
+    @Volatile
+    private var consentAllowed = false
+
     private var initializing = false
     private var interstitialAd: InterstitialAd? = null
     private var rewardedAd: RewardedAd? = null
+
+    fun updateConsent(allowed: Boolean) {
+        val shouldLoadAds = synchronized(lock) {
+            val changed = consentAllowed != allowed
+            consentAllowed = allowed
+            if (!allowed) {
+                interstitialAd = null
+                rewardedAd = null
+            }
+            changed && allowed && initialized
+        }
+        if (shouldLoadAds) {
+            loadInterstitial()
+            loadRewarded()
+        }
+    }
 
     fun initialize(onReady: () -> Unit) {
         var shouldStartInitialization = false
@@ -53,8 +72,10 @@ class AdsManager(context: Context) {
                     initialized = true
                     initializing = false
                 }
-                loadInterstitial()
-                loadRewarded()
+                if (consentAllowed) {
+                    loadInterstitial()
+                    loadRewarded()
+                }
                 val callbacks = synchronized(lock) {
                     readyCallbacks.toList().also { readyCallbacks.clear() }
                 }
@@ -70,12 +91,16 @@ class AdsManager(context: Context) {
     }
 
     fun showInterstitial(activity: Activity): Boolean {
+        if (!consentAllowed) return false
+
         val now = System.currentTimeMillis()
         val lastShown = preferences.getLong(KEY_LAST_INTERSTITIAL, 0L)
         if (!AdFrequencyPolicy.canShowInterstitial(now, lastShown)) return false
 
-        val ad = interstitialAd ?: return false
-        interstitialAd = null
+        val ad = synchronized(lock) {
+            if (!consentAllowed) return false
+            interstitialAd.also { interstitialAd = null }
+        } ?: return false
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 loadInterstitial()
@@ -99,11 +124,15 @@ class AdsManager(context: Context) {
     }
 
     fun showRewarded(activity: Activity, onReward: (amount: Int, type: String) -> Unit): Boolean {
-        val ad = rewardedAd ?: run {
+        if (!consentAllowed) return false
+
+        val ad = synchronized(lock) {
+            if (!consentAllowed) return false
+            rewardedAd.also { rewardedAd = null }
+        } ?: run {
             loadRewarded()
             return false
         }
-        rewardedAd = null
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 loadRewarded()
@@ -128,14 +157,16 @@ class AdsManager(context: Context) {
     }
 
     private fun loadInterstitial() {
-        if (!initialized) return
+        if (!initialized || !consentAllowed) return
         InterstitialAd.load(
             appContext,
             appContext.getString(R.string.admob_interstitial_unit_id),
             AdRequest.Builder().build(),
             object : InterstitialAdLoadCallback() {
                 override fun onAdLoaded(ad: InterstitialAd) {
-                    interstitialAd = ad
+                    synchronized(lock) {
+                        if (consentAllowed) interstitialAd = ad
+                    }
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
@@ -147,14 +178,16 @@ class AdsManager(context: Context) {
     }
 
     private fun loadRewarded() {
-        if (!initialized) return
+        if (!initialized || !consentAllowed) return
         RewardedAd.load(
             appContext,
             appContext.getString(R.string.admob_rewarded_unit_id),
             AdRequest.Builder().build(),
             object : RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedAd) {
-                    rewardedAd = ad
+                    synchronized(lock) {
+                        if (consentAllowed) rewardedAd = ad
+                    }
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {

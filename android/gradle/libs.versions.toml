@@ -1,11 +1,11 @@
 [versions]
-agp = "9.6.0"
-kotlin = "2.4.20"
+agp = "8.13.0"
+kotlin = "2.3.20"
 ksp = "2.3.14"
-compose-bom = "2026.09.00"
-activity-compose = "1.13.0"
-core-ktx = "1.19.1"
-lifecycle = "2.11.1"
+compose-bom = "2025.10.00"
+activity-compose = "1.11.0"
+core-ktx = "1.17.0"
+lifecycle = "2.10.0"
 room = "2.8.5"
 google-mobile-ads = "25.5.0"
 google-ump = "4.0.0"
@@ -15,6 +15,7 @@ androidx-test-espresso = "3.7.0"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 

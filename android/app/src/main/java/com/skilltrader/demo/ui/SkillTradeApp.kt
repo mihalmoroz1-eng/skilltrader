@@ -136,7 +136,9 @@ fun SkillTradeApp(
                             NavigationBarItem(
                                 selected = selectedTab == tab,
                                 onClick = {
-                                    if (selectedTab != tab && activity != null) {
+                                    if (selectedTab != tab && activity != null &&
+                                        adsReady && consent.canRequestAds
+                                    ) {
                                         adsManager.showInterstitial(activity)
                                     }
                                     selectedTab = tab
@@ -162,6 +164,7 @@ fun SkillTradeApp(
                         markets = markets,
                         cashBalance = account?.cashBalance ?: "10000.00",
                         bonusActive = bonusActive,
+                        rewardedEnabled = adsReady && consent.canRequestAds,
                         onOpenPaper = {
                             scope.launch {
                                 runCatching {
@@ -175,14 +178,15 @@ fun SkillTradeApp(
                             }
                         },
                         onShowRewarded = {
-                            val shown = activity != null && adsManager.showRewarded(activity) { _, _ ->
-                                val expiresAt = System.currentTimeMillis() + BONUS_DURATION_MS
-                                preferences.edit().putLong("demo_insights_expires_at", expiresAt).apply()
-                                rewardExpiresAt = expiresAt
-                                message = "Дополнительная DEMO-сводка открыта на 24 часа."
-                            }
+                            val shown = activity != null && adsReady && consent.canRequestAds &&
+                                adsManager.showRewarded(activity) { _, _ ->
+                                    val expiresAt = System.currentTimeMillis() + BONUS_DURATION_MS
+                                    preferences.edit().putLong("demo_insights_expires_at", expiresAt).apply()
+                                    rewardExpiresAt = expiresAt
+                                    message = "Дополнительная DEMO-сводка открыта на 24 часа."
+                                }
                             if (!shown) {
-                                message = "Рекламное видео пока не готово. Повторите попытку позже."
+                                message = "Реклама недоступна без согласия или пока объявление не загружено."
                             }
                         }
                     )
@@ -251,6 +255,7 @@ private fun OverviewScreen(
     markets: List<MarketInstrumentEntity>,
     cashBalance: String,
     bonusActive: Boolean,
+    rewardedEnabled: Boolean,
     onOpenPaper: () -> Unit,
     onShowRewarded: () -> Unit
 ) {
@@ -275,7 +280,7 @@ private fun OverviewScreen(
     Text("Демо-рынки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     markets.forEach { InstrumentCard(it) }
 
-    if (!bonusActive) {
+    if (!bonusActive && rewardedEnabled) {
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF152236))) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Дополнительная DEMO-сводка", style = MaterialTheme.typography.titleMedium)

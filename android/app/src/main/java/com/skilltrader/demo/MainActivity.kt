@@ -34,26 +34,22 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        consentController.refresh(this) { snapshot ->
-            consentSnapshot.value = snapshot
-            if (snapshot.canRequestAds) {
-                adsManager.initialize {
-                    adsReady.value = true
-                }
-            }
-        }
+        consentController.refresh(this, ::applyConsentSnapshot)
     }
 
     private fun showPrivacyOptions() {
-        consentController.showPrivacyOptions(this) { snapshot ->
-            consentSnapshot.value = snapshot
-            if (snapshot.canRequestAds) {
-                adsManager.initialize {
-                    adsReady.value = true
-                }
-            } else {
-                adsReady.value = false
+        consentController.showPrivacyOptions(this, ::applyConsentSnapshot)
+    }
+
+    private fun applyConsentSnapshot(snapshot: ConsentSnapshot) {
+        consentSnapshot.value = snapshot
+        adsManager.updateConsent(snapshot.canRequestAds)
+        if (snapshot.canRequestAds) {
+            adsManager.initialize {
+                adsReady.value = consentSnapshot.value.canRequestAds
             }
+        } else {
+            adsReady.value = false
         }
     }
 }
