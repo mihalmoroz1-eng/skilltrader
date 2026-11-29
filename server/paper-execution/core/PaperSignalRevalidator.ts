@@ -89,6 +89,21 @@ function result(
   };
 }
 
+function latestClosedIndicator(
+  processed: ProcessedMarketData,
+): ProcessedMarketData["indicators"][number] | null {
+  const latestClosedCandle = processed.candles
+    .filter(candle => candle.closeTime < processed.processedAt)
+    .at(-1);
+  if (!latestClosedCandle) return null;
+  return processed.indicators
+    .filter(indicator =>
+      indicator.openTime === latestClosedCandle.openTime &&
+      indicator.closeTime === latestClosedCandle.closeTime,
+    )
+    .at(-1) ?? null;
+}
+
 function inspectProcessedSnapshot(
   snapshot: MarketDataSnapshot,
   expectedSymbol: string,
@@ -112,7 +127,7 @@ function inspectProcessedSnapshot(
   const intervalDuration = INTERVAL_MS[expectedInterval];
   const closedCandles = processed.candles.filter(candle => candle.closeTime < checkedAt);
   const latestCandle = closedCandles.at(-1);
-  const latestIndicator = processed.indicators.at(-1);
+  const latestIndicator = latestClosedIndicator(processed);
 
   if (
     intervalDuration === undefined ||
@@ -140,7 +155,7 @@ function readPrimaryEvidence(processed: ProcessedMarketData): {
   latestCloseTime: number;
 } | null {
   const candle = processed.candles.filter(item => item.closeTime < processed.processedAt).at(-1);
-  const indicators = processed.indicators.at(-1);
+  const indicators = latestClosedIndicator(processed);
   if (!candle || !indicators) return null;
 
   const close = Number(candle.close);
