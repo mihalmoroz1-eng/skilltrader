@@ -89,6 +89,7 @@ function createSignalValidation(status: "reviewable" | "no_candidate"): SignalVa
       { key: "strategy_alignment", state: status === "reviewable" ? "passed" : "failed", reasonCode: status === "reviewable" ? "strategy_alignment_confirmed" : "strategy_context_not_trend_aligned" },
       { key: "technical_risk_gate", state: "passed", reasonCode: "technical_risk_clear" },
       { key: "account_risk_engine", state: "not_connected", reasonCode: "account_risk_engine_not_integrated" },
+      { key: "multi_timeframe_alignment", state: "passed", reasonCode: "multi_timeframe_aligned" },
     ],
     rejectedReasonCodes: status === "reviewable" ? [] : ["no_supported_directional_candidate"],
     warnings: ["Review only"],
