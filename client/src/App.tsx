@@ -62,7 +62,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   if (me.isLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-background text-muted-foreground">Проверка сессии…</div>;
   }
-  if (me.data) return <>{children}</>;
+  if (me.data) return <><MfaSetupPanel />{children}</>;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -136,6 +136,99 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         </button>
       </form>
     </main>
+  );
+}
+
+function MfaSetupPanel() {
+  const [setup, setSetup] = useState<{ secret: string; provisioningUri: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const status = trpc.mfa.status.useQuery(undefined, { retry: false });
+  const begin = trpc.mfa.beginEnrollment.useMutation({
+    onSuccess: result => { setSetup(result); setError(""); },
+    onError: mutationError => setError(mutationError.message),
+  });
+  const confirm = trpc.mfa.confirmEnrollment.useMutation({
+    onSuccess: async () => {
+      setSetup(null);
+      setCode("");
+      setError("");
+      await status.refetch();
+    },
+    onError: mutationError => setError(mutationError.message),
+  });
+
+  if (status.isLoading || status.isError) return null;
+
+  return (
+    <details className="fixed bottom-4 right-4 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-card/95 p-3 text-card-foreground shadow-xl backdrop-blur">
+      <summary className="cursor-pointer text-sm font-medium">
+        Защита аккаунта · {status.data.enabled ? "MFA включена" : "MFA не настроена"}
+      </summary>
+      <div className="mt-3 space-y-3 text-sm">
+        {status.data.enabled ? (
+          <p className="text-emerald-500">Второй фактор включён. При следующем входе потребуется одноразовый код.</p>
+        ) : !setup ? (
+          <>
+            <p className="text-muted-foreground">Подключите приложение-аутентификатор. После подтверждения вход будет требовать пароль и TOTP-код.</p>
+            <button
+              type="button"
+              onClick={() => { setError(""); begin.mutate(); }}
+              disabled={begin.isPending}
+              className="w-full rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-50"
+            >
+              {begin.isPending ? "Подготовка…" : "Настроить MFA"}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-muted-foreground">Добавьте аккаунт в приложение-аутентификатор, используя секрет или URI ниже. Секрет показывается только на этом экране.</p>
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">Секрет Base32</span>
+              <code className="block break-all rounded bg-muted p-2 text-xs">{setup.secret}</code>
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">URI для ручного импорта</span>
+              <code className="block max-h-20 overflow-auto break-all rounded bg-muted p-2 text-xs">{setup.provisioningUri}</code>
+            </div>
+            <form
+              onSubmit={event => { event.preventDefault(); confirm.mutate({ code }); }}
+              className="space-y-2"
+            >
+              <label className="block space-y-1">
+                <span>Код из приложения</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={code}
+                  onChange={event => setCode(event.target.value.replace(/\\D/gu, "").slice(0, 6))}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-center text-lg tracking-[0.4em]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={confirm.isPending || code.length !== 6}
+                className="w-full rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-50"
+              >
+                {confirm.isPending ? "Проверка…" : "Подтвердить и включить"}
+              </button>
+            </form>
+            <button
+              type="button"
+              onClick={() => { setSetup(null); setCode(""); setError(""); }}
+              className="w-full rounded-md border border-border px-3 py-2 text-xs"
+            >
+              Закрыть настройку
+            </button>
+          </>
+        )}
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      </div>
+    </details>
   );
 }
 
