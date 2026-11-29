@@ -118,6 +118,10 @@ const CONFLICT_LABELS: Record<string, string> = {
 };
 
 function safeErrorMessage(error: unknown): string {
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message === "string" && /expired|expiry|ист[её]к/i.test(message)) {
+    return "Срок кандидата истёк. Запустите новый анализ перед подтверждением.";
+  }
   const code = (error as { data?: { code?: string } } | null)?.data?.code;
   if (code === "UNAUTHORIZED" || code === "FORBIDDEN") return "Нужна авторизованная сессия Skill Trader.";
   if (code === "TOO_MANY_REQUESTS") return "Лимит запусков достигнут. Дождитесь разрешённого времени следующего запроса.";
@@ -160,6 +164,7 @@ export default function MarketIntelligencePanel() {
   const [auditStorageAvailable, setAuditStorageAvailable] = useState<boolean | null>(null);
   const [auditFeedback, setAuditFeedback] = useState("");
   const [manualReviewBusy, setManualReviewBusy] = useState(false);
+  const [reviewClock, setReviewClock] = useState(() => Date.now());
   const utils = trpc.useUtils();
   const acceptPaperSignal = trpc.paper.acceptSignal.useMutation();
   const dismissPaperSignal = trpc.paper.dismissSignal.useMutation();
@@ -187,6 +192,14 @@ export default function MarketIntelligencePanel() {
   const data = query.data;
   const signalValidation = data?.signalValidation;
   const signalCandidate = signalValidation?.candidate;
+  const signalCandidateExpired = !!signalCandidate && reviewClock >= signalCandidate.expiresAt;
+
+  useEffect(() => {
+    if (!signalCandidate) return;
+    setReviewClock(Date.now());
+    const timer = window.setInterval(() => setReviewClock(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [signalCandidate?.signalId, signalCandidate?.expiresAt]);
 
   useEffect(() => {
     if (!signalCandidate || !signalValidation) return;
@@ -203,6 +216,11 @@ export default function MarketIntelligencePanel() {
 
   const recordManualDecision = async (accepted: boolean) => {
     if (!signalCandidate || !signalValidation || !data?.paperReviewRecordStored || manualReviewBusy) return;
+    if (Date.now() >= signalCandidate.expiresAt) {
+      setReviewClock(Date.now());
+      setAuditFeedback("Срок кандидата истёк. Запустите новый анализ.");
+      return;
+    }
     setManualReviewBusy(true);
     try {
       if (accepted) await acceptPaperSignal.mutateAsync({ signalId: signalCandidate.signalId });
@@ -218,8 +236,8 @@ export default function MarketIntelligencePanel() {
       setAuditEvents(readSignalAuditJournal());
       setAuditStorageAvailable(stored);
       setAuditFeedback(accepted ? "Сервер подтвердил принятие сигнала. Он доступен в PAPER-панели." : "Сервер подтвердил отклонение сигнала.");
-    } catch {
-      setAuditFeedback("Сервер не подтвердил решение. Сигнал не переведён в принятый статус.");
+    } catch (error) {
+      setAuditFeedback(safeErrorMessage(error));
     } finally {
       setManualReviewBusy(false);
     }
@@ -420,6 +438,11 @@ export default function MarketIntelligencePanel() {
                       {data.signalValidation.candidate.direction}
                     </strong>
                     <small>{data.signalValidation.candidate.symbol} · {data.signalValidation.candidate.interval}</small>
+                    <small className={signalCandidateExpired ? "is-expired" : "is-valid"}>
+                      {signalCandidateExpired
+                        ? "Срок подтверждения истёк"
+                        : `Подтверждение до ${new Date(data.signalValidation.candidate.expiresAt).toLocaleTimeString("ru-RU")}`}
+                    </small>
                   </div>
                   <div className="market-signal-thesis">
                     <strong>Подтверждающие свидетельства</strong>
@@ -456,10 +479,10 @@ export default function MarketIntelligencePanel() {
 
               {data.signalValidation.status === "reviewable" && data.signalValidation.candidate && (
                 <div className="market-signal-review-actions">
-                  <button type="button" onClick={() => void recordManualDecision(true)} disabled={manualReviewBusy || !data.paperReviewRecordStored}>
+                  <button type="button" onClick={() => void recordManualDecision(true)} disabled={signalCandidateExpired || manualReviewBusy || !data.paperReviewRecordStored}>
                     {manualReviewBusy ? "Сохранение…" : "Принять для PAPER"}
                   </button>
-                  <button type="button" className="is-dismiss" onClick={() => void recordManualDecision(false)} disabled={manualReviewBusy || !data.paperReviewRecordStored}>
+                  <button type="button" className="is-dismiss" onClick={() => void recordManualDecision(false)} disabled={signalCandidateExpired || manualReviewBusy || !data.paperReviewRecordStored}>
                     Отклонить кандидат
                   </button>
                 </div>
