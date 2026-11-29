@@ -27,7 +27,7 @@ All registry entries disable tools, private account data, trade-signal authority
 - Model routing is explicit and allow-listed: callers cannot override the primary model with an arbitrary model name. The Critic can select only the configured `OLLAMA_CRITIC_MODEL`; all other local roles use `OLLAMA_MODEL`.
 - Both models are local Ollama weights. They are downloaded manually and are not bundled in the repository.
 - Each role keeps its own system prompt, input scope, output schema, timeout and one-call budget. Model output is parsed and checked against server-derived evidence allow-lists.
-- Ollama is local-only by default at `http://127.0.0.1:11434/v1`; no cloud key is needed. The model weights are downloaded manually and are not bundled in the repository.
+- Ollama is local-only by default at `http://127.0.0.1:11434/v1`; no cloud key is needed.
 - Reasoning blocks such as `<think>...</think>` are discarded before any agent result or user-facing response is parsed.
 - Ollama's OpenAI-compatible chat endpoint does not support `tool_choice`; local requests omit it. No agent has tools configured, so no tool execution path is available.
 - If Ollama is unavailable or either model is missing, the corresponding agent call fails visibly; there is no silent fallback to another model or paid provider.
