@@ -344,6 +344,32 @@ export default function HistoricalBacktestPanel() {
                         <p>Нужно минимум 10 закрытых исторических сделок. Симуляция не заменяется нулевыми оценками.</p>
                       )}
                     </div>
+                    <div className="history-ai-cost-table">
+                      <strong>Parameter Sensitivity · {strategyEvaluation.data.parameterSensitivity.scenarios.length} соседних вариантов</strong>
+                      <div className="history-ai-parameters">
+                        <span>Разброс медианной OOS-доходности: <strong>{strategyEvaluation.data.parameterSensitivity.metrics.medianReturnSpreadPct.toFixed(2)} п.п.</strong></span>
+                        <span>Положительные варианты: <strong>{strategyEvaluation.data.parameterSensitivity.metrics.profitableVariantsPct.toFixed(1)}%</strong></span>
+                        <span>Худшая просадка: <strong>{strategyEvaluation.data.parameterSensitivity.metrics.worstVariantOutOfSampleDrawdownPct.toFixed(2)}%</strong></span>
+                      </div>
+                      <div className="history-ai-sensitivity-list">
+                        {strategyEvaluation.data.parameterSensitivity.scenarios.map(item => (
+                          <div className="history-ai-sensitivity-row" key={item.id}>
+                            <strong>{item.id}</strong>
+                            <span>{Object.entries(item.parameterOverrides).map(([key, value]) => key + "=" + value).join(" · ")}</span>
+                            <small>
+                              Медиана OOS: {item.medianOutOfSampleReturnPct.toFixed(2)}% ·
+                              худшая доходность: {item.worstOutOfSampleReturnPct.toFixed(2)}% ·
+                              худшая просадка: {item.worstOutOfSampleDrawdownPct.toFixed(2)}%
+                            </small>
+                            <small>
+                              Положительных окон: {item.positiveOutOfSampleWindows}/{item.windowCount} ·
+                              закрытых сделок: {item.totalOutOfSampleTrades}
+                            </small>
+                          </div>
+                        ))}
+                      </div>
+                      <p>Варианты не оптимизируются и не выбираются автоматически. Проверка нужна для оценки чувствительности исходной гипотезы к небольшим изменениям параметров.</p>
+                    </div>
                     <ul className="history-ai-warnings">
                       {strategyEvaluation.data.researchAssessment.reasons.map(item => <li key={item}>{item}</li>)}
                       {strategyEvaluation.data.warnings.map(item => <li key={item}>{item}</li>)}
