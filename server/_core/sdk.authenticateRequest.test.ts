@@ -9,7 +9,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-let testSdk: SDKServer;\n\nfunction requestWithCookie(token?: string) {
+let testSdk: SDKServer;
+
+function requestWithCookie(token?: string) {
   return {
     path: "/api/trpc",
     headers: {
@@ -66,15 +68,15 @@ describe("request authentication — private single-owner access", () => {
     configure("owner@example.com");
     const token = await testSdk.createAdminSessionToken("attacker@example.com");
 
-    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Administrator session required");
   });
 
   it("accepts only the configured owner administrator session", async () => {
     configure("OWNER@example.com");
-    const token = await sdk.createAdminSessionToken("owner@example.com");
+    const token = await testSdk.createAdminSessionToken("owner@example.com");
 
-    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .resolves.toMatchObject({
         openId: expect.stringMatching(/^admin_/),
         email: "owner@example.com",
@@ -96,7 +98,7 @@ describe("request authentication — private single-owner access", () => {
       .setExpirationTime(now - 3_600)
       .sign(new TextEncoder().encode(secret));
 
-    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Invalid session cookie");
   });
 
@@ -114,7 +116,7 @@ describe("request authentication — private single-owner access", () => {
       .setExpirationTime("12h")
       .sign(new TextEncoder().encode(secret));
 
-    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Invalid session cookie");
   });
 
@@ -144,11 +146,11 @@ describe("request authentication — private single-owner access", () => {
 
   it("does not fall back to the legacy platform secret for application sessions in production", async () => {
     configure();
-    const token = await sdk.createAdminSessionToken("owner@example.com");
+    const token = await testSdk.createAdminSessionToken("owner@example.com");
     vi.stubEnv("AUTH_SESSION_SECRET", "");
     vi.stubEnv("MANUS_JWT_SECRET", secret);
 
-    await expect(sdk.authenticateRequest(requestWithCookie(token)))
+    await expect(testSdk.authenticateRequest(requestWithCookie(token)))
       .rejects.toThrow("Invalid session cookie");
   });
 
