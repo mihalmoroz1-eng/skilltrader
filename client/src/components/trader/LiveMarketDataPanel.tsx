@@ -142,8 +142,11 @@ export default function LiveMarketDataPanel() {
       setStreamStatus("degraded");
       if (recoveryInFlight) return;
       recoveryInFlight = true;
+      const lastEventAtAtRecovery = latestStreamEventAt;
       void query.refetch()
-        .then(() => setStreamStatus("degraded"))
+        .then(() => setStreamStatus(
+          latestStreamEventAt !== null && latestStreamEventAt !== lastEventAtAtRecovery ? "live" : "degraded",
+        ))
         .catch(() => setStreamStatus("degraded"))
         .finally(() => { recoveryInFlight = false; });
     };
