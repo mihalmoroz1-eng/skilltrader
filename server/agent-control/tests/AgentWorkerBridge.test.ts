@@ -41,7 +41,7 @@ describe("AgentWorkerBridge", () => {
       agentId: "research",
       task: "research_summary",
       deadlineAt: 5_000,
-      input: { publicFacts: [], exchange_api_key: "must-not-leave-process" },
+      input: { publicFacts: [], exchangeApiKey: "must-not-leave-process" },
     })).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
   });
