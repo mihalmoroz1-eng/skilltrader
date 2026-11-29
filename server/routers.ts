@@ -768,7 +768,9 @@ export const appRouter = router({
         try {
           const snapshot = await marketDataService.getCandles(input.symbol, input.interval, input.limit);
           const processed = processMarketData(snapshot);
-          const analysis = await marketIntelligenceOrchestrator.analyze(processed);
+          const analysis = await marketIntelligenceOrchestrator.analyze(processed, {
+            includeBullBearDebate: input.includeBullBearDebate,
+          });
           const signalValidation = validateSignalCandidate(analysis);
           let paperReviewRecordStored = false;
           if (signalValidation.status === "reviewable") {
