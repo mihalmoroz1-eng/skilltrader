@@ -1,5 +1,6 @@
 import { MARKET_INTELLIGENCE_PROMPT_VERSION } from "./marketIntelligence";
 import { RESEARCH_AGENT_PROMPT_VERSION } from "./researchAgent";
+import { STRATEGY_FACTORY_PROMPT_VERSION } from "./strategyFactory";
 
 export const AI_AGENT_IDS = [
   "market",
@@ -9,19 +10,24 @@ export const AI_AGENT_IDS = [
   "bull",
   "bear",
   "research",
+  "strategy_author",
 ] as const;
 
 export type AiAgentId = (typeof AI_AGENT_IDS)[number];
-export type MarketIntelligenceAgentId = Exclude<AiAgentId, "research">;
+export type MarketIntelligenceAgentId = Exclude<AiAgentId, "research" | "strategy_author">;
 export type MarketIntelligenceWorkerId = Exclude<MarketIntelligenceAgentId, "critic">;
 
 type AgentDefinition = {
   label: string;
   responsibility: string;
-  group: "market_intelligence" | "research";
+  group: "market_intelligence" | "research" | "strategy_factory";
   invocation: "required" | "optional";
   promptVersion: string;
-  inputScope: "spot_closed_candles_and_indicators" | "market_facts_and_core_outputs" | "public_spot_and_futures_facts";
+  inputScope:
+    | "spot_closed_candles_and_indicators"
+    | "market_facts_and_core_outputs"
+    | "public_spot_and_futures_facts"
+    | "owner_strategy_brief";
   outputContract: string;
   maxModelCallsPerRun: 1;
   maxCompletionTokens: number;
@@ -121,6 +127,18 @@ export const AI_AGENT_REGISTRY = {
     inputScope: "public_spot_and_futures_facts",
     outputContract: "researchAgentOutputSchema",
     maxCompletionTokens: 220,
+  },
+  strategy_author: {
+    ...sharedMarketLimits,
+    label: "Strategy Author Agent",
+    responsibility: "Propose a bounded strategy hypothesis using only the server-owned deterministic strategy templates.",
+    group: "strategy_factory",
+    invocation: "optional",
+    promptVersion: STRATEGY_FACTORY_PROMPT_VERSION,
+    inputScope: "owner_strategy_brief",
+    outputContract: "strategySpecSchema",
+    maxCompletionTokens: 420,
+    timeoutMs: 30_000,
   },
 } as const satisfies Record<AiAgentId, AgentDefinition>;
 
