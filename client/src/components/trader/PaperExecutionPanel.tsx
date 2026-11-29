@@ -10,6 +10,17 @@ function money(value: string | null | undefined) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " USDT" : "—";
 }
+function sourceLabel(source: string) {
+  const labels: Record<string, string> = {
+    "binance-spot": "Binance Spot",
+    "okx-spot": "OKX Spot",
+    "bybit-spot": "Bybit Spot",
+    "kucoin-spot": "KuCoin Spot",
+    "binance-usdm-futures": "Binance USD-M Futures",
+    "binance-usdm-instrument-rules": "Binance USD-M rules",
+  };
+  return labels[source] ?? source;
+}
 function safeError(error: unknown) {
   const code = (error as { data?: { code?: string } } | null)?.data?.code;
   if (code === "UNAUTHORIZED") return "Требуется авторизованная сессия.";
@@ -25,7 +36,7 @@ function AcceptedSignal({
   disabled,
   onOpened,
 }: {
-  signal: { signalId: string; symbol: string; interval: string; direction: "LONG" | "SHORT"; thesisCodes: string[] };
+  signal: { signalId: string; symbol: string; interval: string; marketDataSource: string; direction: "LONG" | "SHORT"; thesisCodes: string[] };
   disabled: boolean;
   onOpened: () => void;
 }) {
@@ -42,7 +53,7 @@ function AcceptedSignal({
     <article className="paper-signal-card">
       <div className="paper-signal-meta">
         <strong>{signal.symbol} · {signal.direction}</strong>
-        <span>{signal.interval} · подтверждён вручную</span>
+        <span>{signal.interval} · источник: {sourceLabel(signal.marketDataSource)} · подтверждён вручную</span>
       </div>
       <form className="paper-open-form" onSubmit={submit}>
         <label>Stop Price<input value={stopPrice} onChange={event => setStopPrice(event.target.value)} inputMode="decimal" placeholder="Цена стопа" required /></label>
@@ -168,7 +179,7 @@ export default function PaperExecutionPanel() {
         {positions.length === 0 && <p className="paper-panel-note">Виртуальных позиций пока нет.</p>}
         {positions.slice().reverse().slice(0, 20).map(position => (
           <article className="paper-position-row" key={position.id ?? position.signalId}>
-            <div><strong>{position.symbol} · {position.side}</strong><span>{position.status === "open" ? "Открыта" : "Закрыта"} · qty {position.quantity}</span></div>
+            <div><strong>{position.symbol} · {position.side}</strong><span>{position.status === "open" ? "Открыта" : "Закрыта"} · qty {position.quantity}</span><span>Сигнал: {sourceLabel(position.marketDataSource)}</span><span>Цена: {sourceLabel(position.executionPriceSource)} · правила: {sourceLabel(position.instrumentRulesSource)}</span></div>
             <div><span>Entry {position.entryPrice}</span><strong className={Number(position.netPnl ?? "0") >= 0 ? "paper-pnl-positive" : "paper-pnl-negative"}>{position.netPnl ? money(position.netPnl) : money(position.notional)}</strong></div>
             {position.status === "open" && <button type="button" onClick={() => position.id && close.mutate({ positionId: position.id })} disabled={close.isPending || !position.id}>Закрыть</button>}
           </article>
