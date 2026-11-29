@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { marketDataRequestSchema } from "./marketData";
 
-export const MARKET_INTELLIGENCE_PROMPT_VERSION = "2026-11-24.1";
+export const MARKET_INTELLIGENCE_PROMPT_VERSION = "2026-11-29.1";
 
 export const MARKET_EVIDENCE_CODES = [
   "close_above_ema20",
@@ -20,6 +20,22 @@ export const MARKET_EVIDENCE_CODES = [
   "trend_structure_mixed",
 ] as const;
 
+export const BULL_CASE_EVIDENCE_CODES = [
+  "close_above_ema20",
+  "ema20_above_ema50",
+  "macd_histogram_positive",
+  "close_above_vwap",
+  "trend_structure_up",
+] as const;
+
+export const BEAR_CASE_EVIDENCE_CODES = [
+  "close_below_ema20",
+  "ema20_below_ema50",
+  "macd_histogram_negative",
+  "close_below_vwap",
+  "trend_structure_down",
+] as const;
+
 export const RISK_EVIDENCE_CODES = [
   "atr_ratio_below_0_5_percent",
   "atr_ratio_0_5_to_2_percent",
@@ -33,6 +49,7 @@ export const MARKET_REGIMES = ["uptrend", "downtrend", "range", "mixed"] as cons
 export const MARKET_MOMENTUM_STATES = ["positive", "negative", "mixed", "neutral"] as const;
 export const STRATEGY_CONTEXTS = ["trend_context", "mean_reversion_context", "mixed_context", "no_clear_context"] as const;
 export const RISK_REGIMES = ["normal", "elevated", "uncertain"] as const;
+export const CASE_STRENGTHS = ["strong", "moderate", "weak", "insufficient"] as const;
 export const CRITIC_VERDICTS = ["consistent", "contradictory", "insufficient_evidence"] as const;
 export const CRITIC_CONFLICT_CODES = [
   "market_strategy_disagreement",
@@ -42,7 +59,9 @@ export const CRITIC_CONFLICT_CODES = [
   "data_quality_disagreement",
 ] as const;
 
-export const marketIntelligenceRequestSchema = marketDataRequestSchema.strict();
+export const marketIntelligenceRequestSchema = marketDataRequestSchema.extend({
+  includeBullBearDebate: z.boolean().default(false),
+}).strict();
 
 export const marketAgentOutputSchema = z.object({
   regime: z.enum(MARKET_REGIMES),
@@ -60,6 +79,16 @@ export const riskAgentOutputSchema = z.object({
   riskEvidenceCodes: z.array(z.enum(RISK_EVIDENCE_CODES)).max(6),
 }).strict();
 
+export const bullCaseAgentOutputSchema = z.object({
+  strength: z.enum(CASE_STRENGTHS),
+  evidenceCodes: z.array(z.enum(BULL_CASE_EVIDENCE_CODES)).max(5),
+}).strict();
+
+export const bearCaseAgentOutputSchema = z.object({
+  strength: z.enum(CASE_STRENGTHS),
+  evidenceCodes: z.array(z.enum(BEAR_CASE_EVIDENCE_CODES)).max(5),
+}).strict();
+
 export const criticAgentOutputSchema = z.object({
   verdict: z.enum(CRITIC_VERDICTS),
   conflictCodes: z.array(z.enum(CRITIC_CONFLICT_CODES)).max(CRITIC_CONFLICT_CODES.length),
@@ -68,6 +97,8 @@ export const criticAgentOutputSchema = z.object({
 export type MarketAgentOutput = z.infer<typeof marketAgentOutputSchema>;
 export type StrategyAgentOutput = z.infer<typeof strategyAgentOutputSchema>;
 export type RiskAgentOutput = z.infer<typeof riskAgentOutputSchema>;
+export type BullCaseAgentOutput = z.infer<typeof bullCaseAgentOutputSchema>;
+export type BearCaseAgentOutput = z.infer<typeof bearCaseAgentOutputSchema>;
 export type CriticAgentOutput = z.infer<typeof criticAgentOutputSchema>;
 
 export type MarketIntelligenceResult = {
@@ -88,6 +119,10 @@ export type MarketIntelligenceResult = {
   market: MarketAgentOutput;
   strategy: StrategyAgentOutput;
   risk: RiskAgentOutput;
+  debate?: {
+    bull: BullCaseAgentOutput;
+    bear: BearCaseAgentOutput;
+  };
   critic: CriticAgentOutput;
   provenance: {
     source: string;
@@ -108,6 +143,8 @@ export type MarketIntelligenceResult = {
       strategy: string;
       risk: string;
       critic: string;
+      bull?: string;
+      bear?: string;
     };
     evidenceDigest: string;
   };
