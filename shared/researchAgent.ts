@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { MARKET_DATA_INTERVALS } from "./marketData";
 
+export const RESEARCH_AGENT_PROMPT_VERSION = "2026-11-29.1";
+
 export const researchAgentRequestSchema = z.object({
   symbol: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9]+$/).transform(value => value.toUpperCase()),
   interval: z.enum(MARKET_DATA_INTERVALS),
