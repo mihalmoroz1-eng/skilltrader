@@ -57,6 +57,13 @@
       "when": 1795953600000,
       "tag": "0007_admin_login_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795966569907,
+      "tag": "0008_paper_signal_lifecycle",
+      "breakpoints": true
     }
   ]
 }
