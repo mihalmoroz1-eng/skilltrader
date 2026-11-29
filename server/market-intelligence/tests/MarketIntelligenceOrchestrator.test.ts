@@ -177,6 +177,29 @@ describe("trust-gated market intelligence orchestrator", () => {
     }
   });
 
+  it("runs the Critic on Qwen and strips Qwen reasoning before validating the verdict", async () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const baseCall = fakeModelCall();
+    const dualModelCall = vi.fn(async (params: InvokeParams) => {
+      const response = await baseCall(params);
+      if (params.model === "qwen3:8b") {
+        response.model = "qwen3:8b";
+        response.choices[0].message.content =
+          "<think>critic private reasoning</think>\\n" + String(response.choices[0].message.content);
+      } else {
+        response.model = "deepseek-r1:8b";
+      }
+      return response;
+    });
+    const orchestrator = new MarketIntelligenceOrchestrator(dualModelCall, () => now);
+    const output = await orchestrator.analyze(createProcessed(now));
+
+    expect(output.status).toBe("reviewable");
+    expect(output.provenance.modelByAgent.critic).toBe("qwen3:8b");
+    expect(output.provenance.modelByAgent.market).toBe("deepseek-r1:8b");
+    expect(dualModelCall.mock.calls[3][0].model).toBe("qwen3:8b");
+  });
+
   it("parses DeepSeek R1 output while discarding its private reasoning block", async () => {
     const now = Date.UTC(2026, 10, 29, 12, 0, 0);
     const baseCall = fakeModelCall();
