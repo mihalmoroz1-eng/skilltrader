@@ -82,6 +82,23 @@ describe("MarketStreamSseSession", () => {
     expect(response.write).not.toHaveBeenCalled();
   });
 
+  it("closes when the current write pushes buffered output over the limit", () => {
+    const response = fakeResponse();
+    response.write.mockImplementation(() => {
+      response.writableLength = 1025;
+      return false;
+    });
+    const releaseClient = vi.fn();
+    const unsubscribe = vi.fn();
+    const session = new MarketStreamSseSession(response, releaseClient, undefined, 1024);
+    session.setUnsubscribe(unsubscribe);
+
+    expect(session.send("large event")).toBe(false);
+    expect(response.end).toHaveBeenCalledOnce();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(releaseClient).toHaveBeenCalledOnce();
+  });
+
   it("writes while healthy and rejects invalid buffer limits", () => {
     const response = fakeResponse();
     const session = new MarketStreamSseSession(response, vi.fn());
