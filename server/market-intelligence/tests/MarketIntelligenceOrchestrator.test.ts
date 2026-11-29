@@ -185,7 +185,7 @@ describe("trust-gated market intelligence orchestrator", () => {
       if (params.model === "qwen3:8b") {
         response.model = "qwen3:8b";
         response.choices[0].message.content =
-          "<think>critic private reasoning</think>\\n" + String(response.choices[0].message.content);
+          "<think>critic private reasoning</think>\n" + String(response.choices[0].message.content);
       } else {
         response.model = "deepseek-r1:8b";
       }
