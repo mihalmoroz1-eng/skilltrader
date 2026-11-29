@@ -270,7 +270,7 @@ export const appRouter = router({
     generateRecoveryCodes: adminProcedure
       .input(z.object({
         password: z.string().min(1).max(256),
-        code: z.string().regex(/^\\d{6}$/u),
+        code: z.string().regex(/^\d{6}$/u),
       }))
       .mutation(async ({ ctx, input }) => {
         let withinLimit: boolean;
