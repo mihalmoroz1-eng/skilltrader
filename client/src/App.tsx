@@ -39,7 +39,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     onSuccess: async result => {
       setPassword("");
       setFormError("");
-      if (result.mfaRequired) {
+      if ("mfaRequired" in result && result.mfaRequired) {
         setChallengeToken(result.challengeToken);
         return;
       }
@@ -94,7 +94,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
               maxLength={6}
               required
               value={totpCode}
-              onChange={event => setTotpCode(event.target.value.replace(/\\D/gu, "").slice(0, 6))}
+              onChange={event => setTotpCode(event.target.value.replace(/\D/gu, "").slice(0, 6))}
               className="w-full rounded-md border border-input bg-background px-3 py-3 text-center text-2xl tracking-[0.5em] outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
@@ -205,7 +205,7 @@ function MfaSetupPanel() {
                   maxLength={6}
                   required
                   value={code}
-                  onChange={event => setCode(event.target.value.replace(/\\D/gu, "").slice(0, 6))}
+                  onChange={event => setCode(event.target.value.replace(/\D/gu, "").slice(0, 6))}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-center text-lg tracking-[0.4em]"
                 />
               </label>
