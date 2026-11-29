@@ -60,7 +60,8 @@ function decodeMessage(data: unknown): string | null {
 }
 
 function buildStreamUrl(baseUrl: string, key: MarketStreamKey): string {
-  const url = new URL(`/${key.symbol.toLowerCase()}@kline_${key.interval}`, baseUrl);
+  const streamPath = `${key.symbol.toLowerCase()}@kline_${key.interval}`;
+  const url = new URL(streamPath, baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
   return url.toString();
 }
 
