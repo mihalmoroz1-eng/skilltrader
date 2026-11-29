@@ -43,7 +43,8 @@ data class PaperPositionEntity(
     val realizedPnl: String? = null,
     val closedAt: Long? = null,
     val stopLossPrice: String? = null,
-    val takeProfitPrice: String? = null
+    val takeProfitPrice: String? = null,
+    val entryCostRemaining: String? = null
 )
 
 @Entity(tableName = "paper_events")
@@ -112,7 +113,7 @@ interface PaperDao {
         PaperPositionEntity::class,
         PaperEventEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class SkillTradeDatabase : RoomDatabase() {
@@ -127,6 +128,12 @@ abstract class SkillTradeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE paper_positions ADD COLUMN entryCostRemaining TEXT")
+            }
+        }
+
         @Volatile
         private var instance: SkillTradeDatabase? = null
 
@@ -136,7 +143,7 @@ abstract class SkillTradeDatabase : RoomDatabase() {
                     context.applicationContext,
                     SkillTradeDatabase::class.java,
                     "skilltrade-local.db"
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }
