@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BinanceSocketFactory } from "./BinanceSpotWebSocketProvider";
-import { BinanceSpotWebSocketProvider } from "./BinanceSpotWebSocketProvider";
-import { nextOpenTime } from "./BinanceSpotWebSocketProvider";
+import { BinanceSpotWebSocketProvider, nextOpenTime } from "./BinanceSpotWebSocketProvider";
 
 class FakeSocket {
   onopen: ((event: Event) => void) | null = null;
