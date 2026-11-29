@@ -21,11 +21,9 @@ export type BinanceStreamOptions = {
   reconnectBaseDelayMs?: number;
   reconnectMaxDelayMs?: number;
   random?: () => number;
-  sleep?: (milliseconds: number) => Promise<void>;
 };
 
 const DECIMAL = /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
-const MAX_RECONNECT_ATTEMPTS = Number.POSITIVE_INFINITY;
 
 function safeTimestamp(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -79,7 +77,6 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
   private readonly reconnectBaseDelayMs: number;
   private readonly reconnectMaxDelayMs: number;
   private readonly random: () => number;
-  private readonly sleep: (milliseconds: number) => Promise<void>;
 
   constructor(options: BinanceStreamOptions = {}) {
     this.socketFactory = options.socketFactory ?? (url => {
@@ -93,7 +90,6 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
     this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 500;
     this.reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? 30_000;
     this.random = options.random ?? Math.random;
-    this.sleep = options.sleep ?? (milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)));
 
     for (const [name, value] of [
       ["initialConnectionTimeoutMs", this.initialConnectionTimeoutMs],
