@@ -37,10 +37,10 @@ export const historicalCandles = mysqlTable("historical_candles", {
   source: varchar("source", { length: 40 }).notNull(),
   fetchedAt: bigint("fetchedAt", { mode: "number" }).notNull(),
 }, table => ({
-  candleUnique: uniqueIndex("historical_candles_symbol_interval_openTime_unique")
-    .on(table.symbol, table.interval, table.openTime),
-  rangeIndex: index("historical_candles_symbol_interval_time_idx")
-    .on(table.symbol, table.interval, table.openTime),
+  candleUnique: uniqueIndex("historical_candles_source_symbol_interval_openTime_unique")
+    .on(table.source, table.symbol, table.interval, table.openTime),
+  rangeIndex: index("historical_candles_source_symbol_interval_time_idx")
+    .on(table.source, table.symbol, table.interval, table.openTime),
 }));
 
 
@@ -144,7 +144,8 @@ export const futuresOrderBookSnapshots = mysqlTable("futures_order_book_snapshot
   askLevels: int("askLevels", { unsigned: true }).notNull(),
   contentDigest: varchar("contentDigest", { length: 64 }).notNull(),
 }, table => ({
-  observationUnique: uniqueIndex("futures_order_book_symbol_observed_update_unique")
-    .on(table.symbol, table.observedAt, table.lastUpdateId),
-  timeIndex: index("futures_order_book_symbol_observed_idx").on(table.symbol, table.observedAt),
+  observationUnique: uniqueIndex("futures_order_book_source_symbol_observed_update_unique")
+    .on(table.source, table.symbol, table.observedAt, table.lastUpdateId),
+  timeIndex: index("futures_order_book_source_symbol_observed_idx")
+    .on(table.source, table.symbol, table.observedAt),
 }));
