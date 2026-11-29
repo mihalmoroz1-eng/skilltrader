@@ -204,7 +204,7 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
 }
 
 function extractText(content: unknown): string {
-  if (typeof content === "string") return content.trim();
+  if (typeof content === "string") return content.replace(/<think>[\\s\\S]*?<\\/think>/gi, "").trim();
   if (!Array.isArray(content)) return "";
   return content.filter((part): part is { type: "text"; text: string } =>
     typeof part === "object" && part !== null && "type" in part && part.type === "text" &&
