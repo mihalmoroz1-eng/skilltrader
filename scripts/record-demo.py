@@ -116,12 +116,15 @@ async def record(url: str, output: Path) -> None:
             await set_chapter(page, "SkillTrader", "DEMO only · синтетические данные · без биржевых ордеров · LIVE OFF", 4.0)
 
             video = page.video
-            await page.close()
-            await context.close()
-            await browser.close()
             if video is None:
                 raise RuntimeError("Playwright did not create a video recording.")
+
+            # Close the page to finalize the recording, but keep its context alive
+            # until save_as has copied the finalized video out of the temp directory.
+            await page.close()
             await video.save_as(output)
+            await context.close()
+            await browser.close()
 
     if not output.exists() or output.stat().st_size < 100_000:
         raise RuntimeError("The recording is missing or unexpectedly small.")
