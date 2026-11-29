@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AI_AGENT_IDS } from "./agentRegistry";
 
@@ -13,7 +12,7 @@ const MAX_WORKER_INPUT_BYTES = 256 * 1024;
 const MAX_WORKER_OUTPUT_BYTES = 256 * 1024;
 
 function jsonByteLength(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
+  try { return new TextEncoder().encode(JSON.stringify(value)).byteLength; } catch { return Number.MAX_SAFE_INTEGER; }
 }
 
 function containsForbiddenCredentialKey(value: unknown, depth = 0): boolean {
@@ -61,14 +60,3 @@ export const agentWorkerResponseSchema = z.object({
 export type AgentWorkerRequest = z.infer<typeof agentWorkerRequestSchema>;
 export type AgentWorkerResponse = z.infer<typeof agentWorkerResponseSchema>;
 
-export function sha256Json(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
-}
-
-export function createAgentWorkerRequest(input: Omit<AgentWorkerRequest, "protocolVersion" | "inputDigest">): AgentWorkerRequest {
-  return agentWorkerRequestSchema.parse({
-    ...input,
-    protocolVersion: AGENT_WORKER_PROTOCOL_VERSION,
-    inputDigest: sha256Json(input.input),
-  });
-}
