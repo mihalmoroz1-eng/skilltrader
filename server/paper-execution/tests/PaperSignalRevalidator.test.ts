@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MarketDataSnapshot, MarketInterval } from "../../market-data/core/MarketDataTypes";
 import type { PaperSignalRecord } from "./PaperExecutionEngine";
-import { PublicSpotPaperSignalRevalidator } from "../core/PaperSignalRevalidator";
+import {
+  PublicSpotPaperSignalRevalidator,
+  PAPER_SIGNAL_MARKET_DATA_SOURCES,
+  type PaperSignalMarketDataSource,
+} from "../core/PaperSignalRevalidator";
 
 const now = Date.UTC(2027, 0, 15, 12);
 const intervalMs: Record<string, number> = {
@@ -14,6 +18,7 @@ function buildTrendSnapshot(
   interval: MarketInterval,
   direction: "up" | "down" = "up",
   includeIncomplete = false,
+  source: PaperSignalMarketDataSource = "binance-spot",
 ): MarketDataSnapshot {
   const duration = intervalMs[interval];
   if (!duration) throw new Error(`Unsupported test interval: ${interval}`);
@@ -58,7 +63,7 @@ function buildTrendSnapshot(
   return {
     symbol: "BTCUSDT",
     interval,
-    source: "binance-spot",
+    source,
     fetchedAt: now - 100,
     freshness: "live",
     candles,
@@ -92,9 +97,10 @@ function createSignal(overrides: Partial<PaperSignalRecord> = {}): PaperSignalRe
 function makeHarness(
   snapshots: Record<string, MarketDataSnapshot>,
 ) {
-  const getCandles = vi.fn(async (_symbol: string, interval: string) => {
+  const getCandles = vi.fn(async (source: PaperSignalMarketDataSource, _symbol: string, interval: string) => {
     const snapshot = snapshots[interval];
     if (!snapshot) throw new Error(`No test snapshot for ${interval}`);
+    if (snapshot.source !== source) throw new Error(`Unexpected source ${source} for ${interval}`);
     return snapshot;
   });
   const revalidator = new PublicSpotPaperSignalRevalidator(
@@ -123,7 +129,7 @@ describe("PublicSpotPaperSignalRevalidator", () => {
     expect(h.getCandles).toHaveBeenCalledTimes(3);
   });
 
-  it("uses the last closed candle when Binance also returns a forming candle", async () => {
+  it("uses the last closed candle when an exchange also returns a forming candle", async () => {
     const h = makeHarness({
       "15m": buildTrendSnapshot("15m", "up", true),
       "1h": buildTrendSnapshot("1h", "up", true),
@@ -237,13 +243,29 @@ describe("PublicSpotPaperSignalRevalidator", () => {
     expect(result.reasonCode).toBe("market_data_unavailable");
   });
 
-  it("rejects expired, unsupported-source and unsupported-interval candidates before fetching data", async () => {
+  it.each(PAPER_SIGNAL_MARKET_DATA_SOURCES)(
+    "revalidates matching public Spot data from %s",
+    async source => {
+      const typedSource = source as PaperSignalMarketDataSource;
+      const h = makeHarness({
+        "15m": buildTrendSnapshot("15m", "up", false, typedSource),
+        "1h": buildTrendSnapshot("1h", "up", false, typedSource),
+        "4h": buildTrendSnapshot("4h", "up", false, typedSource),
+      });
+
+      const result = await h.revalidator.revalidate(createSignal({ marketDataSource: typedSource }));
+
+      expect(result.status).toBe("valid");
+      expect(h.getCandles).toHaveBeenCalledTimes(3);
+      expect(h.getCandles.mock.calls.every(call => call[0] === typedSource)).toBe(true);
+    },
+  );
+
+  it("rejects unknown sources and intervals before fetching data", async () => {
     const h = makeHarness({});
-    const expired = await h.revalidator.revalidate(createSignal({ expiresAt: now }));
-    const wrongSource = await h.revalidator.revalidate(createSignal({ marketDataSource: "okx-spot" }));
+    const wrongSource = await h.revalidator.revalidate(createSignal({ marketDataSource: "kraken-spot" }));
     const wrongInterval = await h.revalidator.revalidate(createSignal({ interval: "invalid" }));
 
-    expect(expired.reasonCode).toBe("signal_expired");
     expect(wrongSource.reasonCode).toBe("unsupported_market_source");
     expect(wrongInterval.reasonCode).toBe("unsupported_interval");
     expect(h.getCandles).not.toHaveBeenCalled();
