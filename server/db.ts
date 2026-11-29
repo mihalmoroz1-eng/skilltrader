@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
@@ -16,6 +16,20 @@ export async function getDb() {
     }
   }
   return _db;
+}
+
+export async function checkDatabaseConnection(): Promise<boolean> {
+  if (!ENV.databaseUrl) return false;
+  const db = await getDb();
+  if (!db) return false;
+
+  try {
+    await db.execute(sql`SELECT 1`);
+    return true;
+  } catch {
+    // Keep connection details and driver errors out of public readiness checks.
+    return false;
+  }
 }
 
 export async function upsertUser(user: InsertUser): Promise<void> {
