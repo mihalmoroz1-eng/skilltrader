@@ -1,6 +1,7 @@
 import type { MarketCandle, MarketInterval } from "./MarketDataTypes";
+import { MarketDataNormalizationError } from "./MarketDataNormalizer";
 
-export class OkxMarketDataNormalizationError extends Error {
+export class OkxMarketDataNormalizationError extends MarketDataNormalizationError {
   constructor(message: string) {
     super(message);
     this.name = "OkxMarketDataNormalizationError";
