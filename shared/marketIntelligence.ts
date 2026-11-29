@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { marketDataRequestSchema } from "./marketData";
+import type { AgentMission } from "./agentMissions";
 
 export const MARKET_INTELLIGENCE_PROMPT_VERSION = "2026-11-29.1";
 
@@ -103,6 +104,7 @@ export type CriticAgentOutput = z.infer<typeof criticAgentOutputSchema>;
 
 export type MarketIntelligenceResult = {
   runId: string;
+  agentMissions: AgentMission[];
   serverEvidence: {
     marketEvidenceCodes: MarketAgentOutput["evidenceCodes"];
     riskEvidenceCodes: RiskAgentOutput["riskEvidenceCodes"];
