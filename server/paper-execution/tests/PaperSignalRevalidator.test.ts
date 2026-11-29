@@ -13,6 +13,7 @@ const intervalMs: Record<string, number> = {
 function buildTrendSnapshot(
   interval: MarketInterval,
   direction: "up" | "down" = "up",
+  includeIncomplete = false,
 ): MarketDataSnapshot {
   const duration = intervalMs[interval];
   if (!duration) throw new Error(`Unsupported test interval: ${interval}`);
@@ -40,6 +41,19 @@ function buildTrendSnapshot(
       tradeCount: 100,
     };
   });
+
+  if (includeIncomplete) {
+    const last = candles.at(-1)!;
+    candles.push({
+      ...last,
+      openTime: now,
+      closeTime: now + duration - 1,
+      open: last.close,
+      high: (Number(last.close) + 0.1).toFixed(8),
+      low: (Number(last.close) - 0.1).toFixed(8),
+      close: (Number(last.close) + 0.02).toFixed(8),
+    });
+  }
 
   return {
     symbol: "BTCUSDT",
@@ -107,6 +121,19 @@ describe("PublicSpotPaperSignalRevalidator", () => {
     expect(result.multiTimeframe?.status).toBe("aligned");
     expect(result.digest).toMatch(/^[a-f0-9]{64}$/);
     expect(h.getCandles).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses the last closed candle when Binance also returns a forming candle", async () => {
+    const h = makeHarness({
+      "15m": buildTrendSnapshot("15m", "up", true),
+      "1h": buildTrendSnapshot("1h", "up", true),
+      "4h": buildTrendSnapshot("4h", "up", true),
+    });
+
+    const result = await h.revalidator.revalidate(createSignal());
+
+    expect(result.status).toBe("valid");
+    expect(result.reasonCode).toBe("multi_timeframe_aligned");
   });
 
   it("rejects a candidate when the primary timeframe has changed direction", async () => {
