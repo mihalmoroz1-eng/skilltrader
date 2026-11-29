@@ -66,6 +66,25 @@ describe("current platform integration", () => {
     expect(request.mock.calls[0][1].headers).toEqual({ "content-type": "application/json" });
   });
 
+  it("routes only the explicitly configured critic model to Qwen", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("OLLAMA_MODEL", "deepseek-r1:8b");
+    vi.stubEnv("OLLAMA_CRITIC_MODEL", "qwen3:8b");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "qwen-critic-test", created: 1, model: "qwen3:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", request);
+    await invokeLLM({
+      model: "qwen3:8b",
+      messages: [{ role: "user", content: "critic test" }],
+      maxRetries: 0,
+    });
+    const payload = JSON.parse(request.mock.calls[0][1].body as string);
+    expect(payload.model).toBe("qwen3:8b");
+  });
+
   it("uses the local Ollama OpenAI-compatible endpoint without an API key", async () => {
     vi.stubEnv("LLM_PROVIDER", "ollama");
     vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
