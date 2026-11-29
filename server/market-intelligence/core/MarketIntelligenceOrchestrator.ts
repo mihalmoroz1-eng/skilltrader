@@ -461,9 +461,9 @@ function parseOutput<T>(
     throw new MarketIntelligenceAgentOutputError(agent);
   }
   const raw = extractText(choice.message?.content)
-    .replace(/<think>[\\s\\S]*?<\\/think>/gi, "")
-    .replace(/^\x60\x60\x60(?:json)?\\s*/i, "")
-    .replace(/\\s*\x60\x60\x60$/, "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
     .trim();
   if (!raw) throw new MarketIntelligenceAgentOutputError(agent);
   let value: unknown;
