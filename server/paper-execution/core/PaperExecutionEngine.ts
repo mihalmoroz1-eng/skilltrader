@@ -80,7 +80,10 @@ export type PaperSignalReviewScan = {
   interval: string;
   scannedAt: number;
   validationStatus: SignalValidationResult["status"];
-  candidate: Pick<SignalCandidate, "signalId" | "direction" | "thesisCodes" | "createdAt" | "expiresAt"> | null;
+  candidate: Pick<SignalCandidate,
+    "signalId" | "direction" | "symbol" | "interval" | "marketDataSource" | "marketRunId" |
+    "thesisCodes" | "createdAt" | "expiresAt"
+  > | null;
 };
 
 export const PAPER_SIGNAL_EVENT_TYPES = [
