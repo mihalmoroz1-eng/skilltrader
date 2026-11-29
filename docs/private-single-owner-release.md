@@ -76,3 +76,26 @@ This is a source-level review, not a deployed-host penetration test. Initial rou
 Added `server/routers.auth-access.test.ts` with focused caller-level tests for anonymous `auth.me`, denial of anonymous `paper.portfolio` and `paper.sync`, and logout cookie clearing using the configured cookie attributes. The tests do not yet cover every protected router and do not simulate a subsequent protected request after logout; those remain explicit follow-up coverage.
 
 The tests and current branch HEAD `76670f53f9e6413ac7670cd8cbe0ed8333f5baa6` passed GitHub Actions: CI on Node 22 and Node 24, Secret Scanning, Docker Image Smoke, and Android Offline Demo APK. The Android workflow produced artifact `skilltrader-android-offline-demo-178` (8,396,991 bytes; unexpired when checked). These are CI/build results only. They are not a physical-device test, live exchange connectivity test, deployed-host authentication test, or deployment approval.
+
+
+## Expanded anonymous-access regression coverage — 2026-11-29
+
+On HEAD `c47a9018f8b1c0b5c08096cfec343a68cfd4790d`, `server/routers.auth-access.test.ts` was expanded to assert that anonymous callers are rejected by:
+
+- `researchAgent.analyze`
+- `futuresIntelligence.analyze`
+- `backtesting.run`
+- `historicalData.candles`
+- `marketData.candles`
+- `marketIntelligence.analyze`
+- `traderAssistant.chat`
+
+A logout-followed-by-request test also verifies that a subsequent request without the cleared cookie is rejected by `sdk.authenticateRequest`. These are caller-level regression tests; they are not a deployed-host penetration test and do not exhaustively exercise every HTTP route or middleware combination.
+
+**Important session limitation:** logout clears the browser cookie but does not revoke a copied stateless JWT on the server. A stolen/replayed token can remain valid until its 12-hour expiry or until the signing secret is rotated. Do not describe logout as immediate token revocation. A durable per-session revocation mechanism requires a persistent session/revocation store and its own migration/operational review; it has not been implemented.
+
+## CI and Android artifact — HEAD `c47a9018f8b1c0b5c08096cfec343a68cfd4790d`
+
+GitHub Actions completed successfully for Node 22/24 CI, Secret Scanning, Docker Image Smoke, and Android Offline Demo APK. Android artifact: `skilltrader-android-offline-demo-183` (8,397,024 bytes; SHA-256 `fdf877add8aa44ce5f363f5e7bff6ae74af34086fba85068c50de58daa3e38d6`; expiry 2026-12-13). Workflow: https://github.com/mihalmoroz1-eng/skilltrader/actions/runs/46269698810 .
+
+These results establish repository checks and offline APK packaging only. They do not establish physical-device installation, online Android functionality, live exchange connectivity, staging-host security, or production readiness.
