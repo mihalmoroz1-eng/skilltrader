@@ -2,6 +2,7 @@ import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { adminMfa, adminMfaChallenges } from "../drizzle/schema";
 import { getDb } from "./db";
+import { ENV } from "./_core/env";
 import {
   createTotpProvisioningUri,
   decryptTotpSecret,
@@ -16,7 +17,7 @@ const CHALLENGE_TTL_MS = 5 * 60_000;
 const CHALLENGE_MAX_ATTEMPTS = 5;
 
 function requireEncryptionKey(): Buffer {
-  const encoded = process.env.ADMIN_MFA_ENCRYPTION_KEY ?? "";
+  const encoded = ENV.adminMfaEncryptionKey;
   if (!/^[A-Za-z0-9+/]{43}=$/u.test(encoded)) {
     throw new Error("ADMIN_MFA_ENCRYPTION_KEY must be a Base64-encoded 32-byte key");
   }
@@ -106,7 +107,12 @@ export class AdminMfaStore {
 
     const result = await db.update(adminMfa)
       .set({ enabled: 1, lastAcceptedStep: step, updatedAt: now })
-      .where(and(eq(adminMfa.id, ADMIN_MFA_ID), eq(adminMfa.enabled, 0)));
+      .where(and(
+        eq(adminMfa.id, ADMIN_MFA_ID),
+        eq(adminMfa.enabled, 0),
+        eq(adminMfa.secretCiphertext, rows[0].secretCiphertext),
+        eq(adminMfa.secretNonce, rows[0].secretNonce),
+      ));
     return Number((result as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0) === 1;
   }
 
