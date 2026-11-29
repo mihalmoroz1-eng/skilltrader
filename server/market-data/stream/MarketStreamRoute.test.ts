@@ -150,9 +150,8 @@ describe("market stream HTTP lifecycle", () => {
     let resolveSubscription!: (unsubscribe: () => void) => void;
     const subscription = new Promise<() => void>(resolve => { resolveSubscription = resolve; });
     const unsubscribe = vi.fn();
-    const manager: TestManager = {
-      subscribe: vi.fn(() => subscription),
-    };
+    const subscribe = vi.fn(() => subscription);
+    const manager: TestManager = { subscribe };
     const route = await create({ manager });
     const controller = new AbortController();
     const response = await fetch(route.url, {
@@ -160,7 +159,7 @@ describe("market stream HTTP lifecycle", () => {
       signal: controller.signal,
     });
     expect(response.status).toBe(200);
-    await waitFor(() => manager.subscribe.mock.calls.length === 1);
+    await waitFor(() => subscribe.mock.calls.length === 1);
 
     controller.abort();
     await waitFor(() => route.clients.getCount("user-1") === 0);
