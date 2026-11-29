@@ -56,3 +56,16 @@ The first hosted release is a private console for one owner. It is not a public 
 ## Explicit non-actions
 
 No credentials were created or changed. No secrets were read from a deployment environment. No hosting or database was provisioned. No migration, deployment, merge, or trading action was performed.
+
+
+## Route-surface review — 2026-11-29
+
+A source review of the current branch confirmed the following route boundary:
+
+- The only public tRPC procedures in the application router are `auth.me`, `auth.login`, `auth.logout`, and `system.health`. `auth.me` returns the optional authenticated user (or null); login is the intended public credential exchange; logout only clears the session cookie. `system.health` returns a constant health flag.
+- `system.notifyOwner` uses `adminProcedure`; all inspected workspace, market, research, historical-data, backtesting, signal and PAPER procedures use `protectedProcedure`.
+- The request context calls `sdk.authenticateRequest`; for ordinary application paths it rejects missing, non-admin, or wrong-owner sessions before populating `ctx.user`. Therefore the public procedure list above does not expose workspace or PAPER data.
+- `/api/metrics` and `/api/market-stream` independently authenticate through the same SDK boundary. `/api/health` is intentionally public and returns only liveness; `/api/ready` returns only a readiness status and does not expose database errors.
+- The global same-origin mutation guard is installed before the tRPC middleware, so it also covers public login and logout mutations. Cookie creation and clearing both use the same `getSessionCookieOptions` helper (HttpOnly, Secure, path=/, SameSite=None).
+
+This is a source-level review, not a deployed-host penetration test. No end-to-end route test has yet demonstrated anonymous denial for every protected router or logout followed by denied access. Cookie SameSite=None remains a preview compatibility choice and must be reconsidered for the approved first-party hostname.
