@@ -262,9 +262,9 @@ export default function LiveMarketDataPanel() {
     : null;
   const statusText = query.error
     ? "ОШИБКА ОБНОВЛЕНИЯ"
-    : exchange === "binance" && streamStatus === "live"
+    : (exchange === "binance" || exchange === "okx") && streamStatus === "live"
       ? "WEBSOCKET LIVE"
-      : exchange === "binance" && streamStatus === "reconnecting"
+      : (exchange === "binance" || exchange === "okx") && streamStatus === "reconnecting"
         ? "ПЕРЕПОДКЛЮЧЕНИЕ"
         : data?.freshness === "cached"
       ? "СЕРВЕРНЫЙ КЭШ"
