@@ -37,6 +37,7 @@ class SkillTradePersistenceInstrumentedTest {
 
             paperRepository.openDemoPosition("BTCUSDT", "0.001")
             val opened = database.paperDao().observeOpenPositions().first().single()
+            assertEquals("PAPER_OPEN", paperRepository.recentEvents.first().first().eventType)
             assertEquals("0.001", opened.quantity)
             assertEquals("9932.75", database.paperDao().findAccount()?.cashBalance)
 
@@ -47,6 +48,9 @@ class SkillTradePersistenceInstrumentedTest {
             assertEquals("CLOSED", closed?.status)
             assertEquals("0.00", closed?.realizedPnl)
             assertEquals("10000.00", database.paperDao().findAccount()?.cashBalance)
+            val history = paperRepository.recentEvents.first()
+            assertEquals(2, history.size)
+            assertEquals(listOf("PAPER_CLOSE", "PAPER_OPEN"), history.map { it.eventType })
         } finally {
             database.close()
         }

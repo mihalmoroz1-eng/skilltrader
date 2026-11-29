@@ -48,11 +48,14 @@ import com.skilltrader.demo.data.MarketRepository
 import com.skilltrader.demo.data.PaperRepository
 import com.skilltrader.demo.data.local.MarketInstrumentEntity
 import com.skilltrader.demo.data.local.PaperPositionEntity
+import com.skilltrader.demo.data.local.PaperEventEntity
 import com.skilltrader.demo.data.local.SkillTradeDatabase
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private enum class AppTab(val shortLabel: String) {
@@ -80,6 +83,7 @@ fun SkillTradeApp(
     val markets by marketRepository.observeInstruments().collectAsState(initial = emptyList())
     val account by paperRepository.account.collectAsState(initial = null)
     val positions by paperRepository.openPositions.collectAsState(initial = emptyList())
+    val recentEvents by paperRepository.recentEvents.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.OVERVIEW) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -203,6 +207,7 @@ fun SkillTradeApp(
                     AppTab.PAPER -> PaperScreen(
                         cashBalance = account?.cashBalance ?: "—",
                         positions = positions,
+                        recentEvents = recentEvents,
                         currentPrices = markets.associate { it.symbol to it.lastPrice },
                         onOpenPosition = {
                             scope.launch {
@@ -316,6 +321,7 @@ private fun MarketsScreen(markets: List<MarketInstrumentEntity>) {
 private fun PaperScreen(
     cashBalance: String,
     positions: List<PaperPositionEntity>,
+    recentEvents: List<PaperEventEntity>,
     currentPrices: Map<String, String>,
     onOpenPosition: () -> Unit,
     onClosePosition: (Long) -> Unit
@@ -351,6 +357,19 @@ private fun PaperScreen(
                 Button(onClick = { onClosePosition(position.id) }) {
                     Text("Закрыть по DEMO-цене")
                 }
+            }
+        }
+    }
+    Text("История операций", style = MaterialTheme.typography.titleMedium)
+    if (recentEvents.isEmpty()) {
+        Text("Операций пока нет.", color = Color(0xFF9FB2C5))
+    }
+    recentEvents.forEach { event ->
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF142437))) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(event.eventType.replace('_', ' '), fontWeight = FontWeight.SemiBold)
+                Text(event.summary, color = Color(0xFFB6C5D4))
+                Text(formatEventTime(event.occurredAt), color = Color(0xFF91A4B8), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -436,6 +455,9 @@ private fun InstrumentCard(instrument: MarketInstrumentEntity) {
         }
     }
 }
+
+private fun formatEventTime(timestamp: Long): String =
+    SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()).format(Date(timestamp))
 
 private fun formatMoney(value: String): String {
     val amount = runCatching { BigDecimal(value) }.getOrDefault(BigDecimal.ZERO)

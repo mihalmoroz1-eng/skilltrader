@@ -93,6 +93,9 @@ interface PaperDao {
 
     @Insert
     suspend fun insertEvent(event: PaperEventEntity)
+
+    @Query("SELECT * FROM paper_events ORDER BY occurredAt DESC LIMIT 50")
+    fun observeRecentEvents(): Flow<List<PaperEventEntity>>
 }
 
 @Database(

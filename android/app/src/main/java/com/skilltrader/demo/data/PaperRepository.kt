@@ -18,6 +18,7 @@ class PaperRepository(
     private val paperDao: PaperDao = database.paperDao()
     val account: Flow<PaperAccountEntity?> = paperDao.observeAccount()
     val openPositions: Flow<List<PaperPositionEntity>> = paperDao.observeOpenPositions()
+    val recentEvents: Flow<List<PaperEventEntity>> = paperDao.observeRecentEvents()
 
     suspend fun initializeAccount() = withContext(Dispatchers.IO) {
         paperDao.createAccount(
