@@ -5,12 +5,12 @@ import type { PaperInstrumentRulesProvider } from "../providers/BinanceUsdMInstr
 import {
   calculatePaperMarkedNotional, calculatePaperUnrealizedPnl, closePaperPosition, PaperExecutionError,
   preparePaperPosition, sumPaperDecimals,
-  type PaperAccountConfig, type PaperAccountSnapshot, type PaperSignalRecord,
+  type PaperAccountConfig, type PaperAccountSnapshot, type PaperSignalRecord, type PaperSignalReviewScan,
 } from "./PaperExecutionEngine";
 import { DrizzlePaperExecutionStore } from "./DrizzlePaperExecutionStore";
 
 export type PaperExecutionStore = Pick<DrizzlePaperExecutionStore,
-  "createAccount" | "getAccount" | "getSignal" | "recordSignalReview" | "setSignalStatus" |
+  "createAccount" | "getAccount" | "getSignal" | "recordSignalReview" | "setSignalStatus" | "expireSignal" |
   "getOpenPositions" | "getPosition" | "listPositions" | "openPositionAtomic" |
   "closePositionAtomic" | "getPortfolio"
 >;
@@ -62,24 +62,27 @@ export class PaperExecutionService {
   }
 
   async recordSignalReview(userOpenId: string, validation: SignalValidationResult): Promise<boolean> {
-    if (validation.status !== "reviewable" || !validation.candidate) return false;
-    const candidate = validation.candidate;
-    const signal: PaperSignalRecord = {
+    const now = this.now();
+    const candidate = validation.status === "reviewable" ? validation.candidate : null;
+    const scan: PaperSignalReviewScan = {
       userOpenId,
-      signalId: candidate.signalId,
-      marketRunId: candidate.marketRunId,
+      marketRunId: validation.provenance.marketRunId,
       validationDigest: validation.provenance.validationDigest,
       marketEvidenceDigest: validation.provenance.marketEvidenceDigest,
-      marketDataSource: candidate.marketDataSource,
-      symbol: candidate.symbol,
-      interval: candidate.interval,
-      direction: candidate.direction,
-      thesisCodes: candidate.thesisCodes,
-      createdAt: this.now(),
-      status: "pending",
+      marketDataSource: validation.provenance.marketDataSource,
+      symbol: validation.provenance.symbol,
+      interval: validation.provenance.interval,
+      scannedAt: validation.provenance.validatedAt,
+      validationStatus: validation.status,
+      candidate: candidate ? {
+        signalId: candidate.signalId,
+        direction: candidate.direction,
+        thesisCodes: candidate.thesisCodes,
+        createdAt: candidate.createdAt,
+        expiresAt: candidate.expiresAt,
+      } : null,
     };
-    await this.store.recordSignalReview(signal, this.now());
-    return true;
+    return this.store.recordSignalReview(scan, now);
   }
 
   async acceptSignal(userOpenId: string, signalId: string) {
@@ -144,23 +147,30 @@ export class PaperExecutionService {
     if (!signal || signal.status !== "accepted") {
       throw new PaperExecutionError("Signal must be manually accepted before PAPER opening");
     }
+    const assertFreshSignal = async (now: number, stage: string) => {
+      const fresh = Number.isSafeInteger(signal.createdAt) &&
+        Number.isSafeInteger(signal.expiresAt) &&
+        signal.createdAt >= 0 &&
+        signal.expiresAt > signal.createdAt &&
+        now >= signal.createdAt &&
+        now < signal.expiresAt;
+      if (fresh) return;
+      if (Number.isSafeInteger(signal.expiresAt) && now >= signal.expiresAt) {
+        await this.store.expireSignal(userOpenId, signal.signalId, now);
+      }
+      throw new PaperExecutionError(`Signal approval expired or invalid ${stage}; generate and approve a fresh signal`);
+    };
     const preflightNow = this.now();
-    if (!Number.isSafeInteger(signal.createdAt) || signal.createdAt > preflightNow || preflightNow - signal.createdAt > 5 * 60_000) {
-      throw new PaperExecutionError("Signal approval expired; generate and approve a fresh signal");
-    }
+    await assertFreshSignal(preflightNow, "before PAPER opening");
     const [instrument, market] = await Promise.all([
       this.rulesProvider.getRules(signal.symbol),
       this.futuresProvider.fetchSnapshot(signal.symbol, 5),
     ]);
     const riskNow = this.now();
-    if (!Number.isSafeInteger(signal.createdAt) || signal.createdAt > riskNow || riskNow - signal.createdAt > 5 * 60_000) {
-      throw new PaperExecutionError("Signal approval expired; generate and approve a fresh signal");
-    }
+    await assertFreshSignal(riskNow, "during market-data validation");
     const snapshot = await this.accountSnapshot(userOpenId, riskNow);
     const nowAfterSnapshot = this.now();
-    if (nowAfterSnapshot - signal.createdAt > 5 * 60_000) {
-      throw new PaperExecutionError("Signal approval expired during risk evaluation; refresh the signal");
-    }
+    await assertFreshSignal(nowAfterSnapshot, "during risk evaluation");
     snapshot.snapshot.snapshotAt = nowAfterSnapshot;
     const result = preparePaperPosition({
       userOpenId, account: snapshot.snapshot, signal, instrument,
@@ -182,6 +192,7 @@ export class PaperExecutionService {
       newDailyLoss: snapshot.realizedDailyLossForToday,
       dailyLossDate: utcDate(nowAfterSnapshot),
       expectedSignalCreatedAt: signal.createdAt,
+      expectedSignalExpiresAt: signal.expiresAt,
       now: nowAfterSnapshot,
     });
     return { ...result, position };
