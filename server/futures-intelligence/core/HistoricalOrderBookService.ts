@@ -115,7 +115,9 @@ export class HistoricalOrderBookService {
     }
     const snapshot = await this.provider.fetchSnapshot(symbol, depthLimit);
     const analysis = this.liquidity.analyzeSnapshot(snapshot, depthLimit);
-    if (snapshot.symbol !== symbol) throw new HistoricalOrderBookError("Provider snapshot symbol does not match request");
+    if (snapshot.symbol !== symbol || snapshot.source !== this.provider.id) {
+      throw new HistoricalOrderBookError("Provider snapshot identity does not match request");
+    }
     const observedAt = this.now();
     if (!Number.isSafeInteger(observedAt) || observedAt < snapshot.fetchedAt ||
         observedAt - snapshot.fetchedAt > MAX_SNAPSHOT_AGE_MS) {
@@ -153,11 +155,11 @@ export class HistoricalOrderBookService {
         !Number.isInteger(limit) || limit < 1 || limit > 5000) {
       throw new HistoricalOrderBookError("Invalid historical order-book range or limit");
     }
-    const rows = await this.store.list(symbol, startTime, endTime, limit + 1);
+    const rows = await this.store.list(symbol, this.provider.id, startTime, endTime, limit + 1);
     const truncated = rows.length > limit;
     const snapshots = rows.slice(0, limit).map(parseAndVerify);
-    if (snapshots.some(snapshot => snapshot.symbol !== symbol)) {
-      throw new HistoricalOrderBookError("Historical order-book store returned a different symbol");
+    if (snapshots.some(snapshot => snapshot.symbol !== symbol || snapshot.source !== this.provider.id)) {
+      throw new HistoricalOrderBookError("Historical order-book store returned a different source or symbol");
     }
     for (let i = 1; i < snapshots.length; i += 1) {
       if (snapshots[i].observedAt <= snapshots[i - 1].observedAt) {
@@ -187,7 +189,7 @@ export class HistoricalOrderBookService {
         firstTime < 0 || lastTime < firstTime) {
       throw new HistoricalOrderBookError("Invalid candle timestamps for liquidity coverage");
     }
-    const rows = await this.store.list(symbol, Math.max(0, firstTime - maxAgeMs), lastTime, 5_001);
+    const rows = await this.store.list(symbol, this.provider.id, Math.max(0, firstTime - maxAgeMs), lastTime, 5_001);
     if (rows.length > 5_000) {
       throw new HistoricalOrderBookError("Coverage range contains more than 5,000 archived snapshots; narrow the requested range");
     }
@@ -213,7 +215,7 @@ export class HistoricalOrderBookService {
         !Number.isInteger(maxAgeMs) || maxAgeMs < 1 || maxAgeMs > 300_000) {
       throw new HistoricalOrderBookError("Invalid historical order-book match request");
     }
-    const row = await this.store.latestAtOrBefore(symbol, decisionTime);
+    const row = await this.store.latestAtOrBefore(symbol, this.provider.id, decisionTime);
     if (!row) {
       return {
         symbol, decisionTime, maxAgeMs, status: "missing", snapshot: null, ageMs: null,
@@ -221,7 +223,9 @@ export class HistoricalOrderBookService {
       };
     }
     const snapshot = parseAndVerify(row);
-    if (snapshot.symbol !== symbol) throw new HistoricalOrderBookError("Historical order-book store returned a different symbol");
+    if (snapshot.symbol !== symbol || snapshot.source !== this.provider.id) {
+      throw new HistoricalOrderBookError("Historical order-book store returned a different source or symbol");
+    }
     const ageMs = decisionTime - snapshot.observedAt;
     return {
       symbol, decisionTime, maxAgeMs,
