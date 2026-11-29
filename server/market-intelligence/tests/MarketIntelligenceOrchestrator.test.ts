@@ -183,7 +183,7 @@ describe("trust-gated market intelligence orchestrator", () => {
       const response = await baseCall(params);
       const content = response.choices[0].message.content;
       response.choices[0].message.content =
-        "<think>private reasoning must never be surfaced</think>\\n" + String(content);
+        "<think>private reasoning must never be surfaced</think>\n" + String(content);
       response.model = "deepseek-r1:8b";
       return response;
     });
