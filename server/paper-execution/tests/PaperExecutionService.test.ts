@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { FuturesMarketProvider, FuturesRawSnapshot } from "../../futures-intelligence/core/FuturesLiquidityTypes";
 import type { PaperInstrumentRulesProvider } from "../providers/BinanceUsdMInstrumentRulesProvider";
 import type { PaperExecutionStore } from "../core/PaperExecutionService";
-import { PaperExecutionService, PaperMarketDataFreshnessError } from "../core/PaperExecutionService";
+import { PaperExecutionService, PaperMarketDataFreshnessError, PaperSignalRevalidationError } from "../core/PaperExecutionService";
+import type { PaperSignalRevalidationResult } from "../core/PaperSignalRevalidator";
 import type { PaperAccountRecord } from "../core/DrizzlePaperExecutionStore";
 import type { PaperPosition, PaperSignalRecord } from "../core/PaperExecutionEngine";
 import type { SignalCandidate, SignalValidationResult } from "@shared/signalValidation";
@@ -27,7 +28,7 @@ const snapshot: FuturesRawSnapshot = {
   markPrice: "100.05", indexPrice: "100", fundingRate: "0.0001", nextFundingTime: now + 1000, openInterest: "1000",
 };
 
-function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSignalRecord; positions?: PaperPosition[]; marketSnapshot?: FuturesRawSnapshot; marketSnapshots?: FuturesRawSnapshot[]; marketError?: Error; clock?: () => number } = {}) {
+function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSignalRecord; positions?: PaperPosition[]; marketSnapshot?: FuturesRawSnapshot; marketSnapshots?: FuturesRawSnapshot[]; marketError?: Error; clock?: () => number; revalidationStatus?: "valid" | "rejected" | "inconclusive"; revalidationReason?: string } = {}) {
   let currentAccount = { ...(options.account ?? account) };
   let currentSignal = { ...(options.signal ?? signal) };
   let positions = [...(options.positions ?? [])];
@@ -37,9 +38,13 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
     getSignal: vi.fn(async () => currentSignal),
     recordSignalReview: vi.fn(async (_scan: Parameters<PaperExecutionStore["recordSignalReview"]>[0], _now: number) => false),
     expireSignal: vi.fn(async () => undefined),
-    setSignalStatus: vi.fn(async (_user: string, _id: string, status: "accepted" | "dismissed") => {
+    setSignalStatus: vi.fn(async (_user: string, _id: string, status: "accepted" | "dismissed", _at: number, _audit?: unknown) => {
       currentSignal = { ...currentSignal, status };
       return currentSignal;
+    }),
+    supersedeSignal: vi.fn(async (_user: string, _id: string, _at: number, _audit: unknown) => {
+      currentSignal = { ...currentSignal, status: "superseded" };
+      return true;
     }),
     getOpenPositions: vi.fn(async () => positions.filter(position => position.status === "open")),
     getPosition: vi.fn(async (_user: string, id: number) => positions.find(position => position.id === id) ?? null),
@@ -63,8 +68,31 @@ function makeHarness(options: { account?: PaperAccountRecord; signal?: PaperSign
   };
   let marketSnapshotIndex = 0;
   const futuresProvider: FuturesMarketProvider = { id: "binance-usdm-futures", fetchSnapshot: vi.fn(async () => { if (options.marketError) throw options.marketError; const current = options.marketSnapshots?.[marketSnapshotIndex] ?? options.marketSnapshot ?? snapshot; marketSnapshotIndex += 1; return current; }) };
-  const service = new PaperExecutionService(store, rulesProvider, futuresProvider, options.clock ?? (() => now));
-  return { service, store, rulesProvider, futuresProvider, getAccount: () => currentAccount, getSignal: () => currentSignal, getPositions: () => positions };
+  const revalidationStatus = options.revalidationStatus ?? "valid";
+  const revalidation: PaperSignalRevalidationResult = {
+    status: revalidationStatus,
+    reasonCode: (options.revalidationReason ?? (
+      revalidationStatus === "valid" ? "multi_timeframe_aligned" :
+      revalidationStatus === "rejected" ? "primary_thesis_changed" : "multi_timeframe_insufficient"
+    )) as PaperSignalRevalidationResult["reasonCode"],
+    checkedAt: now,
+    digest: "d".repeat(64),
+    primaryDirection: revalidationStatus === "rejected" ? "SHORT" : "LONG",
+    confirmationIntervals: ["1h", "4h"],
+    multiTimeframe: {
+      status: revalidationStatus === "valid" ? "aligned" : revalidationStatus === "rejected" ? "conflict" : "insufficient",
+      primaryDirection: "LONG",
+      confirmations: [],
+      reasonCode: revalidationStatus === "valid" ? "multi_timeframe_aligned" : revalidationStatus === "rejected" ? "multi_timeframe_conflict" : "multi_timeframe_insufficient",
+      checkedAt: now,
+      digest: "e".repeat(64),
+    },
+  };
+  const signalRevalidator = {
+    revalidate: vi.fn(async () => revalidation),
+  };
+  const service = new PaperExecutionService(store, rulesProvider, futuresProvider, options.clock ?? (() => now), signalRevalidator);
+  return { service, store, rulesProvider, futuresProvider, signalRevalidator, getAccount: () => currentAccount, getSignal: () => currentSignal, getPositions: () => positions };
 }
 
 
@@ -110,6 +138,55 @@ function createSignalValidation(status: "reviewable" | "no_candidate"): SignalVa
 }
 
 describe("PAPER execution service", () => {
+  it("accepts a pending candidate only after fresh primary and higher-timeframe revalidation", async () => {
+    const h = makeHarness({ signal: { ...signal, status: "pending" } });
+
+    const accepted = await h.service.acceptSignal("user-1", signal.signalId);
+
+    expect(accepted.status).toBe("accepted");
+    expect(h.signalRevalidator.revalidate).toHaveBeenCalledOnce();
+    expect(h.signalRevalidator.revalidate).toHaveBeenCalledWith(expect.objectContaining({
+      signalId: signal.signalId,
+      status: "pending",
+    }));
+    expect(h.store.setSignalStatus).toHaveBeenCalledWith(
+      "user-1",
+      signal.signalId,
+      "accepted",
+      now,
+      expect.objectContaining({ digest: "d".repeat(64), multiTimeframeStatus: "aligned" }),
+    );
+  });
+
+  it("supersedes a candidate when fresh market evidence no longer supports its direction", async () => {
+    const h = makeHarness({
+      signal: { ...signal, status: "pending" },
+      revalidationStatus: "rejected",
+      revalidationReason: "primary_thesis_changed",
+    });
+
+    await expect(h.service.acceptSignal("user-1", signal.signalId))
+      .rejects.toBeInstanceOf(PaperSignalRevalidationError);
+
+    expect(h.getSignal().status).toBe("superseded");
+    expect(h.store.supersedeSignal).toHaveBeenCalledOnce();
+    expect(h.store.setSignalStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps a candidate pending when trusted fresh market data is unavailable", async () => {
+    const h = makeHarness({
+      signal: { ...signal, status: "pending" },
+      revalidationStatus: "inconclusive",
+    });
+
+    await expect(h.service.acceptSignal("user-1", signal.signalId))
+      .rejects.toMatchObject({ status: "inconclusive" });
+
+    expect(h.getSignal().status).toBe("pending");
+    expect(h.store.supersedeSignal).not.toHaveBeenCalled();
+    expect(h.store.setSignalStatus).not.toHaveBeenCalled();
+  });
+
   it("opens only a fresh accepted server signal and consumes it atomically", async () => {
     const h = makeHarness();
     const result = await h.service.openPosition("user-1", {
