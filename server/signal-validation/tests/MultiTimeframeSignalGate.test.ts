@@ -18,8 +18,8 @@ function createProcessed(interval: "1h" | "4h", direction: "bullish" | "bearish"
   const size = intervalMs(interval);
   const start = NOW - 100 * size;
   const closes = Array.from({ length: 100 }, (_, index) => {
-    if (direction === "bullish") return 100 + index * 0.4;
-    if (direction === "bearish") return 180 - index * 0.4;
+    if (direction === "bullish") return 100 + index * 0.4 + index * index * 0.002;
+    if (direction === "bearish") return 180 - index * 0.4 - index * index * 0.002;
     return 100;
   });
   const candles: MarketCandle[] = closes.map((close, index) => {
@@ -107,12 +107,14 @@ describe("MultiTimeframeSignalGate", () => {
   });
 
   it("blocks a candidate when either higher timeframe opposes the primary direction", () => {
-    const gate = evaluateMultiTimeframeSignalGate("LONG", [
+    const confirmations = [
       createProcessed("1h", "bullish"),
       createProcessed("4h", "bearish"),
-    ], NOW);
+    ];
+    const gate = evaluateMultiTimeframeSignalGate("LONG", confirmations, NOW);
     const result = applyMultiTimeframeSignalGate(validPrimaryValidation(), gate);
 
+    expect(gate.confirmations.map(item => item.direction)).toEqual(["LONG", "SHORT"]);
     expect(gate.status).toBe("conflict");
     expect(result.status).toBe("rejected");
     expect(result.candidate).toBeNull();
