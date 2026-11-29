@@ -1,6 +1,8 @@
 import { ADMIN_SESSION_TTL_MS, COOKIE_NAME } from "@shared/const";
 import { z } from "zod";
 import { verifyAdminCredentials } from "./_core/adminAuth";
+import { ENV } from "./_core/env";
+import { adminMfaStore } from "./adminMfaStore";
 import {
   consumeAdminAccountLoginAttempt,
   resetAdminAccountLoginAttempts,
@@ -13,7 +15,7 @@ import { TRPCError } from "@trpc/server";
 import { assertLLMConfigured, LlmConfigurationError, LlmInvocationError } from "./_core/llm";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { askTraderAssistant, TraderAssistantPipelineOutputError, traderAssistantRateLimiter } from "./traderAssistant";
 import { BinanceSpotProvider, MarketDataProviderError } from "./market-data/providers/BinanceSpotProvider";
 import { OkxSpotProvider } from "./market-data/providers/OkxSpotProvider";
@@ -137,6 +139,29 @@ export const appRouter = router({
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Неверный email или пароль." });
         }
         const email = input.email.trim().toLowerCase();
+        let mfaStatus: { configured: boolean; enabled: boolean };
+        try {
+          mfaStatus = await adminMfaStore.status();
+        } catch {
+          console.error(JSON.stringify({ event: "admin_mfa_status_unavailable", timestamp: new Date().toISOString() }));
+          throw new TRPCError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "Вход временно недоступен: хранилище MFA не отвечает.",
+          });
+        }
+        if (mfaStatus.enabled) {
+          try {
+            const challenge = await adminMfaStore.createLoginChallenge();
+            return { success: false as const, mfaRequired: true as const, challengeToken: challenge.token };
+          } catch {
+            console.error(JSON.stringify({ event: "admin_mfa_challenge_create_failed", timestamp: new Date().toISOString() }));
+            throw new TRPCError({
+              code: "SERVICE_UNAVAILABLE",
+              message: "Не удалось создать запрос второго фактора. Повторите вход.",
+            });
+          }
+        }
+
         let token: string;
         try {
           token = await sdk.createAdminSessionToken(email);
@@ -161,7 +186,49 @@ export const appRouter = router({
           maxAge: ADMIN_SESSION_TTL_MS,
         });
         console.info(JSON.stringify({ event: "admin_login_succeeded", timestamp: new Date().toISOString() }));
-        return { success: true };
+        return { success: true as const };
+      }),
+    verifyMfaLogin: publicProcedure
+      .input(z.object({
+        challengeToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
+        code: z.string().regex(/^\\d{6}$/u),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        let withinLimit: boolean;
+        try {
+          withinLimit = await consumeAdminAccountLoginAttempt();
+        } catch {
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Проверка второго фактора временно недоступна." });
+        }
+        if (!withinLimit) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток. Повторите через 15 минут." });
+        }
+
+        let accepted: boolean;
+        try {
+          accepted = await adminMfaStore.verifyLoginChallenge(input.challengeToken, input.code);
+        } catch {
+          console.error(JSON.stringify({ event: "admin_mfa_verification_unavailable", timestamp: new Date().toISOString() }));
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Хранилище второго фактора временно недоступно." });
+        }
+        if (!accepted) {
+          throw new TRPCError({ code: "UNAUTHORIZED", message: "Неверный или просроченный код подтверждения." });
+        }
+
+        let token: string;
+        try {
+          token = await sdk.createAdminSessionToken(ENV.adminEmail);
+          await resetAdminAccountLoginAttempts();
+        } catch {
+          console.error(JSON.stringify({ event: "admin_mfa_session_create_failed", timestamp: new Date().toISOString() }));
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось создать защищённую сессию. Повторите вход." });
+        }
+        ctx.res.cookie(COOKIE_NAME, token, {
+          ...getSessionCookieOptions(ctx.req),
+          maxAge: ADMIN_SESSION_TTL_MS,
+        });
+        console.info(JSON.stringify({ event: "admin_login_succeeded", mfa: true, timestamp: new Date().toISOString() }));
+        return { success: true as const };
       }),
     logout: publicProcedure.mutation(async ({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
@@ -183,6 +250,35 @@ export const appRouter = router({
         success: true,
       } as const;
     }),
+  }),
+
+  mfa: router({
+    status: adminProcedure.query(async () => {
+      try {
+        return await adminMfaStore.status();
+      } catch {
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Состояние MFA временно недоступно." });
+      }
+    }),
+    beginEnrollment: adminProcedure.mutation(async ({ ctx }) => {
+      try {
+        return await adminMfaStore.beginEnrollment(ctx.user.email ?? ENV.adminEmail);
+      } catch {
+        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подготовить настройку MFA. Проверьте конфигурацию шифрования и БД." });
+      }
+    }),
+    confirmEnrollment: adminProcedure
+      .input(z.object({ code: z.string().regex(/^\\d{6}$/u) }))
+      .mutation(async ({ input }) => {
+        try {
+          const enabled = await adminMfaStore.confirmEnrollment(input.code);
+          if (!enabled) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Код неверен или настройка MFA уже изменилась." });
+          return { success: true as const };
+        } catch (error) {
+          if (error instanceof TRPCError) throw error;
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подтвердить MFA. Повторите попытку." });
+        }
+      }),
   }),
 
   paper: router({
