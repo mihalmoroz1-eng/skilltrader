@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MarketDataSnapshot, MarketInterval } from "../../market-data/core/MarketDataTypes";
 import type { PaperSignalRecord } from "./PaperExecutionEngine";
-import { PublicSpotPaperSignalRevalidator } from "./PaperSignalRevalidator";
+import { PublicSpotPaperSignalRevalidator } from "../core/PaperSignalRevalidator";
 
 const now = Date.UTC(2027, 0, 15, 12);
 const intervalMs: Record<string, number> = {
