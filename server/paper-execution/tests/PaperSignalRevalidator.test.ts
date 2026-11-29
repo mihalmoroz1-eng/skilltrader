@@ -36,6 +36,8 @@ function buildTrendSnapshot(
       low: low.toFixed(8),
       close: trend.toFixed(8),
       volume: "100",
+      quoteVolume: (Number(trend) * 100).toFixed(8),
+      tradeCount: 100,
     };
   });
 
