@@ -7,7 +7,7 @@ import { createContext } from "./context";
 import { installRequestBodyParsers } from "./bodyParser";
 import { sameOriginMutationGuard } from "./requestSecurity";
 import { createRequestMetricsRegistry } from "./telemetry";
-import { sdk } from "./sdk";
+import { sdk, type AuthenticatedUser } from "./sdk";
 import { serveStatic, setupVite } from "./vite";
 import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
@@ -93,7 +93,7 @@ async function startServer() {
       return;
     }
 
-    let user;
+    let user: AuthenticatedUser;
     try {
       user = await sdk.authenticateRequest(req);
     } catch {
