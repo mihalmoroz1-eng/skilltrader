@@ -47,8 +47,9 @@ import { FuturesLiquidityService, FuturesLiquidityValidationError } from "./futu
 import { HistoricalOrderBookService, HistoricalOrderBookError } from "./futures-intelligence/core/HistoricalOrderBookService";
 import { DrizzleHistoricalOrderBookStore } from "./futures-intelligence/core/DrizzleHistoricalOrderBookStore";
 import { researchAgentRequestSchema } from "@shared/researchAgent";
-import { strategyFactoryRequestSchema } from "@shared/strategyFactory";
+import { strategyFactoryEvaluationRequestSchema, strategyFactoryRequestSchema } from "@shared/strategyFactory";
 import { StrategyFactoryAgent, StrategyFactoryAgentCallError, StrategyFactoryAgentOutputError } from "./strategy-factory/core/StrategyFactoryAgent";
+import { evaluateStrategyDraft, StrategyFactoryEvaluationInputError } from "./strategy-factory/core/StrategyFactoryEvaluationEngine";
 import { ResearchAgent, ResearchAgentCallError, ResearchAgentOutputError, ResearchAgentTrustGateError } from "./research-agent/core/ResearchAgent";
 import { paperAccountInitializeSchema, paperSignalActionSchema, paperOpenPositionSchema, paperClosePositionSchema } from "@shared/paperExecution";
 import { portfolioIntelligenceRequestSchema } from "@shared/portfolioIntelligence";
@@ -296,6 +297,44 @@ export const appRouter = router({
   }),
 
   strategyFactory: router({
+    evaluate: protectedProcedure
+      .input(strategyFactoryEvaluationRequestSchema)
+      .mutation(async ({ ctx, input }) => {
+        const rate = marketDataRateLimiter.consume(ctx.user.openId);
+        if (!rate.allowed) {
+          throw new TRPCError({
+            code: "TOO_MANY_REQUESTS",
+            message: `Достигнут лимит исследовательских запросов. Повторите через ${rate.retryAfterSeconds} сек.`,
+          });
+        }
+
+        try {
+          const candles = await historicalDataService.query({
+            symbol: input.execution.symbol,
+            interval: input.execution.interval,
+            startTime: input.execution.startTime,
+            endTime: input.execution.endTime,
+            limit: 50_001,
+          });
+          if (candles.length > 50_000) {
+            throw new StrategyFactoryEvaluationInputError("Strategy evaluation is limited to 50,000 historical candles");
+          }
+          return evaluateStrategyDraft(candles, input);
+        } catch (error) {
+          if (error instanceof StrategyFactoryEvaluationInputError ||
+              error instanceof BacktestInputError ||
+              error instanceof WalkForwardInputError ||
+              error instanceof StrategyBenchmarkInputError ||
+              error instanceof HistoricalDataRequestError) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+          }
+          console.error("[Strategy Factory] Evaluation failed", error instanceof Error ? error.name : "unknown");
+          throw new TRPCError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "Историческая оценка стратегии временно недоступна.",
+          });
+        }
+      }),
     propose: protectedProcedure
       .input(strategyFactoryRequestSchema)
       .mutation(async ({ ctx, input }) => {
