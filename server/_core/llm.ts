@@ -240,8 +240,7 @@ const assertApiKey = () => {
 };
 
 export function assertLLMConfigured() {
-  platformApiBase();
-  assertApiKey();
+  assertChatLLMConfigured();
 }
 
 function assertChatLLMConfigured(): void {
