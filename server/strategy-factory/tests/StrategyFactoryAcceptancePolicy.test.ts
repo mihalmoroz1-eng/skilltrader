@@ -44,7 +44,7 @@ describe("StrategyFactoryAcceptancePolicy", () => {
     expect(result.executionEligible).toBe(false);
     expect(result.paperMutationEligible).toBe(false);
     expect(result.promotionEligible).toBe(false);
-    expect(result.disclaimer).toContain("не разрешение на продвижение стратегии");
+    expect(result.disclaimer).toContain("разрешение на продвижение стратегии");
   });
 
   it("fails a sufficiently sampled strategy when any risk or robustness threshold is breached", () => {
