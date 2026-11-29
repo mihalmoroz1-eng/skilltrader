@@ -156,7 +156,7 @@ export class BinanceSpotWebSocketProvider implements MarketStreamProvider {
       reconnectAttempt += 1;
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
-        openSocket(false);
+        openSocket(true);
       }, delay);
     };
 
