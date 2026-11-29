@@ -59,6 +59,7 @@ export type PaperSignalRecord = {
   marketRunId: string;
   validationDigest: string;
   marketEvidenceDigest: string;
+  marketDataSource: string;
   symbol: string;
   interval: string;
   direction: "LONG" | "SHORT";
@@ -87,6 +88,9 @@ export type PaperPosition = {
   userOpenId: string;
   signalId: string;
   marketRunId: string;
+  marketDataSource: string;
+  executionPriceSource: string;
+  instrumentRulesSource: string;
   symbol: string;
   interval: string;
   side: "LONG" | "SHORT";
@@ -133,12 +137,19 @@ export function preparePaperPosition(input: {
   signal: PaperSignalRecord;
   instrument: PaperInstrumentRules;
   markPrice: string;
+  executionPriceSource: string;
+  instrumentRulesSource: string;
   stopPrice: string;
   targetPrice: string;
   currentOpenPositions: number;
   now: number;
 }): PaperOpenResult {
   const { account, signal, instrument } = input;
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(signal.marketDataSource) ||
+      !/^[a-z0-9][a-z0-9-]{1,39}$/.test(input.executionPriceSource) ||
+      !/^[a-z0-9][a-z0-9-]{1,39}$/.test(input.instrumentRulesSource)) {
+    throw new PaperExecutionError("PAPER provenance sources are invalid");
+  }
   if (signal.userOpenId !== input.userOpenId || signal.status !== "accepted") {
     throw new PaperExecutionError("Signal must be manually accepted by the authenticated user");
   }
@@ -204,6 +215,9 @@ export function preparePaperPosition(input: {
     userOpenId: input.userOpenId,
     signalId: signal.signalId,
     marketRunId: signal.marketRunId,
+    marketDataSource: signal.marketDataSource,
+    executionPriceSource: input.executionPriceSource,
+    instrumentRulesSource: input.instrumentRulesSource,
     symbol: signal.symbol,
     interval: signal.interval,
     side: signal.direction,
