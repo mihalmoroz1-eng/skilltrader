@@ -132,6 +132,24 @@ export class DrizzlePaperExecutionStore {
     }
 
     return db.transaction(async tx => {
+      // Lock the newest lifecycle row for this owner/symbol/interval before
+      // applying a scan. A late response from an older analysis must not revive
+      // a signal after a newer scan has already been persisted.
+      const latestRows = await tx.select().from(paperSignalReviews).where(and(
+        eq(paperSignalReviews.userOpenId, scan.userOpenId),
+        eq(paperSignalReviews.symbol, scan.symbol),
+        eq(paperSignalReviews.interval, scan.interval),
+      )).orderBy(desc(paperSignalReviews.createdAt)).limit(1).for("update");
+      const latest = latestRows[0];
+      if (latest) {
+        const latestCreatedAt = latest.createdAt.getTime();
+        if (!Number.isSafeInteger(latestCreatedAt) ||
+            latestCreatedAt >= scan.scannedAt ||
+            latest.marketRunId === scan.marketRunId) {
+          return false;
+        }
+      }
+
       if (candidate) {
         const duplicateRows = await tx.select().from(paperSignalReviews).where(and(
           eq(paperSignalReviews.userOpenId, scan.userOpenId),
@@ -208,6 +226,9 @@ export class DrizzlePaperExecutionStore {
   }
 
   async setSignalStatus(userOpenId: string, signalId: string, status: "accepted" | "dismissed", now: number): Promise<PaperSignalRecord> {
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw new PaperStateConflictError("Signal review timestamp is invalid");
+    }
     const db = await getDb();
     if (!db) throw new Error("PAPER database is unavailable");
     const result = await db.transaction(async tx => {
@@ -224,7 +245,7 @@ export class DrizzlePaperExecutionStore {
         await tx.insert(paperEvents).values({
           userOpenId, eventType: "signal_expired", entityId: signalId,
           eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "review_ttl_elapsed" }),
-          occurredAt: Math.max(0, now),
+          occurredAt: now,
         });
         return { expired: true as const };
       }
@@ -241,6 +262,9 @@ export class DrizzlePaperExecutionStore {
   }
 
   async expireSignal(userOpenId: string, signalId: string, now: number): Promise<void> {
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw new PaperStateConflictError("Signal expiry timestamp is invalid");
+    }
     const db = await getDb();
     if (!db) throw new Error("PAPER database is unavailable");
     await db.transaction(async tx => {
@@ -297,7 +321,11 @@ export class DrizzlePaperExecutionStore {
   }): Promise<PaperPosition> {
     const db = await getDb();
     if (!db) throw new Error("PAPER database is unavailable");
-    return db.transaction(async tx => {
+    if (!Number.isSafeInteger(input.now) || input.now < 0) {
+      throw new PaperStateConflictError("PAPER position timestamp is invalid");
+    }
+    try {
+      return await db.transaction(async tx => {
       const accountRows = await tx.select().from(paperAccounts).where(eq(paperAccounts.userOpenId, input.userOpenId)).limit(1).for("update");
       const account = accountRows[0];
       const signalRows = await tx.select().from(paperSignalReviews).where(and(
@@ -366,7 +394,13 @@ export class DrizzlePaperExecutionStore {
       )).limit(1);
       if (!rows[0]) throw new Error("PAPER position insert did not return a record");
       return mapPosition(rows[0]);
-    });
+      });
+    } catch (error) {
+      if (error instanceof PaperStateConflictError && /expired/i.test(error.message)) {
+        await this.expireSignal(input.userOpenId, input.signalId, input.now);
+      }
+      throw error;
+    }
   }
 
   async closePositionAtomic(input: {
@@ -448,12 +482,14 @@ export class DrizzlePaperExecutionStore {
   }
 
   async getPortfolio(userOpenId: string) {
-    const [account, positions, signals, events] = await Promise.all([
+    const [account, positions, signals] = await Promise.all([
       this.getAccount(userOpenId),
       this.listPositions(userOpenId),
       this.listSignals(userOpenId),
-      this.listSignalEvents(userOpenId),
     ]);
+    // listSignals performs the expiry sweep; read events afterwards so the
+    // expiration entries created by this request appear in the same response.
+    const events = await this.listSignalEvents(userOpenId);
     return { account, positions, signals, events };
   }
 }
