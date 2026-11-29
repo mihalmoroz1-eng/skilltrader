@@ -104,6 +104,7 @@ export default function LiveMarketDataPanel() {
     };
     const onStatus = (event: Event) => {
       const status = readEvent(event)?.status;
+      if (status === "live" && recoveryInFlight) return;
       if (status === "connecting" || status === "live" || status === "reconnecting" || status === "degraded") setStreamStatus(status);
       else if (status === "stopped") setStreamStatus("disconnected");
     };
@@ -125,7 +126,9 @@ export default function LiveMarketDataPanel() {
       if (recoveryInFlight) return;
       recoveryInFlight = true;
       void query.refetch()
-        .then(result => setStreamStatus(result.isError ? "degraded" : "live"))
+        .then(result => setStreamStatus(
+          result.isError || result.data?.quality.status !== "ready" ? "degraded" : "live",
+        ))
         .catch(() => setStreamStatus("degraded"))
         .finally(() => { recoveryInFlight = false; });
     };
