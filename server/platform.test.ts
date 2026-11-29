@@ -53,7 +53,7 @@ describe("current platform integration", () => {
     vi.stubEnv("OLLAMA_MODEL", "qwen3:8b");
     const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       id: "ollama-test", created: 1, model: "qwen3:8b",
-      choices: [{ index: 0, message: { role: "assistant", content: "{\\"ok\\":true}" }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: "local response", finish_reason: "stop" }],
     }), { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", request);
     await invokeLLM({
