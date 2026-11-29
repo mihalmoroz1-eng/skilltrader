@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { publicPlatformConfig, publicPlatformScript } from "./_core/publicConfig";
 import { getSessionCookieOptions } from "./_core/cookies";
-import { sdk } from "./_core/sdk";
+import { SDKServer, sdk } from "./_core/sdk";
+import type { AdminSessionRecord, AdminSessionStore } from "./adminSessions";
 import { invokeLLM, listLLMModels, LlmInvocationError } from "./_core/llm";
 import { generateImage } from "./_core/imageGeneration";
 import { COOKIE_NAME } from "../shared/const";
@@ -187,13 +188,23 @@ describe("current platform integration", () => {
     } as never)).rejects.toThrow("Administrator session required");
   });
 
-  it("authenticates only the configured administrator without a database", async () => {
+  it("authenticates the configured administrator with an isolated session store", async () => {
     vi.stubEnv("MANUS_PROJECT_ID", "project-test");
     vi.stubEnv("MANUS_JWT_SECRET", "unit-test-signing-key-never-deployed");
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("SKILL_TRADER_ADMIN_EMAIL", "admin@example.com");
-    const token = await sdk.createAdminSessionToken("admin@example.com");
-    const user = await sdk.authenticateRequest({
+    const sessions = new Map<string, AdminSessionRecord>();
+    const store: AdminSessionStore = {
+      async create(session) { sessions.set(session.id, session); },
+      async isActive(id, now) {
+        const session = sessions.get(id);
+        return Boolean(session && session.expiresAt > now);
+      },
+      async revoke() {},
+    };
+    const testSdk = new SDKServer(undefined, store);
+    const token = await testSdk.createAdminSessionToken("admin@example.com");
+    const user = await testSdk.authenticateRequest({
       headers: { cookie: `${COOKIE_NAME}=${token}` },
       path: "/api/trpc/traderAssistant.chat",
     } as never);
