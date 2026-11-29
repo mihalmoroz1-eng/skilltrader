@@ -267,13 +267,38 @@ export const appRouter = router({
         throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подготовить настройку MFA. Проверьте конфигурацию шифрования и БД." });
       }
     }),
-    generateRecoveryCodes: adminProcedure.mutation(async () => {
-      try {
-        return { codes: await adminMfaStore.generateRecoveryCodes() };
-      } catch {
-        throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось создать резервные коды MFA." });
-      }
-    }),
+    generateRecoveryCodes: adminProcedure
+      .input(z.object({
+        password: z.string().min(1).max(256),
+        code: z.string().regex(/^\\d{6}$/u),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        let withinLimit: boolean;
+        try {
+          withinLimit = await consumeAdminAccountLoginAttempt();
+        } catch {
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
+        }
+        if (!withinLimit) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток. Повторите через 15 минут." });
+        }
+        const passwordValid = await verifyAdminCredentials(ctx.user.email ?? ENV.adminEmail, input.password);
+        if (!passwordValid) {
+          throw new TRPCError({ code: "UNAUTHORIZED", message: "Повторная проверка владельца не пройдена." });
+        }
+        try {
+          const codeValid = await adminMfaStore.verifyAndConsumeCode(input.code);
+          if (!codeValid) {
+            throw new TRPCError({ code: "UNAUTHORIZED", message: "Повторная проверка владельца не пройдена." });
+          }
+          const codes = await adminMfaStore.generateRecoveryCodes();
+          await resetAdminAccountLoginAttempts();
+          return { codes };
+        } catch (error) {
+          if (error instanceof TRPCError) throw error;
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось обновить резервные коды MFA." });
+        }
+      }),
     confirmEnrollment: adminProcedure
       .input(z.object({ code: z.string().regex(/^\d{6}$/u) }))
       .mutation(async ({ input }) => {
@@ -287,10 +312,10 @@ export const appRouter = router({
           throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток подтверждения MFA. Повторите через 15 минут." });
         }
         try {
-          const enabled = await adminMfaStore.confirmEnrollment(input.code);
-          if (!enabled) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Код неверен или настройка MFA уже изменилась." });
+          const codes = await adminMfaStore.confirmEnrollment(input.code);
+          if (!codes) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Код неверен или настройка MFA уже изменилась." });
           await resetAdminAccountLoginAttempts();
-          return { success: true as const };
+          return { success: true as const, codes };
         } catch (error) {
           if (error instanceof TRPCError) throw error;
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось подтвердить MFA. Повторите попытку." });
