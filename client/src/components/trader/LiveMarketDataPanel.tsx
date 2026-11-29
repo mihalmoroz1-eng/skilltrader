@@ -32,6 +32,22 @@ type StreamCandle = {
   close: string; volume: string; quoteVolume: string; tradeCount: number;
 };
 type StreamStatus = "connecting" | "live" | "reconnecting" | "degraded" | "disconnected";
+const STREAM_STALE_CHECK_MS = 15_000;
+const STREAM_STALE_MIN_MS = 5 * 60_000;
+const STREAM_STALE_MAX_MS = 24 * 60 * 60_000;
+
+function marketFreshnessThreshold(interval: MarketInterval): number {
+  if (interval === "1M") return STREAM_STALE_MAX_MS;
+  const match = /^(\\d+)(m|h|d|w)$/.exec(interval);
+  if (!match) return STREAM_STALE_MIN_MS;
+  const amount = Number(match[1]);
+  const unitMs = match[2] === "m" ? 60_000
+    : match[2] === "h" ? 60 * 60_000
+      : match[2] === "d" ? 24 * 60 * 60_000
+        : 7 * 24 * 60 * 60_000;
+  return Math.min(STREAM_STALE_MAX_MS, Math.max(STREAM_STALE_MIN_MS, amount * unitMs * 5));
+}
+
 const KUCOIN_STREAM_INTERVALS = new Set<string>(["1m", "3m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "1w"]);
 
 function formatDecimal(value: string): string {
@@ -72,6 +88,8 @@ export default function LiveMarketDataPanel() {
   const [interval, setInterval] = useState<MarketInterval>("15m");
   const [streamCandles, setStreamCandles] = useState<StreamCandle[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("disconnected");
+  const [lastStreamCandleAt, setLastStreamCandleAt] = useState<number | null>(null);
+  const [marketDataStale, setMarketDataStale] = useState(false);
   const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
   const supportsStream = exchange === "binance" || exchange === "okx" || exchange === "bybit" ||
     (exchange === "kucoin" && KUCOIN_STREAM_INTERVALS.has(interval));
@@ -93,12 +111,15 @@ export default function LiveMarketDataPanel() {
 
   useEffect(() => {
     setStreamCandles([]);
+    setLastStreamCandleAt(null);
+    setMarketDataStale(false);
     if (OFFLINE_MODE || !auth.data || !supportsStream) {
       setStreamStatus("disconnected");
       return;
     }
     setStreamStatus("connecting");
     let recoveryInFlight = false;
+    let staleRecoveryStarted = false;
     const params = new URLSearchParams({ exchange, symbol, interval });
     const source = new EventSource("/api/market-stream?" + params.toString());
     const readEvent = (event: Event): Record<string, unknown> | null => {
@@ -122,6 +143,10 @@ export default function LiveMarketDataPanel() {
         merged.set(candle.openTime, candle);
         return [...merged.values()].sort((a, b) => a.openTime - b.openTime).slice(-96);
       });
+      latestStreamEventAt = Date.now();
+      setLastStreamCandleAt(latestStreamEventAt);
+      setMarketDataStale(false);
+      staleRecoveryStarted = false;
       if (!recoveryInFlight) setStreamStatus("live");
     };
     const onGap = () => {
@@ -139,7 +164,33 @@ export default function LiveMarketDataPanel() {
     source.addEventListener("candle", onCandle);
     source.addEventListener("gap", onGap);
     source.onerror = () => setStreamStatus("reconnecting");
-    return () => source.close();
+
+    // This timer measures market-event age, not SSE keepalive or provider ping/pong.
+    // The threshold is deliberately conservative for low-liquidity instruments.
+    const freshnessTimer = window.setInterval(() => {
+      if (staleRecoveryStarted || recoveryInFlight) return;
+      const lastEventAt = latestStreamEventAt;
+      if (lastEventAt === null || Date.now() - lastEventAt <= marketFreshnessThreshold(interval)) return;
+      staleRecoveryStarted = true;
+      setMarketDataStale(true);
+      setStreamStatus("degraded");
+      recoveryInFlight = true;
+      void query.refetch()
+        .catch(() => undefined)
+        .finally(() => { recoveryInFlight = false; });
+    }, STREAM_STALE_CHECK_MS);
+    let latestStreamEventAt: number | null = null;
+    const trackStreamEvent = (event: Event) => {
+      const payload = readEvent(event);
+      if (payload && typeof payload.receivedAt === "number" && Number.isSafeInteger(payload.receivedAt)) {
+        latestStreamEventAt = payload.receivedAt;
+      }
+    };
+    source.addEventListener("candle", trackStreamEvent);
+    return () => {
+      window.clearInterval(freshnessTimer);
+      source.close();
+    };
   }, [auth.data, exchange, symbol, interval, query.refetch, supportsStream]);
 
   const displayCandles = useMemo(() => {
@@ -263,10 +314,17 @@ export default function LiveMarketDataPanel() {
   const updatedAt = data
     ? new Date(data.fetchedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : null;
-  const statusText = query.error
-    ? "ОШИБКА ОБНОВЛЕНИЯ"
-    : supportsStream && streamStatus === "live"
-      ? "WEBSOCKET LIVE"
+  const lastStreamUpdateText = lastStreamCandleAt
+    ? new Date(lastStreamCandleAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : null;
+  const statusText = marketDataStale
+    ? "РЫНОЧНЫЕ ДАННЫЕ УСТАРЕЛИ"
+    : query.error
+      ? "ОШИБКА ОБНОВЛЕНИЯ"
+      : supportsStream && streamStatus === "live" && lastStreamCandleAt !== null
+        ? "WEBSOCKET LIVE"
+      : supportsStream && streamStatus === "live"
+        ? "ОЖИДАНИЕ ПЕРВОЙ СВЕЧИ"
       : supportsStream && streamStatus === "reconnecting"
         ? "ПЕРЕПОДКЛЮЧЕНИЕ"
         : data?.freshness === "cached"
@@ -307,8 +365,8 @@ export default function LiveMarketDataPanel() {
               <option value="kucoin">KuCoin Spot</option>
             </select>
           </label>
-          <StatusLine tone={query.error ? "warning" : data ? "good" : "muted"}>
-            {query.error ? <AlertTriangle size={13} /> : data ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}
+          <StatusLine tone={query.error || marketDataStale || streamStatus === "degraded" ? "warning" : data && !marketDataStale ? "good" : "muted"}>
+            {query.error || marketDataStale || streamStatus === "degraded" ? <AlertTriangle size={13} /> : data ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}
             {statusText}
           </StatusLine>
           <button
@@ -346,6 +404,12 @@ export default function LiveMarketDataPanel() {
               <span className="live-market-label">Последняя цена закрытия / последняя цена свечи</span>
               <strong>{formatDecimal(latest.close)} <small>USDT</small></strong>
               <span className="live-market-timestamp">Ответ сервера: {updatedAt} · интервал {INTERVALS.find((item) => item.value === interval)?.label}</span>
+              {supportsStream && (
+                <span className="live-market-timestamp" role="status">
+                  {lastStreamUpdateText ? `Последнее обновление потока: ${lastStreamUpdateText}` : "Ожидание первой свечи из потока"}
+                  {marketDataStale ? " · потоковые данные устарели; запрошено REST-восстановление" : ""}
+                </span>
+              )}
             </div>
             {chart && (
               <div className={`live-market-candles ${chart.rising ? "is-rising" : "is-falling"}`} aria-label={`OHLC свечной график ${symbol} ${interval}, последние ${chart.candles.length} свечей`}>
