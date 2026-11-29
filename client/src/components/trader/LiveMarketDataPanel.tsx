@@ -82,19 +82,41 @@ export default function LiveMarketDataPanel() {
   });
 
   const chart = useMemo(() => {
-    const values = query.data?.candles.map((candle) => Number(candle.close)).filter(Number.isFinite) ?? [];
-    if (values.length < 2) return null;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
+    const sourceCandles = query.data?.candles.slice(-60) ?? [];
+    const values = sourceCandles.map((candle) => ({
+      open: Number(candle.open),
+      high: Number(candle.high),
+      low: Number(candle.low),
+      close: Number(candle.close),
+    }));
+    if (values.length < 2 || values.some((candle) =>
+      !Number.isFinite(candle.open) || !Number.isFinite(candle.high) ||
+      !Number.isFinite(candle.low) || !Number.isFinite(candle.close)
+    )) return null;
+
+    const min = Math.min(...values.map((candle) => candle.low));
+    const max = Math.max(...values.map((candle) => candle.high));
     const range = max - min || Math.max(Math.abs(max) * 0.000001, 1);
-    const points = values.map((value, index) => {
-      const x = (index / (values.length - 1)) * 100;
-      const y = 92 - ((value - min) / range) * 84;
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
-    });
+    const y = (price: number) => 276 - ((price - min) / range) * 252;
+    const bodyWidth = Math.min(10, Math.max(3, (1000 / values.length) * 0.58));
+
     return {
-      path: points.map((point, index) => `${index === 0 ? "M" : "L"} ${point}`).join(" "),
-      rising: values[values.length - 1] >= values[0],
+      rising: values[values.length - 1].close >= values[0].open,
+      startPrice: sourceCandles[0].open,
+      endPrice: sourceCandles[sourceCandles.length - 1].close,
+      candles: values.map((candle, index) => {
+        const openY = y(candle.open);
+        const closeY = y(candle.close);
+        return {
+          x: ((index + 0.5) / values.length) * 1000,
+          highY: y(candle.high),
+          lowY: y(candle.low),
+          bodyY: Math.min(openY, closeY),
+          bodyHeight: Math.max(2, Math.abs(openY - closeY)),
+          bodyWidth,
+          rising: candle.close >= candle.open,
+        };
+      }),
     };
   }, [query.data]);
 
@@ -253,13 +275,29 @@ export default function LiveMarketDataPanel() {
               <span className="live-market-timestamp">Ответ сервера: {updatedAt} · интервал {INTERVALS.find((item) => item.value === interval)?.label}</span>
             </div>
             {chart && (
-              <div className={`live-market-sparkline ${chart.rising ? "is-rising" : "is-falling"}`} aria-label={`Линия цен закрытия последних 96 свечей ${symbol} ${interval}`}>
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img">
-                  <path d={chart.path} className="live-market-sparkline-line" />
+              <div className={`live-market-candles ${chart.rising ? "is-rising" : "is-falling"}`} aria-label={`OHLC свечной график ${symbol} ${interval}, последние ${chart.candles.length} свечей`}>
+                <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img">
+                  <title>{symbol} · {INTERVALS.find((item) => item.value === interval)?.label} · OHLC</title>
+                  {[30, 95, 160, 225].map((level) => (
+                    <line key={level} x1="0" x2="1000" y1={level} y2={level} className="live-market-candle-grid" />
+                  ))}
+                  {chart.candles.map((candle, index) => (
+                    <g key={index} className={candle.rising ? "is-up" : "is-down"}>
+                      <line x1={candle.x} x2={candle.x} y1={candle.highY} y2={candle.lowY} className="live-market-candle-wick" />
+                      <rect
+                        x={candle.x - candle.bodyWidth / 2}
+                        y={candle.bodyY}
+                        width={candle.bodyWidth}
+                        height={candle.bodyHeight}
+                        rx="1"
+                        className="live-market-candle-body"
+                      />
+                    </g>
+                  ))}
                 </svg>
-                <div className="live-market-sparkline-caption">
-                  <span>{formatDecimal(data.candles[0].close)}</span>
-                  <span>{formatDecimal(latest.close)}</span>
+                <div className="live-market-candles-caption">
+                  <span>{formatDecimal(chart.startPrice)}</span>
+                  <span>{formatDecimal(chart.endPrice)}</span>
                 </div>
               </div>
             )}
