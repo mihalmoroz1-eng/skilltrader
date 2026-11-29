@@ -245,7 +245,20 @@ export class DrizzlePaperExecutionStore {
 
       const createdAt = row.createdAtMs;
       const expiresAt = row.expiresAtMs;
-      if (!Number.isSafeInteger(now) || now < createdAt || !Number.isSafeInteger(expiresAt) || now >= expiresAt) {
+      if (!Number.isSafeInteger(createdAt) || createdAt < 0 ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt) {
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.insert(paperEvents).values({
+          userOpenId, eventType: "signal_expired", entityId: signalId,
+          eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "invalid_stored_expiry" }),
+          occurredAt: now,
+        });
+        return { expired: true as const };
+      }
+      if (now < createdAt) {
+        throw new PaperStateConflictError("Server clock precedes signal creation time");
+      }
+      if (now >= expiresAt) {
         await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
         await tx.insert(paperEvents).values({
           userOpenId, eventType: "signal_expired", entityId: signalId,
@@ -281,11 +294,19 @@ export class DrizzlePaperExecutionStore {
       if (!row || (row.status !== "pending" && row.status !== "accepted")) return;
       const createdAt = row.createdAtMs;
       const expiresAt = row.expiresAtMs;
-      if (now < createdAt || now < expiresAt) return;
+      if (Number.isSafeInteger(createdAt) && createdAt >= 0 &&
+          Number.isSafeInteger(expiresAt) && expiresAt > createdAt &&
+          (now < createdAt || now < expiresAt)) return;
       await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
       await tx.insert(paperEvents).values({
         userOpenId, eventType: "signal_expired", entityId: signalId,
-        eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "review_ttl_elapsed" }),
+        eventPayload: JSON.stringify({
+          previousStatus: row.status,
+          expiresAt,
+          reason: Number.isSafeInteger(createdAt) && Number.isSafeInteger(expiresAt) && expiresAt > createdAt
+            ? "review_ttl_elapsed"
+            : "invalid_stored_expiry",
+        }),
         occurredAt: now,
       });
     });
