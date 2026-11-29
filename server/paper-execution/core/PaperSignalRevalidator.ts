@@ -55,7 +55,7 @@ export interface PaperSignalMarketDataProvider {
   getCandles(
     source: PaperSignalMarketDataSource,
     symbol: string,
-    interval: string,
+    interval: MarketInterval,
     limit?: number,
   ): Promise<MarketDataSnapshot>;
 }
