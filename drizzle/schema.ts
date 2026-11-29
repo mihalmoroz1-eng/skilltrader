@@ -148,7 +148,7 @@ export const paperPositions = mysqlTable("paper_positions", {
 export const paperEvents = mysqlTable("paper_events", {
   id: bigint("id", { mode: "number", unsigned: true }).autoincrement().primaryKey(),
   userOpenId: varchar("userOpenId", { length: 64 }).notNull(),
-  eventType: mysqlEnum("eventType", ["account_initialized", "signal_recorded", "signal_accepted", "signal_dismissed", "signal_expired", "signal_superseded", "position_opened", "position_closed"]).notNull(),
+  eventType: mysqlEnum("eventType", ["account_initialized", "signal_recorded", "signal_accepted", "signal_dismissed", "signal_consumed", "signal_expired", "signal_superseded", "position_opened", "position_closed"]).notNull(),
   entityId: varchar("entityId", { length: 64 }),
   eventPayload: text("eventPayload").notNull(),
   occurredAt: bigint("occurredAt", { mode: "number" }).notNull(),
