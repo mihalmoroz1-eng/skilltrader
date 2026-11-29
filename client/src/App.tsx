@@ -82,7 +82,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
           <div className="space-y-2 text-center">
             <div className="text-xs font-semibold tracking-[0.3em] text-primary">SKILL TRADER AI MAX</div>
             <h1 className="text-2xl font-semibold">Подтверждение входа</h1>
-            <p className="text-sm text-muted-foreground">Введите шестизначный код из приложения-аутентификатора</p>
+            <p className="text-sm text-muted-foreground">Введите код приложения-аутентификатора или резервный код</p>
           </div>
           <label className="block space-y-2 text-sm">
             <span>Одноразовый код</span>
@@ -90,16 +90,16 @@ function AuthGate({ children }: { children: React.ReactNode }) {
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
+              pattern="(?:[0-9]{6}|[A-Fa-f0-9]{32})"
+              maxLength={32}
               required
               value={totpCode}
-              onChange={event => setTotpCode(event.target.value.replace(/\D/gu, "").slice(0, 6))}
+              onChange={event => setTotpCode(event.target.value.replace(/[^A-Fa-f0-9]/giu, "").slice(0, 32).toUpperCase())}
               className="w-full rounded-md border border-input bg-background px-3 py-3 text-center text-2xl tracking-[0.5em] outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
           {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-          <button type="submit" disabled={verifyMfa.isPending || totpCode.length !== 6} className="w-full rounded-md bg-primary px-4 py-2.5 font-medium text-primary-foreground disabled:opacity-50">
+          <button type="submit" disabled={verifyMfa.isPending || (totpCode.length !== 6 && totpCode.length !== 32)} className="w-full rounded-md bg-primary px-4 py-2.5 font-medium text-primary-foreground disabled:opacity-50">
             {verifyMfa.isPending ? "Проверка…" : "Подтвердить"}
           </button>
           <button
@@ -143,6 +143,7 @@ function MfaSetupPanel() {
   const [setup, setSetup] = useState<{ secret: string; provisioningUri: string } | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const status = trpc.mfa.status.useQuery(undefined, { retry: false });
   const begin = trpc.mfa.beginEnrollment.useMutation({
     onSuccess: result => { setSetup(result); setError(""); },
@@ -157,6 +158,10 @@ function MfaSetupPanel() {
     },
     onError: mutationError => setError(mutationError.message),
   });
+  const recovery = trpc.mfa.generateRecoveryCodes.useMutation({
+    onSuccess: result => { setRecoveryCodes(result.codes); setError(""); },
+    onError: mutationError => setError(mutationError.message),
+  });
 
   if (status.isLoading || status.isError) return null;
 
@@ -167,7 +172,26 @@ function MfaSetupPanel() {
       </summary>
       <div className="mt-3 space-y-3 text-sm">
         {status.data.enabled ? (
-          <p className="text-emerald-500">Второй фактор включён. При следующем входе потребуется одноразовый код.</p>
+          <>
+            <p className="text-emerald-500">Второй фактор включён. При следующем входе потребуется одноразовый код или резервный код.</p>
+            <p className="text-xs text-muted-foreground">Резервные коды позволяют войти, если приложение-аутентификатор недоступно. Новая генерация заменит предыдущий набор.</p>
+            <button
+              type="button"
+              onClick={() => { setRecoveryCodes(null); recovery.mutate(); }}
+              disabled={recovery.isPending}
+              className="w-full rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50"
+            >
+              {recovery.isPending ? "Генерация…" : "Создать новые резервные коды"}
+            </button>
+            {recoveryCodes && (
+              <div className="space-y-2 rounded-md border border-border p-2">
+                <p className="text-xs font-semibold text-destructive">Сохраните коды сейчас. Повторно они не будут показаны.</p>
+                <div className="grid grid-cols-2 gap-1">
+                  {recoveryCodes.map(item => <code key={item} className="rounded bg-muted p-1 text-center text-xs">{item}</code>)}
+                </div>
+              </div>
+            )}
+          </>
         ) : !setup ? (
           <>
             <p className="text-muted-foreground">Подключите приложение-аутентификатор. После подтверждения вход будет требовать пароль и TOTP-код.</p>
@@ -205,7 +229,7 @@ function MfaSetupPanel() {
                   maxLength={6}
                   required
                   value={code}
-                  onChange={event => setCode(event.target.value.replace(/\D/gu, "").slice(0, 6))}
+                  onChange={event => setCode(event.target.value.replace(/[^A-Fa-f0-9]/giu, "").slice(0, 32).toUpperCase())}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-center text-lg tracking-[0.4em]"
                 />
               </label>
