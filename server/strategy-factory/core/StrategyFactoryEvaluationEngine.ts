@@ -360,6 +360,7 @@ function strategyMinimumHistory(
     case "breakout":
       return (effective.breakoutLookbackPeriod ?? 0) + 2;
   }
+  throw new StrategyFactoryEvaluationInputError("Unsupported strategy template for sensitivity analysis");
 }
 
 function calculateParameterSensitivity(
@@ -375,7 +376,7 @@ function calculateParameterSensitivity(
   const evaluationCandles = candles.slice(candles.length - requiredCandles);
   const methodology = [
     "Uses a fixed, bounded set of neighboring parameter perturbations for the selected built-in strategy template.",
-    "Every parameter variant is scored only on the same chronological out-of-sample validation windows used by Walk-Forward; training candles are retained for indicator warm-up only.",
+    "Every parameter variant is scored only on the same chronological out-of-sample validation windows used by Walk-Forward; training candles warm up indicators and provide only the last completed-candle signal that may be filled at the first validation candle open.",
     "Each fold starts with a fresh virtual account. No parameter is fitted, optimized, ranked or automatically selected.",
     "Only variants whose required warm-up fits inside the owner-supplied training window are included.",
     "This is parameter sensitivity research, not a hyperparameter search or a promotion gate.",
