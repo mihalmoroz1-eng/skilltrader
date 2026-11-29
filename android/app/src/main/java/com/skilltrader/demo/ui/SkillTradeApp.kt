@@ -144,6 +144,8 @@ fun SkillTradeApp(
                                     if (selectedTab != tab &&
                                         selectedTab != AppTab.PAPER &&
                                         tab != AppTab.PAPER &&
+                                        selectedTab != AppTab.PRIVACY &&
+                                        tab != AppTab.PRIVACY &&
                                         activity != null && adsReady && consent.canRequestAds
                                     ) {
                                         adsManager.showInterstitial(activity)

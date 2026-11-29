@@ -14,9 +14,7 @@
     "db:migrate": "drizzle-kit migrate",
     "dev:static": "vite --host 0.0.0.0 --port ${PORT:-3000} --strictPort",
     "build:static": "vite build",
-    "build:android-demo": "vite build --mode android-demo",
-    "android:sync": "pnpm run build:android-demo && cap sync android",
-    "android:debug": "pnpm run android:sync && cd android && ./gradlew assembleDebug"
+    "build:android-demo": "vite build --mode android-demo"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1164.0",
