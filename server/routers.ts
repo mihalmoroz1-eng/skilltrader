@@ -443,7 +443,7 @@ export const appRouter = router({
           });
         }
         try {
-          const snapshot = await marketDataServices[input.exchange].getCandles(input.symbol, input.interval, input.limit);
+          const snapshot = await marketDataService.getCandles(input.symbol, input.interval, input.limit);
           const processed = processMarketData(snapshot);
           const futures = await futuresLiquidityService.analyze(input.symbol, 100);
           return await researchAgent.analyze(processed, futures);
@@ -906,7 +906,7 @@ export const appRouter = router({
         }
 
         try {
-          const snapshot = await marketDataService.getCandles(input.symbol, input.interval, input.limit);
+          const snapshot = await marketDataServices[input.exchange].getCandles(input.symbol, input.interval, input.limit);
           const processed = processMarketData(snapshot);
           const analysis = await marketIntelligenceOrchestrator.analyze(processed, {
             includeBullBearDebate: input.includeBullBearDebate,
