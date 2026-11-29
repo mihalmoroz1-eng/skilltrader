@@ -22,27 +22,28 @@ const snapshot: FuturesRawSnapshot = {
 class MemoryStore implements HistoricalOrderBookStore {
   rows: HistoricalOrderBookSnapshotRecord[] = [];
   async upsert(record: HistoricalOrderBookSnapshotRecord) {
-    const index = this.rows.findIndex(row => row.symbol === record.symbol &&
+    const index = this.rows.findIndex(row => row.source === record.source && row.symbol === record.symbol &&
       row.observedAt === record.observedAt && row.lastUpdateId === record.lastUpdateId);
     if (index >= 0) this.rows[index] = record;
     else this.rows.push(record);
   }
-  async list(symbol: string, startTime: number, endTime: number, limit: number) {
-    return this.rows.filter(row => row.symbol === symbol && row.observedAt >= startTime &&
+  async list(symbol: string, source: string, startTime: number, endTime: number, limit: number) {
+    return this.rows.filter(row => row.symbol === symbol && row.source === source && row.observedAt >= startTime &&
       row.observedAt <= endTime).sort((a, b) => a.observedAt - b.observedAt).slice(0, limit);
   }
-  async latestAtOrBefore(symbol: string, timestamp: number) {
-    return this.rows.filter(row => row.symbol === symbol && row.observedAt <= timestamp)
+  async latestAtOrBefore(symbol: string, source: string, timestamp: number) {
+    return this.rows.filter(row => row.symbol === symbol && row.source === source && row.observedAt <= timestamp)
       .sort((a, b) => b.observedAt - a.observedAt)[0] ?? null;
   }
 }
-function fixture(options: { fetchedAt?: number; observedAt?: number; raw?: FuturesRawSnapshot } = {}) {
-  const raw = options.raw ?? { ...snapshot, fetchedAt: options.fetchedAt ?? BASE_TIME };
+function fixture(options: { fetchedAt?: number; observedAt?: number; raw?: FuturesRawSnapshot; providerId?: string; store?: MemoryStore } = {}) {
+  const providerId = options.providerId ?? "binance-usdm-futures";
+  const raw = options.raw ?? { ...snapshot, source: providerId, fetchedAt: options.fetchedAt ?? BASE_TIME };
   const provider: FuturesMarketProvider = {
-    id: "binance-usdm-futures",
+    id: providerId,
     fetchSnapshot: vi.fn(async () => raw),
   };
-  const store = new MemoryStore();
+  const store = options.store ?? new MemoryStore();
   const liquidity = new FuturesLiquidityService(provider, () => options.observedAt ?? raw.fetchedAt);
   const service = new HistoricalOrderBookService(
     provider, liquidity, store, () => options.observedAt ?? raw.fetchedAt,
@@ -65,16 +66,32 @@ describe("Historical Order Book Intelligence", () => {
     expect(result.exchangeOrderSent).toBe(false);
   });
 
+  it("keeps same-timestamp snapshots isolated by provider source", async () => {
+    const store = new MemoryStore();
+    const binance = fixture({ observedAt: BASE_TIME + 25, store });
+    const okxRaw: FuturesRawSnapshot = { ...snapshot, source: "okx-usdm-swap" };
+    const okx = fixture({ observedAt: BASE_TIME + 25, raw: okxRaw, providerId: "okx-usdm-swap", store });
+    await binance.service.capture("BTCUSDT");
+    await okx.service.capture("BTCUSDT");
+    expect(store.rows).toHaveLength(2);
+    const binanceHistory = await binance.service.history("BTCUSDT", BASE_TIME, BASE_TIME + 1_000);
+    const okxHistory = await okx.service.history("BTCUSDT", BASE_TIME, BASE_TIME + 1_000);
+    expect(binanceHistory.snapshots.map(row => row.source)).toEqual(["binance-usdm-futures"]);
+    expect(okxHistory.snapshots.map(row => row.source)).toEqual(["okx-usdm-swap"]);
+  });
+
   it("rejects stale snapshots and does not persist them", async () => {
     const { service, store } = fixture({ observedAt: BASE_TIME + 30_001 });
     await expect(service.capture("BTCUSDT")).rejects.toThrow(/stale/);
     expect(store.rows).toHaveLength(0);
   });
 
-  it("rejects provider symbol mismatch and malformed order books", async () => {
+  it("rejects provider source mismatch and malformed order books", async () => {
     const wrongSymbol = { ...snapshot, symbol: "ETHUSDT" };
     const wrong = fixture({ raw: wrongSymbol });
     await expect(wrong.service.capture("BTCUSDT")).rejects.toThrow();
+    const wrongSource = fixture({ raw: { ...snapshot, source: "okx-usdm-swap" } });
+    await expect(wrongSource.service.capture("BTCUSDT")).rejects.toThrow(/identity/);
     const crossed = {
       ...snapshot,
       orderBook: { ...snapshot.orderBook, bids: [{ price: "101", quantity: "1" }] },
