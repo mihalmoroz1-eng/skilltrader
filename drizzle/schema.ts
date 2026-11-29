@@ -213,3 +213,51 @@ export const adminMfaRecoveryCodes = mysqlTable("admin_mfa_recovery_codes", {
 }, table => ({
   ownerUsageIndex: index("admin_mfa_recovery_codes_owner_usage_idx").on(table.ownerId, table.usedAt),
 }));
+
+
+/** Owner-controlled, provenance-bearing memory available to explicitly scoped AI agents. */
+export const agentMemoryEntries = mysqlTable("agent_memory_entries", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  ownerOpenId: varchar("ownerOpenId", { length: 64 }).notNull(),
+  agentId: varchar("agentId", { length: 32 }),
+  memoryType: mysqlEnum("memoryType", ["fact", "decision", "lesson", "project_preference"]).notNull(),
+  content: mediumtext("content").notNull(),
+  sourceType: mysqlEnum("sourceType", ["owner_note", "agent_mission", "code_review", "market_analysis"]).notNull(),
+  sourceDigest: varchar("sourceDigest", { length: 64 }).notNull(),
+  confidenceBps: int("confidenceBps", { unsigned: true }).notNull(),
+  ownerApproved: int("ownerApproved", { unsigned: true }).default(1).notNull(),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+  expiresAt: bigint("expiresAt", { mode: "number", unsigned: true }),
+  archivedAt: bigint("archivedAt", { mode: "number", unsigned: true }),
+}, table => ({
+  ownerCreatedIndex: index("agent_memory_owner_created_idx").on(table.ownerOpenId, table.createdAt),
+  ownerAgentIndex: index("agent_memory_owner_agent_idx").on(table.ownerOpenId, table.agentId),
+  sourceDigestIndex: index("agent_memory_source_digest_idx").on(table.sourceDigest),
+}));
+
+/** Append-only execution ledger for completed AI agent missions. */
+export const agentMissions = mysqlTable("agent_missions", {
+  missionId: varchar("missionId", { length: 36 }).primaryKey(),
+  runId: varchar("runId", { length: 36 }).notNull(),
+  ownerOpenId: varchar("ownerOpenId", { length: 64 }).notNull(),
+  agentId: varchar("agentId", { length: 32 }).notNull(),
+  status: mysqlEnum("status", ["queued", "running", "completed", "rejected", "failed", "cancelled"]).notNull(),
+  attemptCount: int("attemptCount", { unsigned: true }).notNull(),
+  attemptBudget: int("attemptBudget", { unsigned: true }).notNull(),
+  createdAt: bigint("createdAt", { mode: "number", unsigned: true }).notNull(),
+  updatedAt: bigint("updatedAt", { mode: "number", unsigned: true }).notNull(),
+  startedAt: bigint("startedAt", { mode: "number", unsigned: true }),
+  finishedAt: bigint("finishedAt", { mode: "number", unsigned: true }),
+  promptVersion: varchar("promptVersion", { length: 80 }).notNull(),
+  sourceDigest: varchar("sourceDigest", { length: 64 }).notNull(),
+  model: varchar("model", { length: 120 }),
+  resultDigest: varchar("resultDigest", { length: 64 }),
+  failureCode: mysqlEnum("failureCode", [
+    "input_rejected", "model_call_failed", "invalid_model_output",
+    "call_budget_exhausted", "deadline_exceeded", "cancelled_by_owner",
+  ]),
+}, table => ({
+  ownerCreatedIndex: index("agent_missions_owner_created_idx").on(table.ownerOpenId, table.createdAt),
+  runIndex: index("agent_missions_run_idx").on(table.runId),
+  agentStatusIndex: index("agent_missions_agent_status_idx").on(table.agentId, table.status),
+}));
