@@ -88,8 +88,8 @@ class SkillTradePersistenceInstrumentedTest {
             paperRepository.initializeAccount()
 
             paperRepository.openDemoPosition("BTCUSDT", "0.0148")
-            paperRepository.openDemoPosition("ETHUSDT", "0.284")
-            paperRepository.openDemoPosition("SOLUSDT", "6.73")
+            paperRepository.openDemoPosition("ETHUSDT", "0.2835")
+            paperRepository.openDemoPosition("SOLUSDT", "6.71")
 
             var rejected = false
             try {
@@ -100,7 +100,7 @@ class SkillTradePersistenceInstrumentedTest {
 
             assertTrue("Aggregate open exposure above 30% must be rejected.", rejected)
             assertEquals(3, database.paperDao().findOpenPositions().size)
-            assertEquals("7001.13", database.paperDao().findAccount()?.cashBalance)
+            assertEquals("7005.86", database.paperDao().findAccount()?.cashBalance)
         } finally {
             database.close()
         }
