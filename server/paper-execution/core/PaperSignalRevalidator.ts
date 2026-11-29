@@ -241,14 +241,59 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
 
     try {
       const primarySnapshot = await this.marketData.getCandles(signal.symbol, interval, 100);
+      const primaryCheckedAt = this.now();
+      if (!Number.isSafeInteger(primaryCheckedAt) || primaryCheckedAt < requestStartedAt || primaryCheckedAt < 0) {
+        return result("inconclusive", "market_data_unavailable", requestStartedAt, {
+          confirmationIntervals,
+        });
+      }
+      if (primaryCheckedAt >= signal.expiresAt) {
+        return result("rejected", "signal_expired", primaryCheckedAt, { confirmationIntervals });
+      }
+
+      const initialPrimary = inspectProcessedSnapshot(
+        primarySnapshot,
+        signal.symbol,
+        interval,
+        primaryCheckedAt,
+      );
+      if (!initialPrimary) {
+        return result("inconclusive", "primary_data_untrusted", primaryCheckedAt, {
+          confirmationIntervals,
+        });
+      }
+      const initialEvidence = readPrimaryEvidence(initialPrimary);
+      if (!initialEvidence) {
+        return result("inconclusive", "primary_data_untrusted", primaryCheckedAt, {
+          confirmationIntervals,
+          evidence: initialPrimary.quality,
+        });
+      }
+      if (initialEvidence.riskBlocked) {
+        return result("rejected", "risk_gate_blocked", primaryCheckedAt, {
+          primaryDirection: initialEvidence.direction,
+          confirmationIntervals,
+          evidence: initialEvidence,
+        });
+      }
+      if (initialEvidence.direction !== signal.direction ||
+          signal.thesisCodes.length < 3 ||
+          initialEvidence.evidenceCodes.some(code => !signal.thesisCodes.includes(code))) {
+        return result("rejected", "primary_thesis_changed", primaryCheckedAt, {
+          primaryDirection: initialEvidence.direction,
+          confirmationIntervals,
+          evidence: initialEvidence,
+        });
+      }
+
       const confirmationSnapshots = await Promise.all(
         confirmationIntervals.map(item => this.marketData.getCandles(signal.symbol, item, 100)),
       );
-      // Capture the validation clock only after all provider responses arrive:
-      // live fetchedAt timestamps are naturally later than request start.
+      // Validate every snapshot against a timestamp captured after all network
+      // responses; otherwise a slow confirmation request could reuse stale data.
       const checkedAt = this.now();
-      if (!Number.isSafeInteger(checkedAt) || checkedAt < requestStartedAt || checkedAt < 0) {
-        return result("inconclusive", "market_data_unavailable", requestStartedAt, {
+      if (!Number.isSafeInteger(checkedAt) || checkedAt < primaryCheckedAt || checkedAt < 0) {
+        return result("inconclusive", "market_data_unavailable", primaryCheckedAt, {
           confirmationIntervals,
         });
       }
@@ -256,33 +301,38 @@ export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator 
         return result("rejected", "signal_expired", checkedAt, { confirmationIntervals });
       }
 
-      const primaryProcessed = inspectProcessedSnapshot(primarySnapshot, signal.symbol, interval, checkedAt);
+      const primaryProcessed = inspectProcessedSnapshot(
+        primarySnapshot,
+        signal.symbol,
+        interval,
+        checkedAt,
+      );
       if (!primaryProcessed) {
-        return result("inconclusive", "primary_data_untrusted", checkedAt, { confirmationIntervals });
-      }
-
-      const primaryEvidence = readPrimaryEvidence(primaryProcessed);
-      if (!primaryEvidence) {
         return result("inconclusive", "primary_data_untrusted", checkedAt, {
           confirmationIntervals,
-          evidence: primaryProcessed.quality,
         });
       }
-      if (primaryEvidence.riskBlocked) {
-        return result("rejected", "risk_gate_blocked", checkedAt, {
-          primaryDirection: primaryEvidence.direction,
-          confirmationIntervals,
-          evidence: primaryEvidence,
-        });
-      }
-      if (primaryEvidence.direction !== signal.direction ||
+      const primaryEvidence = readPrimaryEvidence(primaryProcessed);
+      if (!primaryEvidence || primaryEvidence.riskBlocked ||
+          primaryEvidence.direction !== signal.direction ||
           signal.thesisCodes.length < 3 ||
           primaryEvidence.evidenceCodes.some(code => !signal.thesisCodes.includes(code))) {
-        return result("rejected", "primary_thesis_changed", checkedAt, {
-          primaryDirection: primaryEvidence.direction,
-          confirmationIntervals,
-          evidence: primaryEvidence,
-        });
+        return result(
+          primaryEvidence?.riskBlocked || primaryEvidence?.direction !== signal.direction
+            ? "rejected"
+            : "inconclusive",
+          primaryEvidence?.riskBlocked
+            ? "risk_gate_blocked"
+            : primaryEvidence?.direction !== signal.direction
+              ? "primary_thesis_changed"
+              : "primary_data_untrusted",
+          checkedAt,
+          {
+            primaryDirection: primaryEvidence?.direction ?? "INSUFFICIENT",
+            confirmationIntervals,
+            evidence: primaryProcessed.quality,
+          },
+        );
       }
 
       const confirmationProcessed = confirmationSnapshots.map((snapshot, index) =>
