@@ -21,5 +21,5 @@ export const ENV = {
   get forgeApiKey() { return process.env.MANUS_API_KEY ?? ""; },
   get llmProvider() { return process.env.LLM_PROVIDER === "manus" ? "manus" : "ollama"; },
   get ollamaApiUrl() { return process.env.OLLAMA_API_URL ?? "http://127.0.0.1:11434/v1"; },
-  get ollamaModel() { return process.env.OLLAMA_MODEL ?? ""; },
+  get ollamaModel() { return process.env.OLLAMA_MODEL?.trim() || "deepseek-r1:8b"; },
 };
