@@ -21,6 +21,18 @@ import {
 } from "@shared/marketIntelligence";
 import { TRADER_ASSISTANT_MODEL } from "@shared/traderAssistant";
 import {
+  AI_AGENT_REGISTRY,
+  createMarketIntelligenceCallPlan,
+  type MarketIntelligenceAgentId,
+} from "@shared/agentRegistry";
+import {
+  createAgentMission,
+  recordAgentMissionAttempt,
+  transitionAgentMission,
+  type AgentMission,
+  type AgentMissionFailureCode,
+} from "@shared/agentMissions";
+import {
   invokeLLM,
   type InvokeParams,
   type InvokeResult,
@@ -32,10 +44,8 @@ import type { ProcessedMarketData } from "../../market-data/core/MarketDataProce
 const MAX_DATA_AGE_MS = 30_000;
 const MIN_CLOSED_CANDLES = 50;
 const MAX_CONTEXT_CANDLES = 8;
-const AGENT_TIMEOUT_MS = 20_000;
-const AGENT_MAX_COMPLETION_TOKENS = 180;
 
-type AgentId = "market" | "strategy" | "risk" | "bull" | "bear" | "critic";
+type AgentId = MarketIntelligenceAgentId;
 type AgentCall = (params: InvokeParams) => Promise<InvokeResult>;
 
 export class MarketIntelligenceTrustGateError extends Error {
@@ -480,94 +490,150 @@ function buildMessages(systemPrompt: string, facts: AnalysisFacts): Message[] {
   ];
 }
 
+function startAgentMission(agentId: AgentId, facts: AnalysisFacts): AgentMission {
+  const definition = AI_AGENT_REGISTRY[agentId];
+  const timestamp = Date.now();
+  const queued = createAgentMission({
+    missionId: randomUUID(),
+    agentId,
+    createdAt: timestamp,
+    sourceDigest: sha256(facts),
+    promptVersion: definition.promptVersion,
+  });
+  const running = transitionAgentMission(queued, "running", timestamp);
+  return recordAgentMissionAttempt(running, timestamp);
+}
+
+function completeAgentMission(
+  mission: AgentMission,
+  output: unknown,
+  model: string,
+): AgentMission {
+  return transitionAgentMission(
+    mission,
+    "completed",
+    Math.max(Date.now(), mission.updatedAt),
+    { model, resultDigest: sha256(output) },
+  );
+}
+
+function failAgentMission(mission: AgentMission, error: unknown): AgentMission {
+  const failureCode: AgentMissionFailureCode =
+    error instanceof MarketIntelligenceAgentOutputError
+      ? "invalid_model_output"
+      : "model_call_failed";
+  return transitionAgentMission(
+    mission,
+    "failed",
+    Math.max(Date.now(), mission.updatedAt),
+    { failureCode },
+  );
+}
+
 async function invokeAgent(
   agent: Exclude<AgentId, "critic">,
   systemPrompt: string,
   facts: AnalysisFacts,
   responseFormat: ResponseFormat,
   modelCall: AgentCall,
-): Promise<{ output: MarketAgentOutput | StrategyAgentOutput | RiskAgentOutput | BullCaseAgentOutput | BearCaseAgentOutput; model: string }> {
-  let response: InvokeResult;
+): Promise<{
+  output: MarketAgentOutput | StrategyAgentOutput | RiskAgentOutput | BullCaseAgentOutput | BearCaseAgentOutput;
+  model: string;
+  mission: AgentMission;
+}> {
+  const definition = AI_AGENT_REGISTRY[agent];
+  let mission = startAgentMission(agent, facts);
+
   try {
-    response = await modelCall({
+    const response = await modelCall({
       model: TRADER_ASSISTANT_MODEL,
       messages: buildMessages(systemPrompt, facts),
-      maxCompletionTokens: AGENT_MAX_COMPLETION_TOKENS,
-      timeoutMs: AGENT_TIMEOUT_MS,
-      maxRetries: 0,
+      maxCompletionTokens: definition.maxCompletionTokens,
+      timeoutMs: definition.timeoutMs,
+      maxRetries: definition.maxRetries,
       reasoning: { effort: "low" },
       responseFormat,
-      toolChoice: "none",
+      toolChoice: definition.toolsAllowed ? "auto" : "none",
     });
+    const model = response.model || TRADER_ASSISTANT_MODEL;
+
+    const complete = (output: MarketAgentOutput | StrategyAgentOutput | RiskAgentOutput | BullCaseAgentOutput | BearCaseAgentOutput) => {
+      mission = completeAgentMission(mission, output, model);
+      return { output, model, mission };
+    };
+
+    if (agent === "bull" || agent === "bear") {
+      const isBull = agent === "bull";
+      const allowedCodes: readonly string[] = isBull ? BULL_CASE_EVIDENCE_CODES : BEAR_CASE_EVIDENCE_CODES;
+      const output = isBull
+        ? parseOutput(response, bullCaseAgentOutputSchema, agent)
+        : parseOutput(response, bearCaseAgentOutputSchema, agent);
+      const evidenceCodes = output.evidenceCodes;
+      const hasDuplicates = new Set(evidenceCodes).size !== evidenceCodes.length;
+      const unsupportedEvidence = evidenceCodes.some(code =>
+        !allowedCodes.includes(code) || !facts.availableEvidenceCodes.includes(code),
+      );
+      const invalidStrength =
+        (output.strength === "insufficient" && evidenceCodes.length !== 0) ||
+        (output.strength !== "insufficient" && evidenceCodes.length === 0) ||
+        (output.strength === "strong" && evidenceCodes.length < 2);
+      if (hasDuplicates || unsupportedEvidence || invalidStrength) {
+        throw new MarketIntelligenceAgentOutputError(agent);
+      }
+      return complete(output);
+    }
+
+    if (agent === "market") {
+      const output = parseOutput(response, marketAgentOutputSchema, agent);
+      if (
+        output.evidenceCodes.length === 0 ||
+        output.evidenceCodes.some((code) => !facts.availableEvidenceCodes.includes(code)) ||
+        (output.regime === "uptrend" && !output.evidenceCodes.includes("trend_structure_up")) ||
+        (output.regime === "downtrend" && !output.evidenceCodes.includes("trend_structure_down")) ||
+        (output.momentum === "positive" && !output.evidenceCodes.includes("macd_histogram_positive")) ||
+        (output.momentum === "negative" && !output.evidenceCodes.includes("macd_histogram_negative"))
+      ) {
+        throw new MarketIntelligenceAgentOutputError(agent);
+      }
+      return complete(output);
+    }
+    if (agent === "strategy") {
+      const output = parseOutput(response, strategyAgentOutputSchema, agent);
+      if (
+        output.evidenceCodes.length === 0 ||
+        output.evidenceCodes.some((code) => !facts.availableEvidenceCodes.includes(code)) ||
+        (output.context === "trend_context" &&
+          !output.evidenceCodes.some((code) => code === "trend_structure_up" || code === "trend_structure_down")) ||
+        (output.context === "mean_reversion_context" &&
+          !output.evidenceCodes.some((code) => code === "rsi_overbought" || code === "rsi_oversold"))
+      ) {
+        throw new MarketIntelligenceAgentOutputError(agent);
+      }
+      return complete(output);
+    }
+
+    const output = parseOutput(response, riskAgentOutputSchema, agent);
+    if (
+      output.riskEvidenceCodes.length !== facts.availableRiskEvidenceCodes.length ||
+      facts.availableRiskEvidenceCodes.some((code) => !output.riskEvidenceCodes.includes(code)) ||
+      (output.regime === "elevated" &&
+        !output.riskEvidenceCodes.some((code) =>
+          code === "atr_ratio_above_2_percent" ||
+          code === "rsi_extreme" ||
+          code === "price_extension_from_ema20" ||
+          code === "indicator_disagreement",
+        ))
+    ) {
+      throw new MarketIntelligenceAgentOutputError(agent);
+    }
+    return complete(output);
   } catch (error) {
+    mission = failAgentMission(mission, error);
+    if (error instanceof MarketIntelligenceAgentOutputError || error instanceof MarketIntelligenceAgentCallError) {
+      throw error;
+    }
     throw new MarketIntelligenceAgentCallError(agent, error);
   }
-
-  if (agent === "bull" || agent === "bear") {
-    const isBull = agent === "bull";
-    const allowedCodes: readonly string[] = isBull ? BULL_CASE_EVIDENCE_CODES : BEAR_CASE_EVIDENCE_CODES;
-    const output = isBull
-      ? parseOutput(response, bullCaseAgentOutputSchema, agent)
-      : parseOutput(response, bearCaseAgentOutputSchema, agent);
-    const evidenceCodes = output.evidenceCodes;
-    const hasDuplicates = new Set(evidenceCodes).size !== evidenceCodes.length;
-    const unsupportedEvidence = evidenceCodes.some(code =>
-      !allowedCodes.includes(code) || !facts.availableEvidenceCodes.includes(code),
-    );
-    const invalidStrength =
-      (output.strength === "insufficient" && evidenceCodes.length !== 0) ||
-      (output.strength !== "insufficient" && evidenceCodes.length === 0) ||
-      (output.strength === "strong" && evidenceCodes.length < 2);
-    if (hasDuplicates || unsupportedEvidence || invalidStrength) {
-      throw new MarketIntelligenceAgentOutputError(agent);
-    }
-    return { output, model: response.model || TRADER_ASSISTANT_MODEL };
-  }
-
-  if (agent === "market") {
-    const output = parseOutput(response, marketAgentOutputSchema, agent);
-    if (
-      output.evidenceCodes.length === 0 ||
-      output.evidenceCodes.some((code) => !facts.availableEvidenceCodes.includes(code)) ||
-      (output.regime === "uptrend" && !output.evidenceCodes.includes("trend_structure_up")) ||
-      (output.regime === "downtrend" && !output.evidenceCodes.includes("trend_structure_down")) ||
-      (output.momentum === "positive" && !output.evidenceCodes.includes("macd_histogram_positive")) ||
-      (output.momentum === "negative" && !output.evidenceCodes.includes("macd_histogram_negative"))
-    ) {
-      throw new MarketIntelligenceAgentOutputError(agent);
-    }
-    return { output, model: response.model || TRADER_ASSISTANT_MODEL };
-  }
-  if (agent === "strategy") {
-    const output = parseOutput(response, strategyAgentOutputSchema, agent);
-    if (
-      output.evidenceCodes.length === 0 ||
-      output.evidenceCodes.some((code) => !facts.availableEvidenceCodes.includes(code)) ||
-      (output.context === "trend_context" &&
-        !output.evidenceCodes.some((code) => code === "trend_structure_up" || code === "trend_structure_down")) ||
-      (output.context === "mean_reversion_context" &&
-        !output.evidenceCodes.some((code) => code === "rsi_overbought" || code === "rsi_oversold"))
-    ) {
-      throw new MarketIntelligenceAgentOutputError(agent);
-    }
-    return { output, model: response.model || TRADER_ASSISTANT_MODEL };
-  }
-
-  const output = parseOutput(response, riskAgentOutputSchema, agent);
-  if (
-    output.riskEvidenceCodes.length !== facts.availableRiskEvidenceCodes.length ||
-    facts.availableRiskEvidenceCodes.some((code) => !output.riskEvidenceCodes.includes(code)) ||
-    (output.regime === "elevated" &&
-      !output.riskEvidenceCodes.some((code) =>
-        code === "atr_ratio_above_2_percent" ||
-        code === "rsi_extreme" ||
-        code === "price_extension_from_ema20" ||
-        code === "indicator_disagreement",
-      ))
-  ) {
-    throw new MarketIntelligenceAgentOutputError(agent);
-  }
-  return { output, model: response.model || TRADER_ASSISTANT_MODEL };
 }
 
 function criticMessages(
@@ -595,27 +661,31 @@ async function invokeCritic(
   strategy: StrategyAgentOutput,
   risk: RiskAgentOutput,
   modelCall: AgentCall,
-): Promise<{ output: CriticAgentOutput; model: string }> {
-  let response: InvokeResult;
+): Promise<{ output: CriticAgentOutput; model: string; mission: AgentMission }> {
+  let mission = startAgentMission("critic", facts);
+  const definition = AI_AGENT_REGISTRY.critic;
   try {
-    response = await modelCall({
+    const response = await modelCall({
       model: TRADER_ASSISTANT_MODEL,
       messages: criticMessages(facts, market, strategy, risk),
-      maxCompletionTokens: AGENT_MAX_COMPLETION_TOKENS,
-      timeoutMs: AGENT_TIMEOUT_MS,
-      maxRetries: 0,
+      maxCompletionTokens: definition.maxCompletionTokens,
+      timeoutMs: definition.timeoutMs,
+      maxRetries: definition.maxRetries,
       reasoning: { effort: "low" },
       responseFormat: criticResponseFormat,
-      toolChoice: "none",
+      toolChoice: definition.toolsAllowed ? "auto" : "none",
     });
+    const output = parseOutput(response, criticAgentOutputSchema, "critic");
+    const model = response.model || TRADER_ASSISTANT_MODEL;
+    mission = completeAgentMission(mission, output, model);
+    return { output, model, mission };
   } catch (error) {
+    mission = failAgentMission(mission, error);
+    if (error instanceof MarketIntelligenceAgentOutputError || error instanceof MarketIntelligenceAgentCallError) {
+      throw error;
+    }
     throw new MarketIntelligenceAgentCallError("critic", error);
   }
-
-  return {
-    output: parseOutput(response, criticAgentOutputSchema, "critic"),
-    model: response.model || TRADER_ASSISTANT_MODEL,
-  };
 }
 
 function sha256(value: unknown): string {
@@ -641,11 +711,13 @@ export class MarketIntelligenceOrchestrator {
     assertTrustGate(processed, now);
     const facts = deriveEvidence(processed, now);
 
+    const callPlan = createMarketIntelligenceCallPlan(options.includeBullBearDebate === true);
+    const includeBullBearDebate = callPlan.agentIds.includes("bull");
     const [market, strategy, risk, debateAgents] = await Promise.all([
       invokeAgent("market", SYSTEM_PROMPTS.market, facts, responseFormatFor("market"), this.modelCall),
       invokeAgent("strategy", SYSTEM_PROMPTS.strategy, facts, responseFormatFor("strategy"), this.modelCall),
       invokeAgent("risk", SYSTEM_PROMPTS.risk, facts, responseFormatFor("risk"), this.modelCall),
-      options.includeBullBearDebate
+      includeBullBearDebate
         ? Promise.all([
             invokeAgent("bull", SYSTEM_PROMPTS.bull, facts, responseFormatFor("bull"), this.modelCall),
             invokeAgent("bear", SYSTEM_PROMPTS.bear, facts, responseFormatFor("bear"), this.modelCall),
@@ -724,8 +796,17 @@ export class MarketIntelligenceOrchestrator {
       warnings.push("Bull/Bear debate compares two evidence-bounded technical hypotheses. It is not a forecast, signal or approval to trade.");
     }
 
+    const agentMissions = [
+      market.mission,
+      strategy.mission,
+      risk.mission,
+      ...(debateAgents ? [debateAgents[0].mission, debateAgents[1].mission] : []),
+      critic.mission,
+    ];
+
     return {
       runId: this.createRunId(),
+      agentMissions,
       status: consistent ? "reviewable" : "inconclusive",
       serverEvidence,
       technicalRiskGate,
