@@ -230,7 +230,7 @@ const platformApiBase = () => {
   return ENV.forgeApiUrl.replace(/\/$/, "");
 };
 const resolveApiUrl = () => ENV.llmProvider === "ollama"
-  ? `${ENV.ollamaApiUrl.replace(/\\/$/, "")}/chat/completions`
+  ? `${ENV.ollamaApiUrl.replace(/\/+$/, "")}/chat/completions`
   : `${platformApiBase()}/v1/chat/completions`;
 
 const assertApiKey = () => {
@@ -559,7 +559,7 @@ export async function listLLMModels(): Promise<ModelsResponse> {
   assertChatLLMConfigured();
 
   const url = ENV.llmProvider === "ollama"
-    ? `${ENV.ollamaApiUrl.replace(/\\/$/, "")}/models`
+    ? `${ENV.ollamaApiUrl.replace(/\/+$/, "")}/models`
     : `${platformApiBase()}/v1/models`;
 
   const response = await fetchWithBackoff(url, {
