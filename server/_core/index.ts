@@ -12,6 +12,7 @@ import { serveStatic, setupVite } from "./vite";
 import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
 import { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";
 import { BybitSpotWebSocketProvider } from "../market-data/stream/BybitSpotWebSocketProvider";
+import { KucoinSpotWebSocketProvider } from "../market-data/stream/KucoinSpotWebSocketProvider";
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
 import type { MarketStreamEvent } from "../market-data/stream/MarketStreamTypes";
 import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "../market-data/stream/MarketStreamHttp";
@@ -27,6 +28,10 @@ const marketStreamManagers = new Map<string, MarketSubscriptionManager>([
     maxSubscribersPerKey: 100,
   })],
   ["bybit", new MarketSubscriptionManager(new BybitSpotWebSocketProvider(), {
+    maxActiveKeys: 20,
+    maxSubscribersPerKey: 100,
+  })],
+  ["kucoin", new MarketSubscriptionManager(new KucoinSpotWebSocketProvider(), {
     maxActiveKeys: 20,
     maxSubscribersPerKey: 100,
   })],
@@ -91,7 +96,7 @@ async function startServer() {
     res.send(requestMetrics.render(snapshot));
   });
 
-  // Authenticated, same-origin Server-Sent Events for public Binance, OKX and Bybit Spot candles.
+  // Authenticated, same-origin Server-Sent Events for public Binance, OKX, Bybit and KuCoin Spot candles.
   // The upstream socket is shared across subscribers and never uses exchange credentials.
   app.get("/api/market-stream", async (req, res) => {
     const allowedOrigin = isSameOriginMarketStreamAllowed({

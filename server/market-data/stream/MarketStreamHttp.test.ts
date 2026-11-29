@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import { isSameOriginMarketStreamAllowed, parseMarketStreamRequest } from "./MarketStreamHttp";
 
 describe("market stream HTTP request validation", () => {
-  it("accepts only implemented Binance, OKX and Bybit symbols and intervals", () => {
+  it("accepts only implemented Binance, OKX, Bybit and KuCoin symbols and intervals", () => {
     expect(parseMarketStreamRequest({ exchange: "binance", symbol: "BTCUSDT", interval: "1m" }))
       .toEqual({ exchange: "binance", symbol: "BTCUSDT", interval: "1m" });
     expect(parseMarketStreamRequest({ exchange: "okx", symbol: "BTCUSDT", interval: "1m" }))
       .toEqual({ exchange: "okx", symbol: "BTCUSDT", interval: "1m" });
     expect(parseMarketStreamRequest({ exchange: "bybit", symbol: "BTCUSDT", interval: "1m" }))
       .toEqual({ exchange: "bybit", symbol: "BTCUSDT", interval: "1m" });
+    expect(parseMarketStreamRequest({ exchange: "kucoin", symbol: "BTCUSDT", interval: "1m" }))
+      .toEqual({ exchange: "kucoin", symbol: "BTCUSDT", interval: "1m" });
+    expect(parseMarketStreamRequest({ exchange: "kucoin", symbol: "BTCUSDT", interval: "5m" })).toBeNull();
+    expect(parseMarketStreamRequest({ exchange: "kucoin", symbol: "BTCUSDT", interval: "1M" })).toBeNull();
     expect(parseMarketStreamRequest({ exchange: "bybit", symbol: "BTCUSDT", interval: "8h" })).toBeNull();
     expect(parseMarketStreamRequest({ exchange: "bybit", symbol: "BTCUSDT", interval: "3d" })).toBeNull();
     expect(parseMarketStreamRequest({ exchange: "okx", symbol: "BTCUSDT", interval: "8h" })).toBeNull();

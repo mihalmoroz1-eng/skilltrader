@@ -1,6 +1,8 @@
 import { isMarketInterval, type MarketInterval } from "../core/MarketDataTypes";
 import type { MarketStreamKey } from "./MarketStreamTypes";
 
+const KUCOIN_STREAM_INTERVALS = new Set(["1m", "3m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "1w"]);
+
 export type MarketStreamRequestInput = {
   exchange: string | null;
   symbol: string | null;
@@ -8,11 +10,12 @@ export type MarketStreamRequestInput = {
 };
 
 export function parseMarketStreamRequest(input: MarketStreamRequestInput): MarketStreamKey | null {
-  if (input.exchange !== "binance" && input.exchange !== "okx" && input.exchange !== "bybit") return null;
+  if (input.exchange !== "binance" && input.exchange !== "okx" && input.exchange !== "bybit" && input.exchange !== "kucoin") return null;
   if (!input.symbol || !/^[A-Z0-9]{2,20}$/.test(input.symbol)) return null;
   if (!input.interval || !isMarketInterval(input.interval)) return null;
   if (input.exchange === "okx" && input.interval === "8h") return null;
   if (input.exchange === "bybit" && (input.interval === "8h" || input.interval === "3d")) return null;
+  if (input.exchange === "kucoin" && !KUCOIN_STREAM_INTERVALS.has(input.interval)) return null;
 
   return {
     exchange: input.exchange,

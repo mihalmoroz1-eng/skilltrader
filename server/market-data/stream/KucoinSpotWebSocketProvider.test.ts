@@ -23,8 +23,8 @@ const tokenPayload = {
       endpoint: "wss://ws-api-spot.kucoin.com/",
       protocol: "websocket",
       encrypt: true,
-      pingInterval: 20,
-      pingTimeout: 10,
+      pingInterval: 1_000,
+      pingTimeout: 1_000,
     }],
   },
 };
@@ -129,11 +129,11 @@ describe("KuCoin Spot WebSocket provider", () => {
     sockets[0].message(JSON.stringify({ id: subscription.id, type: "ack" }));
     const dispose = await connected;
 
-    await vi.advanceTimersByTimeAsync(20);
+    await vi.advanceTimersByTimeAsync(1_000);
     const ping = JSON.parse(sockets[0].sent.find(value => JSON.parse(value).type === "ping") as string);
     expect(ping.type).toBe("ping");
     sockets[0].message(JSON.stringify({ id: ping.id, type: "pong", timestamp: Date.now() }));
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(sockets[0].close).not.toHaveBeenCalled();
 
     sockets[0].drop();

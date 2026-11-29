@@ -32,6 +32,7 @@ type StreamCandle = {
   close: string; volume: string; quoteVolume: string; tradeCount: number;
 };
 type StreamStatus = "connecting" | "live" | "reconnecting" | "degraded" | "disconnected";
+const KUCOIN_STREAM_INTERVALS = new Set<string>(["1m", "3m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "1w"]);
 
 function formatDecimal(value: string): string {
   const [whole, fraction] = value.split(".");
@@ -72,7 +73,8 @@ export default function LiveMarketDataPanel() {
   const [streamCandles, setStreamCandles] = useState<StreamCandle[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("disconnected");
   const exchangeLabel = exchange === "okx" ? "OKX Spot" : exchange === "bybit" ? "Bybit Spot" : exchange === "kucoin" ? "KuCoin Spot" : "Binance Spot";
-  const supportsStream = exchange === "binance" || exchange === "okx" || exchange === "bybit";
+  const supportsStream = exchange === "binance" || exchange === "okx" || exchange === "bybit" ||
+    (exchange === "kucoin" && KUCOIN_STREAM_INTERVALS.has(interval));
   const request = useMemo(() => ({ symbol, interval, limit: 96, exchange }), [symbol, interval, exchange]);
   const auth = trpc.auth.me.useQuery(undefined, {
     enabled: !OFFLINE_MODE,
