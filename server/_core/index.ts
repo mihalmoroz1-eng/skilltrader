@@ -16,6 +16,8 @@ import { KucoinSpotWebSocketProvider } from "../market-data/stream/KucoinSpotWeb
 import { MarketSubscriptionManager } from "../market-data/stream/MarketSubscriptionManager";
 import { MarketStreamClientRegistry } from "../market-data/stream/MarketStreamClientRegistry";
 import { createMarketStreamHandler } from "../market-data/stream/MarketStreamRoute";
+import { checkDatabaseConnection } from "../db";
+import { createReadinessHandler } from "./readiness";
 
 const requestMetrics = createRequestMetricsRegistry();
 const marketStreamManagers = new Map<string, MarketSubscriptionManager>([
@@ -72,6 +74,7 @@ async function startServer() {
   installRequestBodyParsers(app);
 
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/ready", createReadinessHandler({ checkDatabase: checkDatabaseConnection }));
 
   // Operational metrics are restricted to the configured administrator.
   // Never publish telemetry or infrastructure details on the public health route.
