@@ -61,7 +61,7 @@ describe("Research Agent", () => {
   it("parses DeepSeek output after discarding its reasoning block", async () => {
     const call = vi.fn(async () => ({
       id: "deepseek", created: now, model: "deepseek-r1:8b",
-      choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\\n" + JSON.stringify(goodOutput) }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\n" + JSON.stringify(goodOutput) }, finish_reason: "stop" }],
     }));
     const agent = new ResearchAgent(call, () => now);
     const result = await agent.analyze(processed(), futures());
