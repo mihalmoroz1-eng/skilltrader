@@ -138,6 +138,18 @@ function createSignalValidation(status: "reviewable" | "no_candidate"): SignalVa
 }
 
 describe("PAPER execution service", () => {
+  it("fails closed when the PAPER service has no market revalidator configured", async () => {
+    const h = makeHarness({ signal: { ...signal, status: "pending" } });
+    const serviceWithoutRevalidator = new PaperExecutionService(
+      h.store, h.rulesProvider, h.futuresProvider, () => now,
+    );
+
+    await expect(serviceWithoutRevalidator.acceptSignal("user-1", signal.signalId))
+      .rejects.toMatchObject({ status: "inconclusive", reasonCode: "revalidator_not_configured" });
+    expect(h.store.setSignalStatus).not.toHaveBeenCalled();
+    expect(h.getSignal().status).toBe("pending");
+  });
+
   it("accepts a pending candidate only after fresh primary and higher-timeframe revalidation", async () => {
     const h = makeHarness({ signal: { ...signal, status: "pending" } });
 
