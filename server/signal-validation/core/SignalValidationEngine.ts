@@ -235,6 +235,11 @@ export function validateSignalCandidate(
       state: "not_connected",
       reasonCode: "account_risk_engine_not_integrated",
     },
+    {
+      key: "multi_timeframe_alignment",
+      state: "not_connected",
+      reasonCode: "multi_timeframe_not_configured",
+    },
   ];
 
   const rejectedReasonCodes = checks
