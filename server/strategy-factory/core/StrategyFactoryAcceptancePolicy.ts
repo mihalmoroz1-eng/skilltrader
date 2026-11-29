@@ -3,7 +3,8 @@ export const STRATEGY_FACTORY_ACCEPTANCE_POLICY_VERSION = "strategy-screen-v1.0.
 export const STRATEGY_FACTORY_ACCEPTANCE_THRESHOLDS = Object.freeze({
   minimumOutOfSampleTrades: 30,
   minimumOutOfSampleWindows: 3,
-  minimumPositiveOutOfSampleWindowsPct: 66.6667,
+  minimumPositiveOutOfSampleWindowsNumerator: 2,
+  minimumPositiveOutOfSampleWindowsDenominator: 3,
   minimumMedianOutOfSampleReturnPct: 0,
   maximumWorstOutOfSampleDrawdownPct: 30,
   minimumWorstCostStressReturnPct: 0,
@@ -109,7 +110,8 @@ export function evaluateStrategyAcceptancePolicy(
     metrics.windowCount >= thresholds.minimumOutOfSampleWindows;
   const enoughOutOfSampleEvidence = enoughTrades && enoughWindows;
   const requiredPositiveWindows = Number.isSafeInteger(metrics.windowCount)
-    ? Math.ceil(metrics.windowCount * thresholds.minimumPositiveOutOfSampleWindowsPct / 100)
+    ? Math.ceil(metrics.windowCount * thresholds.minimumPositiveOutOfSampleWindowsNumerator /
+      thresholds.minimumPositiveOutOfSampleWindowsDenominator)
     : Number.POSITIVE_INFINITY;
   const hasPositiveWindowCount = Number.isSafeInteger(metrics.positiveValidationWindows);
 
@@ -155,7 +157,7 @@ export function evaluateStrategyAcceptancePolicy(
         : "insufficient",
       isFiniteNumber(metrics.positiveValidationWindowPct) ? metrics.positiveValidationWindowPct : null,
       "percent",
-      `≥ ${requiredPositiveWindows} / ${metrics.windowCount} окон (${thresholds.minimumPositiveOutOfSampleWindowsPct}%)`,
+      `≥ ${requiredPositiveWindows} / ${metrics.windowCount} окон (${thresholds.minimumPositiveOutOfSampleWindowsNumerator}/${thresholds.minimumPositiveOutOfSampleWindowsDenominator})`,
       !enoughOutOfSampleEvidence || !hasPositiveWindowCount
         ? "Доля положительных окон не оценивается при недостаточной OOS-выборке."
         : metrics.positiveValidationWindows >= requiredPositiveWindows
