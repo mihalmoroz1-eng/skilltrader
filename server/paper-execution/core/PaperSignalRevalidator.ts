@@ -3,7 +3,6 @@ import type { PaperSignalRecord } from "./PaperExecutionEngine";
 import type { MarketDataSnapshot, MarketInterval } from "../../market-data/core/MarketDataTypes";
 import { isMarketInterval } from "../../market-data/core/MarketDataTypes";
 import { processMarketData, type ProcessedMarketData } from "../../market-data/core/MarketDataProcessor";
-import type { MarketDataService } from "../../market-data/services/MarketDataService";
 import {
   evaluateMultiTimeframeSignalGate,
   getHigherConfirmationIntervals,
@@ -196,7 +195,7 @@ function readPrimaryEvidence(processed: ProcessedMarketData): {
 
 export class PublicSpotPaperSignalRevalidator implements PaperSignalRevalidator {
   constructor(
-    private readonly marketData: PaperSignalMarketDataProvider | MarketDataService,
+    private readonly marketData: PaperSignalMarketDataProvider,
     private readonly now: () => number = Date.now,
   ) {}
 
