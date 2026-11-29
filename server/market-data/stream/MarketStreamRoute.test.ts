@@ -24,7 +24,7 @@ async function startRoute(options: {
     authenticate: () => authenticate(),
     managers: new Map([["binance", manager]]),
     clients,
-    production: true,
+    production: false,
     onProviderError: vi.fn(),
   }));
 
@@ -35,7 +35,7 @@ async function startRoute(options: {
   });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Test server did not bind a TCP port");
-  const origin = `https://127.0.0.1:${address.port}`;
+  const origin = `http://127.0.0.1:${address.port}`;
 
   return {
     server,
