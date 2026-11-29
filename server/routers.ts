@@ -25,7 +25,7 @@ import { MarketDataProcessingError, processMarketData } from "./market-data/core
 import { MarketDataRequestError, MarketDataService } from "./market-data/services/MarketDataService";
 import { marketDataRateLimiter } from "./market-data/services/MarketDataRateLimiter";
 import { MarketIntelligenceOrchestrator, MarketIntelligenceAgentCallError, MarketIntelligenceAgentOutputError, MarketIntelligenceTrustGateError } from "./market-intelligence/core/MarketIntelligenceOrchestrator";
-import { marketIntelligenceRateLimiter } from "./market-intelligence/core/MarketIntelligenceRateLimiter";
+import { MarketIntelligenceRateLimiter, marketIntelligenceRateLimiter } from "./market-intelligence/core/MarketIntelligenceRateLimiter";
 import { validateSignalCandidate } from "./signal-validation/core/SignalValidationEngine";
 import { historicalDataRangeSchema, historicalDataQuerySchema } from "@shared/historicalData";
 import { BinanceSpotHistoricalProvider } from "./historical-data/providers/BinanceSpotHistoricalProvider";
@@ -47,6 +47,8 @@ import { FuturesLiquidityService, FuturesLiquidityValidationError } from "./futu
 import { HistoricalOrderBookService, HistoricalOrderBookError } from "./futures-intelligence/core/HistoricalOrderBookService";
 import { DrizzleHistoricalOrderBookStore } from "./futures-intelligence/core/DrizzleHistoricalOrderBookStore";
 import { researchAgentRequestSchema } from "@shared/researchAgent";
+import { strategyFactoryRequestSchema } from "@shared/strategyFactory";
+import { StrategyFactoryAgent, StrategyFactoryAgentCallError, StrategyFactoryAgentOutputError } from "./strategy-factory/core/StrategyFactoryAgent";
 import { ResearchAgent, ResearchAgentCallError, ResearchAgentOutputError, ResearchAgentTrustGateError } from "./research-agent/core/ResearchAgent";
 import { paperAccountInitializeSchema, paperSignalActionSchema, paperOpenPositionSchema, paperClosePositionSchema } from "@shared/paperExecution";
 import { portfolioIntelligenceRequestSchema } from "@shared/portfolioIntelligence";
@@ -76,6 +78,8 @@ const historicalOrderBookService = new HistoricalOrderBookService(
   futuresProvider, futuresLiquidityService, new DrizzleHistoricalOrderBookStore(),
 );
 const researchAgent = new ResearchAgent();
+const strategyFactoryAgent = new StrategyFactoryAgent();
+const strategyFactoryRateLimiter = new MarketIntelligenceRateLimiter(1, 5);
 const paperExecutionService = new PaperExecutionService(
   new DrizzlePaperExecutionStore(),
   new BinanceUsdMInstrumentRulesProvider(),
@@ -289,6 +293,57 @@ export const appRouter = router({
         throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось обновить PAPER-позиции." });
       }
     }),
+  }),
+
+  strategyFactory: router({
+    propose: protectedProcedure
+      .input(strategyFactoryRequestSchema)
+      .mutation(async ({ ctx, input }) => {
+        try {
+          assertLLMConfigured();
+        } catch (error) {
+          if (error instanceof LlmConfigurationError) {
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Служебная конфигурация AI требует проверки владельцем проекта." });
+          }
+          throw error;
+        }
+
+        const rate = strategyFactoryRateLimiter.consume(ctx.user.openId);
+        if (!rate.allowed) {
+          const message = rate.scope === "day"
+            ? "Дневной лимит генерации стратегий достигнут."
+            : rate.scope === "capacity"
+              ? "Сервис временно ограничил новые пользовательские сессии."
+              : "Слишком часто запускается генерация стратегий.";
+          throw new TRPCError({
+            code: "TOO_MANY_REQUESTS",
+            message: `${message} Повторите через ${rate.retryAfterSeconds} сек.`,
+          });
+        }
+
+        try {
+          return await strategyFactoryAgent.propose(input);
+        } catch (error) {
+          if (error instanceof StrategyFactoryAgentOutputError) {
+            throw new TRPCError({
+              code: "BAD_GATEWAY",
+              message: "AI Strategy Author вернул неподдерживаемую спецификацию. Черновик отклонён.",
+            });
+          }
+          if (error instanceof StrategyFactoryAgentCallError) {
+            if (error.cause instanceof LlmInvocationError && error.cause.status === 429) {
+              throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Поставщик AI ограничил частоту запросов." });
+            }
+            if (error.cause instanceof LlmConfigurationError) {
+              throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Служебная конфигурация AI требует проверки владельцем проекта." });
+            }
+            console.warn("[Strategy Factory] Model call failed", error.cause instanceof Error ? error.cause.name : "unknown");
+            throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Strategy Author временно недоступен." });
+          }
+          console.error("[Strategy Factory] Proposal failed", error instanceof Error ? error.name : "unknown");
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось сформировать черновик стратегии." });
+        }
+      }),
   }),
 
   researchAgent: router({
