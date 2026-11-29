@@ -188,6 +188,15 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(output.debate?.bull.evidenceCodes).toContain("ema20_above_ema50");
     expect(output.debate?.bear.strength).toBe("insufficient");
     expect(output.debate?.bear.evidenceCodes).toEqual([]);
+    expect(output.status).toBe("reviewable");
+    const criticCall = call.mock.calls.find(([params]) => {
+      const system = params.messages[0]?.content;
+      return typeof system === "string" && system.includes("Critic Agent");
+    });
+    const criticInput = criticCall?.[0].messages[1]?.content;
+    expect(typeof criticInput).toBe("string");
+    expect(criticInput).not.toContain("bullCase");
+    expect(criticInput).not.toContain("bearCase");
     expect(output.provenance.modelByAgent.bull).toBe("fixture-bull");
     expect(output.provenance.modelByAgent.bear).toBe("fixture-bear");
     expect(output.noTradeSignalGenerated).toBe(true);
