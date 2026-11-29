@@ -420,7 +420,8 @@ export class DrizzlePaperExecutionStore {
     expectedCashBalance: string; expectedDailyLoss: string; expectedDailyLossDate: string;
     expectedOpenNotional: string; expectedOpenPositions: number;
     newCashBalance: string; newDailyLoss: string; dailyLossDate: string;
-    expectedSignalCreatedAt: number; expectedSignalExpiresAt: number; now: number;
+    expectedSignalCreatedAt: number; expectedSignalExpiresAt: number;
+    revalidationAudit: PaperSignalRevalidationAudit; now: number;
   }): Promise<PaperPosition> {
     const db = await getDb();
     if (!db) throw new Error("PAPER database is unavailable");
@@ -466,7 +467,7 @@ export class DrizzlePaperExecutionStore {
         userOpenId: input.userOpenId,
         eventType: "signal_consumed",
         entityId: input.signalId,
-        eventPayload: JSON.stringify({ positionSignalId: input.signalId, consumedAt: input.now }),
+        eventPayload: JSON.stringify({ positionSignalId: input.signalId, consumedAt: input.now, revalidation: input.revalidationAudit }),
         occurredAt: input.now,
       });
       await tx.insert(paperPositions).values({
