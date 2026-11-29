@@ -1,6 +1,6 @@
 import type { SignalValidationResult } from "@shared/signalValidation";
 import type { PaperAccountInitializeInput, PaperOpenPositionInput } from "@shared/paperExecution";
-import type { FuturesMarketProvider } from "../../futures-intelligence/core/FuturesLiquidityTypes";
+import type { FuturesMarketProvider, FuturesRawSnapshot } from "../../futures-intelligence/core/FuturesLiquidityTypes";
 import type { PaperInstrumentRulesProvider } from "../providers/BinanceUsdMInstrumentRulesProvider";
 import {
   calculatePaperMarkedNotional, calculatePaperUnrealizedPnl, closePaperPosition, PaperExecutionError,
@@ -14,6 +14,84 @@ export type PaperExecutionStore = Pick<DrizzlePaperExecutionStore,
   "getOpenPositions" | "getPosition" | "listPositions" | "openPositionAtomic" |
   "closePositionAtomic" | "getPortfolio"
 >;
+
+export const PAPER_MAX_MARKET_DATA_AGE_MS = 30_000;
+
+export type PaperMarketQuoteStatus = {
+  symbol: string;
+  status: "fresh" | "stale" | "unavailable";
+  reasonCode:
+    | "quote_fresh"
+    | "quote_stale"
+    | "quote_future_timestamp"
+    | "quote_source_mismatch"
+    | "quote_symbol_mismatch"
+    | "invalid_mark_price"
+    | "quote_unavailable";
+  fetchedAt: number | null;
+  dataAgeMs: number | null;
+  source: string | null;
+  markPrice: string | null;
+};
+
+export class PaperMarketDataFreshnessError extends PaperExecutionError {
+  constructor(readonly quoteStatuses: Record<string, PaperMarketQuoteStatus>) {
+    super("PAPER market data is stale or unavailable; position valuation and state changes are blocked");
+    this.name = "PaperMarketDataFreshnessError";
+  }
+}
+
+function inspectMarketQuote(
+  snapshot: FuturesRawSnapshot | null,
+  expectedSymbol: string,
+  expectedSource: string,
+  now: number,
+): PaperMarketQuoteStatus {
+  if (!snapshot) {
+    return {
+      symbol: expectedSymbol, status: "unavailable", reasonCode: "quote_unavailable",
+      fetchedAt: null, dataAgeMs: null, source: null, markPrice: null,
+    };
+  }
+  const dataAgeMs = Number.isSafeInteger(snapshot.fetchedAt) ? now - snapshot.fetchedAt : null;
+  const base = {
+    symbol: expectedSymbol,
+    fetchedAt: Number.isSafeInteger(snapshot.fetchedAt) ? snapshot.fetchedAt : null,
+    dataAgeMs,
+    source: typeof snapshot.source === "string" ? snapshot.source : null,
+    markPrice: typeof snapshot.markPrice === "string" ? snapshot.markPrice : null,
+  };
+  if (snapshot.symbol !== expectedSymbol) {
+    return { ...base, status: "unavailable", reasonCode: "quote_symbol_mismatch" };
+  }
+  if (snapshot.source !== expectedSource) {
+    return { ...base, status: "unavailable", reasonCode: "quote_source_mismatch" };
+  }
+  if (!Number.isSafeInteger(snapshot.fetchedAt) || snapshot.fetchedAt > now) {
+    return { ...base, status: "unavailable", reasonCode: "quote_future_timestamp" };
+  }
+  if (dataAgeMs === null || dataAgeMs > PAPER_MAX_MARKET_DATA_AGE_MS) {
+    return { ...base, status: "stale", reasonCode: "quote_stale" };
+  }
+  const markPrice = Number(snapshot.markPrice);
+  if (!Number.isFinite(markPrice) || markPrice <= 0) {
+    return { ...base, status: "unavailable", reasonCode: "invalid_mark_price" };
+  }
+  return { ...base, status: "fresh", reasonCode: "quote_fresh" };
+}
+
+function assertFreshMarketQuote(
+  snapshot: FuturesRawSnapshot,
+  expectedSymbol: string,
+  expectedSource: string,
+  now: number,
+): PaperMarketQuoteStatus {
+  const status = inspectMarketQuote(snapshot, expectedSymbol, expectedSource, now);
+  if (status.status !== "fresh") {
+    throw new PaperMarketDataFreshnessError({ [expectedSymbol]: status });
+  }
+  return status;
+}
 
 function utcDate(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(0, 10);
@@ -125,7 +203,7 @@ export class PaperExecutionService {
     realizedDailyLossForToday: string;
     currentOpenNotional: string;
     storedOpenNotional: string;
-    markPrices: Record<string, { markPrice: string; fetchedAt: number; source: string }>;
+    markPrices: Record<string, PaperMarketQuoteStatus>;
   }> {
     const account = await this.store.getAccount(userOpenId);
     if (!account) throw new PaperExecutionError("PAPER account is not initialized");
@@ -134,13 +212,21 @@ export class PaperExecutionService {
     const day = utcDate(now);
     const dailyLossForToday = account.dailyLossDate === day ? account.realizedDailyLoss : "0";
     const markSnapshots = await Promise.all([...new Set(openPositions.map(position => position.symbol))].map(async symbol => {
-      const snapshot = await this.futuresProvider.fetchSnapshot(symbol, 5);
-      return [symbol, snapshot] as const;
+      try {
+        const snapshot = await this.futuresProvider.fetchSnapshot(symbol, 5);
+        return [symbol, snapshot] as const;
+      } catch {
+        return [symbol, null] as const;
+      }
     }));
-    const markBySymbol = new Map(markSnapshots.map(([symbol, snapshot]) => [symbol, snapshot.markPrice] as const));
-    const markPrices = Object.fromEntries(markSnapshots.map(([symbol, snapshot]) => [symbol, {
-      markPrice: snapshot.markPrice, fetchedAt: snapshot.fetchedAt, source: snapshot.source,
-    }]));
+    const markPrices = Object.fromEntries(markSnapshots.map(([symbol, snapshot]) => [
+      symbol,
+      inspectMarketQuote(snapshot, symbol, this.futuresProvider.id, now),
+    ]));
+    if (Object.values(markPrices).some(status => status.status !== "fresh")) {
+      throw new PaperMarketDataFreshnessError(markPrices);
+    }
+    const markBySymbol = new Map(markSnapshots.map(([symbol, snapshot]) => [symbol, snapshot!.markPrice] as const));
     const markedNotionals = openPositions.map(position => calculatePaperMarkedNotional(
       position, markBySymbol.get(position.symbol)!,
     ));
@@ -192,9 +278,11 @@ export class PaperExecutionService {
     ]);
     const riskNow = this.now();
     await assertFreshSignal(riskNow, "during market-data validation");
+    assertFreshMarketQuote(market, signal.symbol, this.futuresProvider.id, riskNow);
     const snapshot = await this.accountSnapshot(userOpenId, riskNow);
     const nowAfterSnapshot = this.now();
     await assertFreshSignal(nowAfterSnapshot, "during risk evaluation");
+    assertFreshMarketQuote(market, signal.symbol, this.futuresProvider.id, nowAfterSnapshot);
     snapshot.snapshot.snapshotAt = nowAfterSnapshot;
     const result = preparePaperPosition({
       userOpenId, account: snapshot.snapshot, signal, instrument,
@@ -232,6 +320,7 @@ export class PaperExecutionService {
       throw new PaperExecutionError("Open PAPER position was not found");
     }
     const market = await this.futuresProvider.fetchSnapshot(position.symbol, 5);
+    assertFreshMarketQuote(market, position.symbol, this.futuresProvider.id, this.now());
     const day = utcDate(now);
     const dailyLossForToday = account.dailyLossDate === day ? account.realizedDailyLoss : "0";
     const result = closePaperPosition({
@@ -257,17 +346,55 @@ export class PaperExecutionService {
   async syncPositions(userOpenId: string) {
     const positions = await this.store.getOpenPositions(userOpenId);
     const closed = [];
+    const deferred: Array<{ positionId: number | null; symbol: string; reasonCode: PaperMarketQuoteStatus["reasonCode"] }> = [];
+    const quoteStatuses: Record<string, PaperMarketQuoteStatus> = {};
+
     for (const position of positions) {
-      const snapshot = await this.futuresProvider.fetchSnapshot(position.symbol, 5);
+      let snapshot: FuturesRawSnapshot;
+      try {
+        snapshot = await this.futuresProvider.fetchSnapshot(position.symbol, 5);
+      } catch {
+        const status = inspectMarketQuote(null, position.symbol, this.futuresProvider.id, this.now());
+        quoteStatuses[position.symbol] = status;
+        deferred.push({ positionId: position.id ?? null, symbol: position.symbol, reasonCode: status.reasonCode });
+        continue;
+      }
+
+      const status = inspectMarketQuote(snapshot, position.symbol, this.futuresProvider.id, this.now());
+      quoteStatuses[position.symbol] = status;
+      if (status.status !== "fresh") {
+        deferred.push({ positionId: position.id ?? null, symbol: position.symbol, reasonCode: status.reasonCode });
+        continue;
+      }
+
       const mark = Number(snapshot.markPrice);
       const stop = Number(position.stopPrice);
       const target = Number(position.targetPrice);
       const reason = position.side === "LONG"
         ? mark <= stop ? "stop_loss" : mark >= target ? "take_profit" : null
         : mark >= stop ? "stop_loss" : mark <= target ? "take_profit" : null;
-      if (reason) closed.push(await this.closePosition(userOpenId, position.id!, reason));
+      if (reason) {
+        try {
+          closed.push(await this.closePosition(userOpenId, position.id!, reason));
+        } catch (error) {
+          if (!(error instanceof PaperMarketDataFreshnessError)) throw error;
+          const deferredQuote = error.quoteStatuses[position.symbol] ??
+            inspectMarketQuote(null, position.symbol, this.futuresProvider.id, this.now());
+          quoteStatuses[position.symbol] = deferredQuote;
+          deferred.push({ positionId: position.id ?? null, symbol: position.symbol, reasonCode: deferredQuote.reasonCode });
+        }
+      }
     }
-    return { checked: positions.length, closed, executionMode: "PAPER" as const, exchangeOrderSent: false as const };
+
+    return {
+      checked: positions.length,
+      closed,
+      deferred,
+      quoteStatuses,
+      executionMode: "PAPER" as const,
+      exchangeOrderSent: false as const,
+      executionEligible: false as const,
+    };
   }
 
   async getPortfolio(userOpenId: string) {
@@ -294,7 +421,16 @@ export class PaperExecutionService {
         exchangeOrderSent: false as const,
         executionEligible: false as const,
       };
-    } catch {
+    } catch (error) {
+      let markPrices: Record<string, PaperMarketQuoteStatus> | null = null;
+      if (error instanceof PaperMarketDataFreshnessError) {
+        markPrices = error.quoteStatuses;
+      } else {
+        markPrices = Object.fromEntries([...new Set(openPositions.map(position => position.symbol))].map(symbol => [
+          symbol,
+          inspectMarketQuote(null, symbol, this.futuresProvider.id, this.now()),
+        ]));
+      }
       return {
         account: portfolio.account,
         positions: portfolio.positions,
@@ -302,9 +438,10 @@ export class PaperExecutionService {
         events: portfolio.events,
         equity: null,
         currentOpenNotional,
-        markPrices: null,
+        markPrices,
         openPositions: openPositions.length,
         markToMarketAvailable: false,
+        marketDataWarning: "PAPER_MARKET_DATA_UNAVAILABLE",
         executionMode: "PAPER" as const,
         exchangeOrderSent: false as const,
         executionEligible: false as const,
