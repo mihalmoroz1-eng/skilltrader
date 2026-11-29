@@ -52,9 +52,82 @@ jobs:
           "GPL-1.0;GPL-1.0-only;GPL-1.0-or-later;GPL-2.0;GPL-2.0-only;GPL-2.0-or-later;GPL-3.0;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0;AGPL-1.0-only;AGPL-1.0-or-later;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later"
           --summary
 
-      - name: Report unknown and inferred production licenses for review
+      - name: Generate production license review reports
+        id: license-report
         if: matrix.node-version == 24
-        run: pnpm dlx license-checker-rseidelsohn@5.0.1 --production --onlyunknown --unknown --limitAttributes licenses --json
+        run: |
+          report_dir="$RUNNER_TEMP/skilltrader-license-review"
+          mkdir -p "$report_dir"
+
+          pnpm dlx license-checker-rseidelsohn@5.0.1 \
+            --production \
+            --limitAttributes licenses \
+            --json > "$report_dir/production-licenses.json"
+
+          pnpm dlx license-checker-rseidelsohn@5.0.1 \
+            --production \
+            --onlyunknown \
+            --unknown \
+            --limitAttributes licenses \
+            --json > "$report_dir/unknown-or-inferred-licenses.json"
+
+          REPORT_DIR="$report_dir" node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+
+          const dir = process.env.REPORT_DIR;
+          const readJson = (name) => JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+          const full = readJson("production-licenses.json");
+          const review = readJson("unknown-or-inferred-licenses.json");
+
+          const rows = Object.entries(review)
+            .map(([packageVersion, info]) => ({
+              packageVersion,
+              licenses: Array.isArray(info?.licenses)
+                ? info.licenses.join(" OR ")
+                : String(info?.licenses ?? "UNDECLARED")
+            }))
+            .sort((a, b) => a.packageVersion.localeCompare(b.packageVersion));
+
+          const csvCell = (value) => '"' + String(value).replaceAll('"', '""') + '"';
+          const csv = [
+            "package_version,scanner_license_value",
+            ...rows.map((row) => [row.packageVersion, row.licenses].map(csvCell).join(","))
+          ].join("\\n") + "\\n";
+          fs.writeFileSync(path.join(dir, "unknown-or-inferred-licenses.csv"), csv);
+
+          const counts = new Map();
+          for (const row of rows) counts.set(row.licenses, (counts.get(row.licenses) ?? 0) + 1);
+          const summaryRows = [...counts.entries()]
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .map(([license, count]) => `| ${license.replaceAll("|", "\\|")} | ${count} |`);
+
+          const markdown = [
+            "# Production dependency license review",
+            "",
+            "- Full production dependency records: " + Object.keys(full).length,
+            "- Unknown-or-inferred review candidates: " + rows.length,
+            "- Entries represent package/version occurrences, not unique package names.",
+            "- In this report, scanner-inferred values are normalized to `UNKNOWN` by `--unknown`; this queue therefore does not distinguish inferred values from genuinely unknown declarations.",
+            "- A candidate is not automatically prohibited. Review package metadata and the upstream license text before approval.",
+            "",
+            "| Scanner license value | Package/version entries |",
+            "| --- | ---: |",
+            ...(summaryRows.length ? summaryRows : ["| (none) | 0 |"]),
+            "",
+            "See the JSON and CSV files in this artifact for the complete package/version review queue."
+          ].join("\\n") + "\\n";
+          fs.writeFileSync(path.join(dir, "README.md"), markdown);
+          NODE
+
+      - name: Upload production license review artifact
+        if: always() && matrix.node-version == 24 && steps.license-report.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-license-review
+          path: ${{ runner.temp }}/skilltrader-license-review/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Type check
         run: pnpm check
