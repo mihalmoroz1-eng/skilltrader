@@ -142,3 +142,20 @@
 
 - [x] Подготовлена спецификация owner-only TOTP MFA и одноразовых recovery codes: `docs/admin-mfa-design.md`. Определены challenge-only flow без выдачи admin session до второго фактора, AES-256-GCM шифрование TOTP secret отдельным ключом, защита от replay, атомарное использование recovery code, shared throttling, UI и acceptance tests. Это только проектирование: код MFA не реализован, секреты не создавались, миграции не применялись.
 - [ ] Реализовать TOTP primitives и RFC 6238 test vectors; затем challenge/session store, recovery codes, shared MFA throttle, login/enrollment UI и route-level tests.
+
+
+## AI Trading Brain — competitor research and delivery plan (2026-11-29)
+
+- [x] Исследованы архитектурные ориентиры TradingAgents (Apache-2.0), Hummingbot Condor (MIT), FreqAI/Freqtrade (GPL-3.0-only) и Jesse (MIT). Взяты идеи ролей, миссий, журналов, обучения и устойчивой проверки стратегий; код конкурентов не копируется. Сопоставление: `docs/competitor-benchmark.md`.
+- [x] Сформирована фазовая спецификация AI Brain, AI Trading Signals, Strategy Factory, PAPER Intelligence, Self-Learning и owner portal/Android: `docs/ai-trading-brain-roadmap.md`.
+- [x] README переписан под фактическую архитектуру; больше не заявляет, что рыночные потоки, PAPER, исторические данные и backtesting отсутствуют.
+- [x] Добавлены Zod-контракты Bull/Bear, отдельные evidence allow-lists, необязательный запрос дискуссии и расширенный provenance модели.
+- [x] Добавлены Bull Case / Bear Case роли в AI orchestrator. Они получают один и тот же канонический набор проверенных фактов, не имеют tools, не создают сигналов и не влияют на eligibility Signal Validation/PAPER.
+- [x] Добавлен owner-only UI toggle: базовый анализ — 4 вызова; дискуссия Bull/Bear — 6 вызовов. Два дополнительных вызова не выполняются автоматически и не запускаются 30-секундным обновлением рынка.
+- [x] Добавлены unit tests для opt-in Bull/Bear, количества вызовов, модели в provenance и отказа при неподтверждённых evidence-кодах.
+- [ ] Проверить typecheck, все Market Intelligence tests, route tests, Node 22/24 CI, Docker Smoke, Secret Scanning и Android Offline Demo APK на текущем HEAD. Пока CI выполняется; код не считать принятым до зелёных результатов.
+- [ ] Следующий этап: Agent Registry + mission lifecycle (queued/running/completed/rejected/failed/cancelled), явные бюджеты/отмена, затем durable agent journal только после backup/restore review и отдельного разрешения на DB migrations.
+- [ ] После Agent Registry реализовать Strategy Factory только через declarative allow-listed DSL; запрет arbitrary LLM-generated code execution; обязательные out-of-sample, walk-forward, costs/slippage, robustness и Monte Carlo gates.
+- [ ] Затем добавить durable agent outcome evaluation/calibration/drift monitoring. Никакого автономного самоизменения prompt policies, permissions, risk rules или production strategies.
+
+**Safety boundary остаётся неизменным:** public read-only exchange data only; no trading API keys, private account endpoints, live orders or LIVE mode. Owner-only access; no main merge, migration, hosting, production deployment or online Android without separate explicit approval.
