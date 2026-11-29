@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { strategyFactoryEvaluationRequestSchema, type StrategyFactoryEvaluationRequest } from "@shared/strategyFactory";
 import type { MarketCandle } from "../../market-data/core/MarketDataTypes";
 import {
   runBacktest,
@@ -285,7 +286,7 @@ export function evaluateStrategyDraft(
     throw new StrategyFactoryEvaluationInputError("Strategy evaluation is limited to 50,000 historical candles");
   }
 
-  const request = (awaitParseEvaluationRequest(requestInput));
+  const request = parseEvaluationRequest(requestInput);
   const compiled = compileStrategySpec(request.spec, request.execution);
   const { startTime, endTime, ...backtestConfig } = compiled;
 
@@ -380,9 +381,6 @@ export function evaluateStrategyDraft(
   };
 }
 
-function awaitParseEvaluationRequest(input: unknown): StrategyFactoryEvaluationRequest {
-  // Kept synchronous so validation completes before any historical computation starts.
+function parseEvaluationRequest(input: unknown): StrategyFactoryEvaluationRequest {
   return strategyFactoryEvaluationRequestSchema.parse(input);
 }
-
-import { strategyFactoryEvaluationRequestSchema } from "@shared/strategyFactory";
