@@ -24,12 +24,12 @@ export class DrizzleHistoricalCandleStore implements HistoricalCandleStore {
     });
   }
 
-  async list(symbol: string, interval: string, startTime: number, endTime: number, limit: number) {
+  async list(symbol: string, interval: string, source: string, startTime: number, endTime: number, limit: number) {
     const db = await getDb();
     if (!db) throw new Error("Historical database is unavailable");
     const rows = await db.select().from(historicalCandles).where(and(
       eq(historicalCandles.symbol, symbol), eq(historicalCandles.interval, interval),
-      gte(historicalCandles.openTime, startTime), lte(historicalCandles.openTime, endTime),
+      eq(historicalCandles.source, source), gte(historicalCandles.openTime, startTime), lte(historicalCandles.openTime, endTime),
     )).orderBy(asc(historicalCandles.openTime)).limit(limit);
 
     return rows.map(({ id: _id, ...row }) => {
