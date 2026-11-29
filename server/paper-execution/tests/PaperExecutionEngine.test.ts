@@ -14,7 +14,8 @@ const signal: PaperSignalRecord = {
   userOpenId: "user-1", signalId: "a".repeat(24), marketRunId: "market-run",
   validationDigest: "b".repeat(64), marketEvidenceDigest: "c".repeat(64),
   marketDataSource: "binance-spot", symbol: "BTCUSDT", interval: "15m", direction: "LONG",
-  thesisCodes: ["close_above_ema20", "ema20_above_ema50", "trend_structure_up"], createdAt: now - 60_000, status: "accepted",
+  thesisCodes: ["close_above_ema20", "ema20_above_ema50", "trend_structure_up"],
+  createdAt: now - 60_000, expiresAt: now + 240_000, status: "accepted",
 };
 const instrument: PaperInstrumentRules = {
   symbol: "BTCUSDT", contractMultiplier: "1", quantityStep: "0.001",
@@ -97,6 +98,22 @@ describe("PAPER execution engine", () => {
     const mark = calculatePaperUnrealizedPnl(opened.position!, "95.0", account.feeBps, account.slippageBps);
     expect(Number(mark.netUnrealizedPnl)).toBeLessThan(0);
     expect(sumPaperDecimals(["100", "-25.5"])).toBe("74.5");
+  });
+
+  it("rejects an accepted signal at or after its server-issued expiry", () => {
+    expect(() => preparePaperPosition({
+      userOpenId: "user-1",
+      account,
+      signal: { ...signal, expiresAt: now },
+      instrument,
+      markPrice: "100.0",
+      executionPriceSource: "binance-usdm-futures",
+      instrumentRulesSource: "binance-usdm-instrument-rules",
+      stopPrice: "98.0",
+      targetPrice: "104.0",
+      currentOpenPositions: 0,
+      now,
+    })).toThrow(/approval expired/i);
   });
 
   it("closes a virtual position and accounts for PnL and fees", () => {
