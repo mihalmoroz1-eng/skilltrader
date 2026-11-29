@@ -120,15 +120,17 @@ export class BybitSpotProvider implements MarketDataProvider {
     }
 
     const payload = await readJson(response);
-    if (!payload || typeof payload !== "object" || !("retCode" in payload) ||
-        !("result" in payload) || !payload.result || typeof payload.result !== "object" ||
-        !("list" in payload.result) || !Array.isArray(payload.result.list)) {
+    if (!payload || typeof payload !== "object" || !("retCode" in payload) || typeof payload.retCode !== "number") {
       throw new MarketDataProviderError("Bybit returned an invalid response envelope", "invalid-json", response.status);
     }
     if (payload.retCode !== 0) {
       const rateLimited = payload.retCode === 10006 || payload.retCode === 10018 || payload.retCode === 10429;
       throw new MarketDataProviderError("Bybit rejected the public Spot market data request",
         rateLimited ? "rate-limit" : "invalid-request", response.status);
+    }
+    if (!("result" in payload) || !payload.result || typeof payload.result !== "object" ||
+        !("list" in payload.result) || !Array.isArray(payload.result.list)) {
+      throw new MarketDataProviderError("Bybit returned an invalid candle response envelope", "invalid-json", response.status);
     }
 
     const rows = payload.result.list as unknown[];

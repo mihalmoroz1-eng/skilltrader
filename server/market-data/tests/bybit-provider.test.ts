@@ -41,7 +41,7 @@ describe("Bybit Spot public provider", () => {
 
   it("maps Bybit API rate-limit codes", async () => {
     const provider = new BybitSpotProvider(
-      vi.fn(async () => new Response(JSON.stringify({ retCode: 10006, retMsg: "Too many visits", result: { list: [] } }), { status: 200 })) as typeof fetch,
+      vi.fn(async () => new Response(JSON.stringify({ retCode: 10006, retMsg: "Too many visits", result: {} }), { status: 200 })) as typeof fetch,
     );
     await expect(provider.fetchCandles("BTCUSDT", "1m", 10)).rejects.toMatchObject({ kind: "rate-limit" });
   });
