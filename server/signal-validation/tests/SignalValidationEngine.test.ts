@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MarketIntelligenceResult } from "@shared/marketIntelligence";
 import { validateSignalCandidate } from "../core/SignalValidationEngine";
+import { SIGNAL_REVIEW_TTL_MS } from "@shared/signalValidation";
 
 const NOW = Date.UTC(2026, 10, 24, 20, 0, 0);
 const BASE_MARKET_CODES = [
@@ -100,6 +101,10 @@ describe("deterministic signal validation engine", () => {
     expect(result.manualReviewOnly).toBe(true);
     expect(result.provenance.marketDataSource).toBe("binance-spot");
     expect(result.candidate?.marketDataSource).toBe("binance-spot");
+    expect(result.candidate?.createdAt).toBe(NOW);
+    expect(result.candidate?.expiresAt).toBe(NOW + SIGNAL_REVIEW_TTL_MS);
+    expect(result.provenance.symbol).toBe("BTCUSDT");
+    expect(result.provenance.interval).toBe("15m");
     expect(result.provenance.validationDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
