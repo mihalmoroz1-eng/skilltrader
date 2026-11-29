@@ -89,49 +89,100 @@ class PaperRepository(
         }
     }
 
+    suspend fun setProtection(positionId: Long, stopLossText: String?, takeProfitText: String?) =
+        withContext(Dispatchers.IO) {
+            require(positionId > 0) { "Некорректный идентификатор позиции." }
+            database.withTransaction {
+                val position = paperDao.findPosition(positionId)
+                    ?: throw IllegalArgumentException("PAPER-позиция не найдена.")
+                require(position.status == "OPEN") { "Защиту можно менять только у открытой позиции." }
+                val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа")
+                val stopLoss = stopLossText?.trim()?.takeIf(String::isNotEmpty)?.let {
+                    parsePositiveDecimal(it, "Stop-Loss")
+                }
+                val takeProfit = takeProfitText?.trim()?.takeIf(String::isNotEmpty)?.let {
+                    parsePositiveDecimal(it, "Take-Profit")
+                }
+                require(stopLoss == null || stopLoss < entryPrice) {
+                    "Для LONG-позиции Stop-Loss должен быть ниже цены входа."
+                }
+                require(takeProfit == null || takeProfit > entryPrice) {
+                    "Для LONG-позиции Take-Profit должен быть выше цены входа."
+                }
+                paperDao.updatePosition(position.copy(
+                    stopLossPrice = stopLoss?.stripTrailingZeros()?.toPlainString(),
+                    takeProfitPrice = takeProfit?.stripTrailingZeros()?.toPlainString()
+                ))
+                paperDao.insertEvent(PaperEventEntity(
+                    eventType = "PAPER_PROTECTION_UPDATED",
+                    summary = "Уровни защиты обновлены для " + position.symbol,
+                    occurredAt = System.currentTimeMillis()
+                ))
+            }
+            evaluateProtectionTriggers()
+        }
+
+    suspend fun evaluateProtectionTriggers(): Int = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            var closedCount = 0
+            paperDao.findOpenPositions().forEach { position ->
+                val instrument = database.marketDao().findInstrument(position.symbol) ?: return@forEach
+                val marketPrice = runCatching {
+                    parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена")
+                }.getOrNull() ?: return@forEach
+                val stopLossHit = position.stopLossPrice?.let { marketPrice <= BigDecimal(it) } ?: false
+                val takeProfitHit = position.takeProfitPrice?.let { marketPrice >= BigDecimal(it) } ?: false
+                if (stopLossHit || takeProfitHit) {
+                    closePositionWithinTransaction(position, marketPrice, if (stopLossHit) "STOP_LOSS" else "TAKE_PROFIT")
+                    closedCount++
+                }
+            }
+            closedCount
+        }
+    }
+
     suspend fun closeDemoPosition(positionId: Long) = withContext(Dispatchers.IO) {
         require(positionId > 0) { "Некорректный идентификатор позиции." }
-
         database.withTransaction {
             val position = paperDao.findPosition(positionId)
                 ?: throw IllegalArgumentException("PAPER-позиция не найдена.")
             require(position.status == "OPEN") { "Эта PAPER-позиция уже закрыта." }
-
             val instrument = database.marketDao().findInstrument(position.symbol)
                 ?: throw IllegalStateException("Текущая DEMO-цена инструмента недоступна.")
-            val marketPrice = parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена")
-            val executionPrice = marketPrice.multiply(SELL_EXECUTION_FACTOR)
-            val quantity = parsePositiveDecimal(position.quantity, "Количество позиции")
-            val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа с издержками")
-            val proceeds = executionPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
-            val realizedPnl = executionPrice.subtract(entryPrice)
-                .multiply(quantity)
-                .setScale(2, RoundingMode.HALF_UP)
-
-            val currentAccount = paperDao.findAccount()
-                ?: throw IllegalStateException("PAPER-счёт не найден.")
-            val updatedCash = BigDecimal(currentAccount.cashBalance)
-                .add(proceeds)
-                .setScale(2, RoundingMode.HALF_UP)
-            val now = System.currentTimeMillis()
-
-            paperDao.updatePosition(
-                position.copy(
-                    status = "CLOSED",
-                    exitPrice = executionPrice.stripTrailingZeros().toPlainString(),
-                    realizedPnl = realizedPnl.toPlainString(),
-                    closedAt = now
-                )
-            )
-            paperDao.updateCashBalance(updatedCash.toPlainString())
-            paperDao.insertEvent(
-                PaperEventEntity(
-                    eventType = "PAPER_CLOSE",
-                    summary = "Закрыта DEMO-позиция ${position.symbol}; виртуальный PnL: $realizedPnl USD.",
-                    occurredAt = now
-                )
+            closePositionWithinTransaction(
+                position,
+                parsePositiveDecimal(instrument.lastPrice, "Текущая DEMO-цена"),
+                "MANUAL"
             )
         }
+    }
+
+    private suspend fun closePositionWithinTransaction(
+        position: PaperPositionEntity,
+        marketPrice: BigDecimal,
+        reason: String
+    ) {
+        val executionPrice = marketPrice.multiply(SELL_EXECUTION_FACTOR)
+        val quantity = parsePositiveDecimal(position.quantity, "Количество позиции")
+        val entryPrice = parsePositiveDecimal(position.entryPrice, "Цена входа с издержками")
+        val proceeds = executionPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+        val realizedPnl = executionPrice.subtract(entryPrice).multiply(quantity).setScale(2, RoundingMode.HALF_UP)
+        val currentAccount = paperDao.findAccount()
+            ?: throw IllegalStateException("PAPER-счёт не найден.")
+        val updatedCash = BigDecimal(currentAccount.cashBalance).add(proceeds).setScale(2, RoundingMode.HALF_UP)
+        val now = System.currentTimeMillis()
+        paperDao.updatePosition(position.copy(
+            status = "CLOSED",
+            exitPrice = executionPrice.stripTrailingZeros().toPlainString(),
+            realizedPnl = realizedPnl.toPlainString(),
+            closedAt = now
+        ))
+        paperDao.updateCashBalance(updatedCash.toPlainString())
+        paperDao.insertEvent(PaperEventEntity(
+            eventType = "PAPER_CLOSE",
+            summary = "Закрыта DEMO-позиция " + position.symbol + " (" + reason + "); PnL: " + realizedPnl + " USD.",
+            occurredAt = now
+        ))
     }
 
     private fun parsePositiveDecimal(value: String, label: String): BigDecimal {
