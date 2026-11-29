@@ -109,6 +109,11 @@ describe("StrategyFactoryEvaluationEngine", () => {
     expect(result.executionEligible).toBe(false);
     expect(result.paperMutationEligible).toBe(false);
     expect(result.promotionEligible).toBe(false);
+    expect(result.acceptancePolicy.version).toBe("strategy-screen-v1.0.0");
+    expect(result.acceptancePolicy.checks).toHaveLength(9);
+    expect(result.acceptancePolicy.executionEligible).toBe(false);
+    expect(result.acceptancePolicy.paperMutationEligible).toBe(false);
+    expect(result.acceptancePolicy.promotionEligible).toBe(false);
   });
 
   it("measures bounded parameter sensitivity for all four strategies only on OOS folds", () => {
