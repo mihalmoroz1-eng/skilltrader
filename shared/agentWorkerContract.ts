@@ -16,7 +16,10 @@ function jsonByteLength(value: unknown): number {
 }
 
 function containsForbiddenCredentialKey(value: unknown, depth = 0): boolean {
-  if (depth > 12 || value === null || typeof value !== "object") return false;
+  // Fail closed on excessive nesting: stopping traversal must never turn a
+  // deeply hidden credential into an accepted payload.
+  if (depth > 12) return true;
+  if (value === null || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(item => containsForbiddenCredentialKey(item, depth + 1));
   return Object.entries(value as Record<string, unknown>).some(([key, child]) =>
     /^(?:api[_-]?key|exchange[_-]?api[_-]?key|secret|password|token|authorization|private[_-]?key|exchange[_-]?credential|access[_-]?token|refresh[_-]?token|client[_-]?secret)$/iu.test(key.replace(/([a-z0-9])([A-Z])/gu, "$1_$2").replace(/[-\s]/gu, "_")) ||
