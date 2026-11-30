@@ -21,7 +21,7 @@ describe("AI agent registry", () => {
     expect(new Set(AI_AGENT_IDS).size).toBe(AI_AGENT_IDS.length);
     for (const agentId of AI_AGENT_IDS) {
       const agent = getAgentRegistryEntry(agentId);
-      expect(agent.maxModelCallsPerRun).toBe(1);
+      expect(agent.maxModelCallsPerRun).toBe(agentId === "bull" || agentId === "bear" ? 2 : 1);
       expect(agent.maxRetries).toBe(0);
       expect(agent.timeoutMs).toBeGreaterThan(0);
       expect(agent.maxCompletionTokens).toBeGreaterThan(0);
@@ -35,7 +35,7 @@ describe("AI agent registry", () => {
     expect(AI_AGENT_REGISTRY.research.group).toBe("research");
   });
 
-  it("plans exactly four core calls or six calls with an explicitly requested debate", () => {
+  it("plans exactly four core calls or eight calls with an explicitly requested hybrid debate", () => {
     const basePlan = createMarketIntelligenceCallPlan();
     expect(basePlan.agentIds).toEqual(["market", "strategy", "risk", "critic"]);
     expect(basePlan.modelCallBudget).toBe(4);
@@ -43,8 +43,8 @@ describe("AI agent registry", () => {
 
     const debatePlan = createMarketIntelligenceCallPlan(true);
     expect(debatePlan.agentIds).toEqual(["market", "strategy", "risk", "bull", "bear", "critic"]);
-    expect(debatePlan.modelCallBudget).toBe(6);
-    expect(debatePlan.modelCallBudget).toBeLessThanOrEqual(6);
+    expect(debatePlan.modelCallBudget).toBe(8);
+    expect(debatePlan.modelCallBudget).toBeLessThanOrEqual(8);
   });
 });
 
@@ -84,6 +84,7 @@ describe("agent mission lifecycle", () => {
       agentId: "bull",
       createdAt: 100,
       sourceDigest: SOURCE_DIGEST,
+      attemptBudget: 1,
     });
 
     expect(() => transitionAgentMission(queued, "completed", 101)).toThrow();
