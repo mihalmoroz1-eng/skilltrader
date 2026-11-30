@@ -120,7 +120,9 @@ object AgentProtocolValidator {
         if (message.deadlineAtMs <= nowMs || message.deadlineAtMs > message.envelope.expiresAtMs) {
             return invalid("dispatch_deadline_outside_envelope")
         }
-        if (message.inputJson.isBlank()) return invalid("invalid_input")
+        if (message.inputJson.isBlank() ||
+            runCatching { org.json.JSONObject(message.inputJson) }.isFailure
+        ) return invalid("invalid_input")
         return AgentProtocolValidation.Valid
     }
 
