@@ -269,7 +269,7 @@ type StrategyParameterVariant = {
   parameterOverrides: Partial<Pick<BacktestConfig, StrategyParameterKey>>;
 };
 
-function createParameterVariants(spec: StrategySpec): StrategyParameterVariant[] {
+function createParameterVariants(spec: StrategySpec, riskBps: number): StrategyParameterVariant[] {
   const values = spec.parameters;
   const variants: StrategyParameterVariant[] = [];
   const add = (key: StrategyParameterKey, value: number, minimum: number, maximum: number) => {
@@ -361,7 +361,10 @@ function createParameterVariants(spec: StrategySpec): StrategyParameterVariant[]
       for (const delta of [-5, 5]) add("donchianLookbackPeriod", lookback + delta, 2, 500);
       for (const delta of [-2, 2]) add("donchianAtrPeriod", atrPeriod + delta, 2, 100);
       for (const delta of [-2_500, 2_500]) add("donchianAtrMultiplierBps", multiplier + delta, 5_000, 50_000);
-      for (const delta of [-10, 10]) add("donchianMinimumStopBps", minimumStop + delta, 10, 5_000);
+      for (const delta of [-10, 10]) {
+        const candidate = minimumStop + delta;
+        if (candidate > riskBps) add("donchianMinimumStopBps", candidate, 10, 5_000);
+      }
       for (const delta of [-5, 5]) add("donchianBreakoutBufferBps", buffer + delta, 0, 500);
       break;
     }
@@ -397,7 +400,7 @@ function calculateParameterSensitivity(
   config: BacktestConfig,
   walkForward: StrategyFactoryEvaluationRequest["walkForward"],
 ): StrategyFactoryParameterSensitivity {
-  const variants = createParameterVariants(spec);
+  const variants = createParameterVariants(spec, config.riskBps);
   const requiredCandles = walkForward.trainingCandles +
     (walkForward.windowCount - 1) * walkForward.stepCandles +
     walkForward.validationCandles;
