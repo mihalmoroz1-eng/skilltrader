@@ -29,7 +29,7 @@ type AgentDefinition = {
     | "public_spot_and_futures_facts"
     | "owner_strategy_brief";
   outputContract: string;
-  maxModelCallsPerRun: 1;
+  maxModelCallsPerRun: number;
   maxCompletionTokens: number;
   timeoutMs: number;
   maxRetries: 0;
@@ -156,7 +156,7 @@ export const MARKET_INTELLIGENCE_DEBATE_AGENT_IDS = [
   "bear",
 ] as const satisfies readonly MarketIntelligenceAgentId[];
 
-export const MARKET_INTELLIGENCE_MAX_MODEL_CALLS = 6;
+export const MARKET_INTELLIGENCE_MAX_MODEL_CALLS = 8;
 
 export type MarketIntelligenceCallPlan = {
   agentIds: readonly MarketIntelligenceAgentId[];
