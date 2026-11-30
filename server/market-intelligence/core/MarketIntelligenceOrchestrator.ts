@@ -428,8 +428,54 @@ function assertTrustGate(processed: ProcessedMarketData, now: number): void {
   ) {
     throw new MarketIntelligenceTrustGateError("candle_quality_counts_invalid");
   }
-  if (!Array.isArray(processed.indicators) || processed.indicators.length !== processed.quality.closedCandleCount) {
-    throw new MarketIntelligenceTrustGateError("indicator_series_alignment_invalid");
+  const closedCandles = processed.candles.filter(candle =>
+    Number.isSafeInteger(candle.closeTime) && candle.closeTime < processed.processedAt
+  );
+  if (closedCandles.length !== processed.quality.closedCandleCount) {
+    throw new MarketIntelligenceTrustGateError("closed_candle_count_mismatch");
+  }
+  if (processed.candles.length !== processed.quality.closedCandleCount + processed.quality.incompleteCandleCount) {
+    throw new MarketIntelligenceTrustGateError("candle_array_count_mismatch");
+  }
+  const intervalMs = intervalMilliseconds(processed.interval);
+  if (intervalMs === null) {
+    throw new MarketIntelligenceTrustGateError("unsupported_market_interval");
+  }
+  for (let index = 0; index < closedCandles.length; index += 1) {
+    const candle = closedCandles[index];
+    const open = Number(candle.open);
+    const high = Number(candle.high);
+    const low = Number(candle.low);
+    const close = Number(candle.close);
+    const volume = Number(candle.volume);
+    if (!Number.isSafeInteger(candle.openTime) || !Number.isSafeInteger(candle.closeTime) ||
+        candle.closeTime !== candle.openTime + intervalMs - 1 ||
+        ![open, high, low, close, volume].every(Number.isFinite) ||
+        open <= 0 || high <= 0 || low <= 0 || close <= 0 || volume < 0 ||
+        high < Math.max(open, close) || low > Math.min(open, close) || high < low) {
+      throw new MarketIntelligenceTrustGateError("candle_ohlcv_invalid");
+    }
+    if (index > 0) {
+      const previous = closedCandles[index - 1];
+      if (candle.openTime !== previous.openTime + intervalMs) {
+        throw new MarketIntelligenceTrustGateError("closed_candle_sequence_invalid");
+      }
+    }
+    const indicator = processed.indicators[index];
+    if (!indicator || indicator.openTime !== candle.openTime ||
+        indicator.closeTime !== candle.closeTime) {
+      throw new MarketIntelligenceTrustGateError("indicator_candle_alignment_invalid");
+    }
+    const values = [
+      indicator.ema20, indicator.ema50, indicator.rsi14, indicator.macdLine,
+      indicator.macdSignal, indicator.macdHistogram, indicator.atr14, indicator.vwap,
+    ];
+    if (!values.every(value => typeof value === "number" && Number.isFinite(value)) ||
+        indicator.ema20 <= 0 || indicator.ema50 <= 0 ||
+        indicator.rsi14 < 0 || indicator.rsi14 > 100 ||
+        indicator.atr14 < 0 || indicator.vwap <= 0) {
+      throw new MarketIntelligenceTrustGateError("indicator_values_invalid");
+    }
   }
 }
 
