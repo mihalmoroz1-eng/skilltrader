@@ -164,3 +164,44 @@ The upstream `examples/llama.android` sample at the pinned revision sets `minSdk
 - The upstream Android guide documents a supported Android NDK route and the relevant portable CPU flags: https://github.com/ggml-org/llama.cpp/blob/cd959bae99ff4bed22bef2604f45241c09bbb8c8/docs/android.md
 - The upstream sample's `minSdk = 33` is a property of that sample app/module, not proof that every minimal JNI integration needs API 33.
 - This is a reviewed source selection and integration decision, not a claim that the source has already been imported, compiled, or executed in SkillTrade.
+
+
+## Android llama.cpp implementation status — 2026-11-30
+
+This section supersedes the earlier pre-integration audit above. The earlier audit is retained as a dated record of the repository state before JNI work began.
+
+### Implemented in the repository
+
+- Pinned llama.cpp as a Git submodule at upstream commit `cd959bae99ff4bed22bef2604f45241c09bbb8c8` (v0.9.0).
+- Added an opt-in Android NDK/CMake build. The standard DEMO build remains independent of the native toolchain; enable the native debug build explicitly with `-PSKILLTRADE_ENABLE_LLAMA_CPP=true`.
+- Added a SkillTrade-owned C++20 JNI library with bounded model/context setup, generation, cancellation, unload, and version access.
+- Added the Kotlin `NativeLlamaRuntime` wrapper with process-wide serialization, app-private model storage, SHA-256 verification before load, bounded context/output/thread settings, and explicit close/unload.
+- Added Android instrumentation coverage for native library loading when enabled and for the disabled default DEMO configuration.
+- Native build configuration currently accepts `arm64-v8a` and `x86_64`; x86_64 is the ABI exercised by the successful emulator workflow.
+
+### CI evidence
+
+The following workflow runs completed successfully for commit `15c857d6800774de6f84045d55d3b6a921688171`:
+
+- Android Native llama.cpp Emulator Test — run `46487605060`; native build, JNI library load smoke test, and Android instrumentation job succeeded on an x86_64 API 36 emulator.
+- Android Emulator Tests — run `46487605268`; Android self-test, unit tests, Room integration, and PAPER integration job succeeded on an API 36 emulator.
+- CI — run `46487605116`; successful.
+- Docker Image Smoke — run `46487605051`; successful.
+- Secret Scanning — run `46487605178`; successful.
+
+These runs validate the native build and library-load path, not a full GGUF inference session. The native instrumentation smoke test checks that the JNI library loads and returns a non-empty llama.cpp version. No verified GGUF model was supplied to the test, so cold model load, prompt tokenization, generated output, cancellation during real inference, and memory/thermal behavior remain unverified.
+
+### Remaining work before connecting Android agents
+
+1. Define a versioned GGUF manifest including exact upstream model revision, conversion source, quantization, tokenizer metadata, license, expected file size, and SHA-256.
+2. Add strict manifest validation and safe owner-initiated model import into app-private storage. Do not auto-download or bundle weights.
+3. Add an instrumented test using a small, legally reviewed GGUF fixture that verifies model load, a bounded deterministic prompt, non-empty generated output, cancellation, and unload. Keep model weights out of Git and APK artifacts; use a controlled CI fixture mechanism only if its licensing and provenance are approved.
+4. Benchmark cold/warm load, first-token latency, tokens/second, peak memory, cancellation, and repeated-run stability on x86_64 emulator and a physical ARM64 device.
+5. Only after those tests pass, connect `NativeLlamaRuntime` to the existing agent coordinator behind explicit owner-controlled enablement.
+
+### Safety and release status
+
+- PAPER/DEMO only; no LIVE execution or exchange order access.
+- No deployment, PR merge, or release APK was produced by these checks.
+- The CI workflow uses `connectedDebugAndroidTest` to run emulator instrumentation; it does not publish an APK artifact.
+- Keep the native feature opt-in until a real model-backed inference test and device qualification pass.
