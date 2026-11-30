@@ -823,14 +823,23 @@ export class MarketIntelligenceOrchestrator {
     const knowledgeWarning = failedEvidenceAgents.length > 0
       ? `Approved knowledge retrieval failed for: ${failedEvidenceAgents.join(", ")}; affected agents used canonical market facts only.`
       : undefined;
-    const [market, strategy, risk, debateAgents] = await Promise.all([
-      invokeAgent("market", SYSTEM_PROMPTS.market, facts, responseFormatFor("market"), this.modelCall, evidenceByAgent.market ?? []),
-      invokeAgent("strategy", SYSTEM_PROMPTS.strategy, facts, responseFormatFor("strategy"), this.modelCall, evidenceByAgent.strategy ?? []),
-      invokeAgent("risk", SYSTEM_PROMPTS.risk, facts, responseFormatFor("risk"), this.modelCall, evidenceByAgent.risk ?? []),
+    let modelCalls = 0;
+    const budgetedModelCall: AgentCall = async (params) => {
+      if (modelCalls >= callPlan.modelCallBudget) {
+        throw new MarketIntelligenceAgentCallError("critic", new Error("model_call_budget_exhausted"));
+      }
+      modelCalls += 1;
+      return this.modelCall(params);
+    };
+
+    const [market, strategy, risk, initialDebateAgents] = await Promise.all([
+      invokeAgent("market", SYSTEM_PROMPTS.market, facts, responseFormatFor("market"), budgetedModelCall, evidenceByAgent.market ?? []),
+      invokeAgent("strategy", SYSTEM_PROMPTS.strategy, facts, responseFormatFor("strategy"), budgetedModelCall, evidenceByAgent.strategy ?? []),
+      invokeAgent("risk", SYSTEM_PROMPTS.risk, facts, responseFormatFor("risk"), budgetedModelCall, evidenceByAgent.risk ?? []),
       includeBullBearDebate
         ? Promise.all([
-            invokeAgent("bull", SYSTEM_PROMPTS.bull, facts, responseFormatFor("bull"), this.modelCall, evidenceByAgent.bull ?? []),
-            invokeAgent("bear", SYSTEM_PROMPTS.bear, facts, responseFormatFor("bear"), this.modelCall, evidenceByAgent.bear ?? []),
+            invokeAgent("bull", SYSTEM_PROMPTS.bull, facts, responseFormatFor("bull"), budgetedModelCall, evidenceByAgent.bull ?? [], "initial"),
+            invokeAgent("bear", SYSTEM_PROMPTS.bear, facts, responseFormatFor("bear"), budgetedModelCall, evidenceByAgent.bear ?? [], "initial"),
           ])
         : Promise.resolve(undefined),
     ]);
@@ -838,9 +847,39 @@ export class MarketIntelligenceOrchestrator {
     const marketOutput = market.output as MarketAgentOutput;
     const strategyOutput = strategy.output as StrategyAgentOutput;
     const riskOutput = risk.output as RiskAgentOutput;
-    const debate = debateAgents ? {
-      bull: debateAgents[0].output as BullCaseAgentOutput,
-      bear: debateAgents[1].output as BearCaseAgentOutput,
+
+    const rebuttalAgents = initialDebateAgents
+      ? await Promise.all([
+          invokeAgent(
+            "bull",
+            `${SYSTEM_PROMPTS.bull}
+Это второй этап дебатов. Ответь на первоначальную медвежью гипотезу BEAR: проверь её evidence-коды, признай сильные подтверждённые аргументы, укажи только конкретные неподтверждённые или противоречащие серверным фактам пункты. Сохраняй бычью роль, но можешь снизить strength. Не выдумывай новые факты.`,
+            facts,
+            responseFormatFor("bull"),
+            budgetedModelCall,
+            evidenceByAgent.bull ?? [],
+            "rebuttal",
+            { ownInitialCase: initialDebateAgents[0].output, opposingInitialCase: initialDebateAgents[1].output },
+          ),
+          invokeAgent(
+            "bear",
+            `${SYSTEM_PROMPTS.bear}
+Это второй этап дебатов. Ответь на первоначальную бычью гипотезу BULL: проверь её evidence-коды, признай сильные подтверждённые аргументы, укажи только конкретные неподтверждённые или противоречащие серверным фактам пункты. Сохраняй медвежью роль, но можешь снизить strength. Не выдумывай новые факты.`,
+            facts,
+            responseFormatFor("bear"),
+            budgetedModelCall,
+            evidenceByAgent.bear ?? [],
+            "rebuttal",
+            { ownInitialCase: initialDebateAgents[1].output, opposingInitialCase: initialDebateAgents[0].output },
+          ),
+        ])
+      : undefined;
+
+    const debate = initialDebateAgents && rebuttalAgents ? {
+      bull: initialDebateAgents[0].output as BullCaseAgentOutput,
+      bear: initialDebateAgents[1].output as BearCaseAgentOutput,
+      bullRebuttal: rebuttalAgents[0].output as BullCaseAgentOutput,
+      bearRebuttal: rebuttalAgents[1].output as BearCaseAgentOutput,
     } : undefined;
 
     const critic = await invokeCritic(
@@ -848,8 +887,9 @@ export class MarketIntelligenceOrchestrator {
       marketOutput,
       strategyOutput,
       riskOutput,
-      this.modelCall,
+      budgetedModelCall,
       evidenceByAgent.critic ?? [],
+      debate,
     );
 
     const consistent = critic.output.verdict === "consistent" && critic.output.conflictCodes.length === 0;
@@ -877,7 +917,7 @@ export class MarketIntelligenceOrchestrator {
       strategy: strategy.model,
       risk: risk.model,
       critic: critic.model,
-      ...(debateAgents ? { bull: debateAgents[0].model, bear: debateAgents[1].model } : {}),
+      ...(initialDebateAgents && rebuttalAgents ? { bull: initialDebateAgents[0].model, bear: initialDebateAgents[1].model, bullRebuttal: rebuttalAgents[0].model, bearRebuttal: rebuttalAgents[1].model } : {}),
     };
     const resultBody = {
       market: marketOutput,
@@ -924,7 +964,7 @@ export class MarketIntelligenceOrchestrator {
       market.mission,
       strategy.mission,
       risk.mission,
-      ...(debateAgents ? [debateAgents[0].mission, debateAgents[1].mission] : []),
+      ...(initialDebateAgents && rebuttalAgents ? [initialDebateAgents[0].mission, initialDebateAgents[1].mission, rebuttalAgents[0].mission, rebuttalAgents[1].mission] : []),
       critic.mission,
     ];
 
