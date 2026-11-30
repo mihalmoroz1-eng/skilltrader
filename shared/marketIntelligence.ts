@@ -58,6 +58,8 @@ export const CRITIC_CONFLICT_CODES = [
   "unsupported_evidence",
   "unsupported_certainty",
   "data_quality_disagreement",
+  "bull_bear_evidence_misrepresentation",
+  "debate_ignored_counter_evidence",
 ] as const;
 
 export const marketIntelligenceRequestSchema = marketDataRequestSchema.extend({
@@ -124,6 +126,8 @@ export type MarketIntelligenceResult = {
   debate?: {
     bull: BullCaseAgentOutput;
     bear: BearCaseAgentOutput;
+    bullRebuttal: BullCaseAgentOutput;
+    bearRebuttal: BearCaseAgentOutput;
   };
   critic: CriticAgentOutput;
   provenance: {
@@ -159,6 +163,8 @@ export type MarketIntelligenceResult = {
       critic: string;
       bull?: string;
       bear?: string;
+      bullRebuttal?: string;
+      bearRebuttal?: string;
     };
     evidenceDigest: string;
   };
