@@ -78,3 +78,28 @@ describe("AgentVoiceSessionManager", () => {
     ])).toThrow("Duplicate agent voice profile");
   });
 });
+
+
+describe("AgentVoiceSessionManager event stream", () => {
+  it("publishes lifecycle events in order and supports unsubscribe", () => {
+    const manager = new AgentVoiceSessionManager(() => 2_000);
+    const events: string[] = [];
+    const unsubscribe = manager.subscribe(event => events.push(event.type));
+    const session = manager.create("owner-1");
+    const id = manager.enqueue("owner-1", session.sessionId, { agentId: "market", text: "Обзор рынка" });
+    const claimed = manager.claimNext("owner-1", session.sessionId)!;
+    manager.finish("owner-1", session.sessionId, id, claimed.interruptionVersion);
+    manager.ownerCommand("owner-1", session.sessionId, { command: "pause" });
+    unsubscribe();
+    manager.ownerCommand("owner-1", session.sessionId, { command: "resume" });
+    expect(events).toEqual([
+      "session.created", "utterance.queued", "utterance.started", "utterance.finished", "owner.paused",
+    ]);
+  });
+
+  it("isolates session operations from faulty event observers", () => {
+    const manager = new AgentVoiceSessionManager();
+    manager.subscribe(() => { throw new Error("observer failed"); });
+    expect(() => manager.create("owner-1")).not.toThrow();
+  });
+});
