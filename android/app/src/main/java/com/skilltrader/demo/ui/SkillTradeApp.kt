@@ -51,6 +51,7 @@ import com.skilltrader.demo.data.local.MarketInstrumentEntity
 import com.skilltrader.demo.data.local.PaperPositionEntity
 import com.skilltrader.demo.data.local.PaperEventEntity
 import com.skilltrader.demo.data.local.SkillTradeDatabase
+import com.skilltrader.demo.ui.AgentGlobeScreen
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -62,6 +63,7 @@ import java.util.Locale
 private enum class AppTab(val shortLabel: String) {
     OVERVIEW("Обзор"),
     MARKETS("Рынки"),
+    AGENTS("AI-команда"),
     PAPER("PAPER"),
     PRIVACY("Данные")
 }
@@ -214,6 +216,7 @@ fun SkillTradeApp(
                         }
                     )
                     AppTab.MARKETS -> MarketsScreen(markets)
+                    AppTab.AGENTS -> AgentGlobeScreen()
                     AppTab.PAPER -> PaperScreen(
                         cashBalance = account?.cashBalance ?: "—",
                         dailyStartEquity = account?.dailyStartEquity ?: account?.initialBalance ?: "10000.00",
