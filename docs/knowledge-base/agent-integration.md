@@ -121,14 +121,26 @@ A paper's reported result is not a promise of future performance. Conflicting or
 
 ## 10. Current implementation truth
 
-This document defines the integration contract. It does not claim that PDFs/DOCX files have been downloaded, extracted, embedded, or made searchable. It does not claim that any agent already calls a vector index. Those capabilities become complete only after the rollout stages are implemented, tested and connected to the existing agent code.
+The repository now contains a working retrieval service and agent call-site integrations, but the complete ingestion pipeline is not finished.
 
+Implemented in the feature branch:
+- `ResearchAgent` retrieves approved evidence using the `research` role allowlist, passes bounded excerpts to the model as untrusted reference material, and records source metadata and digests.
+- `MarketIntelligenceOrchestrator` retrieves evidence separately for each invoked role (`market`, `strategy`, `risk`, `critic`, and optional `bull`/`bear`). Role-specific topic allowlists are enforced by the retrieval service. Results include per-source agent attribution and a knowledge-evidence digest.
+- `StrategyFactoryAgent` retrieves approved evidence for bounded strategy hypotheses; its fixed template and evaluation constraints remain in force.
+- Retrieval requires owner-approved documents with allowed or user-supplied-only usage status. Re-indexing revokes approval and removes stale chunks before replacement.
+- If retrieval is unavailable, agents fall back to canonical market facts and emit a warning; they do not gain trading or execution authority.
 
-## 8. Current implementation notes
+Still incomplete:
+- PDF/DOCX byte extraction, authenticated owner upload/approval routes and quarantine workflow.
+- A scalable persistent vector index; current similarity ranking is in-memory over at most 2,000 candidate chunks.
+- Applying the knowledge-base migration to a real database, verifying Ollama availability, and end-to-end database integration tests.
+- CI verification of the latest commits. Test cases have been added for the Research Agent and Market Intelligence evidence path, but they must pass in GitHub Actions before this work is considered validated.
 
-- The current persistence adapter uses the repository's existing MySQL connection through `mysql2`; it does not introduce PostgreSQL or pgvector.
+## 11. Current implementation notes
+
+- Persistence uses the repository's existing MySQL connection through `mysql2`; no PostgreSQL or pgvector migration is introduced.
 - Embeddings are requested from the configured local Ollama endpoint and stored as JSON vectors. Similarity ranking currently runs in application memory over a bounded candidate set; this is suitable for an initial small corpus, not a large-scale vector index.
-- `approveKnowledgeDocument` is an explicit service operation. It must only be exposed through an authenticated owner/admin route; do not expose it to model tools or ordinary agent requests.
-- `withdrawKnowledgeDocument` immediately changes the document state so it no longer qualifies for retrieval.
+- `approveKnowledgeDocument` is an explicit service operation. It must only be exposed through an authenticated owner/admin route; it is not a model tool.
+- `withdrawKnowledgeDocument` changes the document state so it no longer qualifies for retrieval.
 - PDF/DOCX byte extraction and authenticated upload routes are not yet implemented. Do not claim that arbitrary files can already be uploaded or parsed.
-- Automated tests, migration application, Ollama availability, and production database verification remain release gates.
+- The migration has not been applied to a production database. Automated tests, migration application, Ollama availability, and production database verification remain release gates.
