@@ -433,4 +433,34 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(latest?.close).not.toBe("900.5");
     expect(output.provenance.closedCandleCount).toBe(60);
   });
+  it("rejects malformed OHLCV candles before any agent model call", async () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0);
+    const call = fakeModelCall({});
+    const processed = createProcessed(now);
+    processed.candles[processed.candles.length - 1].high = "1";
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
+    await expect(orchestrator.analyze(processed)).rejects.toBeInstanceOf(MarketIntelligenceTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("rejects indicator timestamps that do not align with their candle", async () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0);
+    const call = fakeModelCall({});
+    const processed = createProcessed(now);
+    processed.indicators[processed.indicators.length - 1].openTime += INTERVAL_MS;
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
+    await expect(orchestrator.analyze(processed)).rejects.toBeInstanceOf(MarketIntelligenceTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("rejects out-of-range RSI values before any agent model call", async () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0);
+    const call = fakeModelCall({});
+    const processed = createProcessed(now);
+    processed.indicators[processed.indicators.length - 1].rsi14 = 150;
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
+    await expect(orchestrator.analyze(processed)).rejects.toBeInstanceOf(MarketIntelligenceTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
 });
