@@ -47,6 +47,7 @@ target_include_directories(skilltrade_llama_jni PRIVATE
 )
 
 target_compile_options(skilltrade_llama_jni PRIVATE
+    -fexceptions
     -Wall
     -Wextra
     -Wpedantic
