@@ -5,6 +5,7 @@ import { emaCrossoverStrategy, type EmaCrossoverConfig } from "../strategies/Ema
 import { rsiMeanReversionStrategy, type RsiMeanReversionConfig } from "../strategies/RsiMeanReversionStrategy";
 import { macdMomentumStrategy, type MacdMomentumConfig } from "../strategies/MacdMomentumStrategy";
 import { breakoutStrategy, type BreakoutConfig } from "../strategies/BreakoutStrategy";
+import { donchianAtrStrategy, type DonchianAtrConfig } from "../strategies/DonchianAtrStrategy";
 import type { BacktestStrategy, StrategySignalProvider } from "../strategies/Strategy";
 
 export type BacktestConfig = {
@@ -18,12 +19,17 @@ export type BacktestConfig = {
   slippageBps: number;
   fastEmaPeriod: number;
   slowEmaPeriod: number;
-  strategy?: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout";
+  strategy?: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr";
   macdFastPeriod?: number;
   macdSlowPeriod?: number;
   macdSignalPeriod?: number;
   breakoutLookbackPeriod?: number;
   breakoutBufferBps?: number;
+  donchianLookbackPeriod?: number;
+  donchianAtrPeriod?: number;
+  donchianAtrMultiplierBps?: number;
+  donchianMinimumStopBps?: number;
+  donchianBreakoutBufferBps?: number;
   rsiPeriod?: number;
   rsiOversoldLevel?: number;
   rsiOverboughtLevel?: number;
@@ -46,7 +52,7 @@ export type BacktestTrade = {
   exitReason: "stop_loss" | "take_profit" | "opposite_signal" | "strategy_exit" | "end_of_data";
 };
 
-export type BacktestExecutionConfig = Omit<BacktestConfig, "fastEmaPeriod" | "slowEmaPeriod" | "strategy" | "rsiPeriod" | "rsiOversoldLevel" | "rsiOverboughtLevel" | "macdFastPeriod" | "macdSlowPeriod" | "macdSignalPeriod" | "breakoutLookbackPeriod" | "breakoutBufferBps">;
+export type BacktestExecutionConfig = Omit<BacktestConfig, "fastEmaPeriod" | "slowEmaPeriod" | "strategy" | "rsiPeriod" | "rsiOversoldLevel" | "rsiOverboughtLevel" | "macdFastPeriod" | "macdSlowPeriod" | "macdSignalPeriod" | "breakoutLookbackPeriod" | "breakoutBufferBps" | "donchianLookbackPeriod" | "donchianAtrPeriod" | "donchianAtrMultiplierBps" | "donchianMinimumStopBps" | "donchianBreakoutBufferBps">;
 
 export type BacktestResult = {
   runId: string;
@@ -142,6 +148,9 @@ export function runBacktest(candles: MarketCandle[], config: BacktestConfig): Ba
     rsiPeriod: _rsiPeriod, rsiOversoldLevel: _oversold, rsiOverboughtLevel: _overbought,
     macdFastPeriod: _macdFast, macdSlowPeriod: _macdSlow, macdSignalPeriod: _macdSignal,
     breakoutLookbackPeriod: _breakoutLookback, breakoutBufferBps: _breakoutBuffer,
+    donchianLookbackPeriod: _donchianLookback, donchianAtrPeriod: _donchianAtrPeriod,
+    donchianAtrMultiplierBps: _donchianAtrMultiplier, donchianMinimumStopBps: _donchianMinimumStop,
+    donchianBreakoutBufferBps: _donchianBreakoutBuffer,
     ...executionConfig
   } = config;
   if (config.strategy === "rsi_mean_reversion") {
@@ -166,6 +175,16 @@ export function runBacktest(candles: MarketCandle[], config: BacktestConfig): Ba
       breakoutBufferBps: config.breakoutBufferBps ?? 10,
     };
     return runBacktestWithStrategy(candles, executionConfig, breakoutStrategy, strategyConfig);
+  }
+  if (config.strategy === "donchian_atr") {
+    const strategyConfig: DonchianAtrConfig = {
+      lookbackPeriod: config.donchianLookbackPeriod ?? 20,
+      atrPeriod: config.donchianAtrPeriod ?? 14,
+      atrMultiplierBps: config.donchianAtrMultiplierBps ?? 20_000,
+      minimumStopBps: config.donchianMinimumStopBps ?? 100,
+      breakoutBufferBps: config.donchianBreakoutBufferBps ?? 10,
+    };
+    return runBacktestWithStrategy(candles, executionConfig, donchianAtrStrategy, strategyConfig);
   }
   const strategyConfig: EmaCrossoverConfig = { fastEmaPeriod: config.fastEmaPeriod, slowEmaPeriod: config.slowEmaPeriod };
   return runBacktestWithStrategy(candles, executionConfig, emaCrossoverStrategy, strategyConfig);
@@ -273,8 +292,14 @@ export function runBacktestWithStrategy<TConfig>(
     if (!hadPositionAtStart && !position && !exitLong && !exitShort && (crossUp || (config.allowShort && crossDown))) {
       const side = crossUp ? "LONG" : "SHORT";
       const entryPrice = adverseEntryPrice(Number(candle.open), side, slippageRate);
+      const customStopDistance = signalProvider.stopDistanceAt?.(i - 1, entryPrice);
+      const stopDistance = customStopDistance === undefined ? entryPrice * stopRate : customStopDistance;
+      if (customStopDistance === null || !Number.isFinite(stopDistance) || stopDistance <= 0) {
+        continue;
+      }
+      const effectiveStopRate = stopDistance / entryPrice;
       const riskBudget = equity * riskRate;
-      const notional = Math.min(equity, riskBudget / stopRate);
+      const notional = Math.min(equity, riskBudget / effectiveStopRate);
       const quantity = notional / entryPrice;
       const entryFee = notional * feeRate;
       if (quantity > 0 && Number.isFinite(quantity) && entryPrice > 0 && equity > entryFee) {
@@ -282,7 +307,7 @@ export function runBacktestWithStrategy<TConfig>(
         feesPaid += entryFee;
         position = {
           side, entryTime: candle.openTime, entryPrice, quantity,
-          stopPrice: side === "LONG" ? entryPrice * (1 - stopRate) : entryPrice * (1 + stopRate),
+          stopPrice: side === "LONG" ? entryPrice - stopDistance : entryPrice + stopDistance,
           targetPrice: side === "LONG" ? entryPrice * (1 + targetRate) : entryPrice * (1 - targetRate),
           entryFee,
         };
@@ -342,6 +367,7 @@ export function runBacktestWithStrategy<TConfig>(
       "Signals are calculated on candle close and orders are filled no earlier than the next candle open.",
       "If stop-loss and take-profit are both touched in one candle, stop-loss is assumed first.",
       "Fees and adverse slippage are applied on both entry and exit.",
+      "Strategy-defined stops use only the signal candle and earlier data; quantity is sized to the configured equity-risk budget and capped at 1x equity.",
       "Maximum notional exposure is capped at 1x current equity; no leverage or liquidation model is used.",
       "Only contiguous, closed historical candles are accepted; missing intervals cause the run to be rejected.",
       "Results are historical simulation only and do not authorize live or PAPER execution.",
