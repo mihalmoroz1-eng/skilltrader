@@ -26,7 +26,7 @@ const backtestShape = {
   donchianLookbackPeriod: z.number().int().min(2).max(500).default(20),
   donchianAtrPeriod: z.number().int().min(2).max(100).default(14),
   donchianAtrMultiplierBps: z.number().int().min(5_000).max(50_000).default(20_000),
-  donchianMinimumStopBps: z.number().int().min(10).max(5_000).default(100),
+  donchianMinimumStopBps: z.number().int().min(10).max(5_000).default(150),
   donchianBreakoutBufferBps: z.number().int().min(0).max(500).default(10),
   allowShort: z.boolean().default(false),
 };
