@@ -134,3 +134,33 @@ The current Android project was inspected before adding native inference code.
 **Not implemented yet:** CMake/NDK configuration, llama.cpp source pin, JNI implementation, native model loading, token generation, cancellation, and native lifecycle tests.
 
 The first implementation must not report a model as READY merely because the device passes the resource policy or a GGUF file passes SHA-256 verification. Runtime readiness requires a successful native model load and a bounded inference smoke test.
+
+## llama.cpp upstream selection — 2026-11-30
+
+### Reviewed upstream revision
+
+- Upstream: https://github.com/ggml-org/llama.cpp
+- Version tag: `v0.9.0`
+- Immutable source commit: `cd959bae99ff4bed22bef2604f45241c09bbb8c8`
+- The annotated tag object is `c4261a74a59c5a719e8f73038e28633b08f2bea4`; the commit object reports a valid GitHub signature. Pin the commit SHA, not a moving branch name.
+- Upstream core license at this revision: MIT. Third-party notices and licenses must still be reviewed for the exact build configuration and bundled components.
+- Official Android guidance documents NDK/CMake cross-compilation for `arm64-v8a`, with `GGML_NATIVE=OFF`, `GGML_OPENMP=OFF`, `GGML_LLAMAFILE=OFF`, and `LLAMA_OPENSSL=OFF` for the portable CPU build.
+
+### Compatibility finding — do not copy the sample app wholesale
+
+The upstream `examples/llama.android` sample at the pinned revision sets `minSdk = 33`, uses CMake 3.31.6 and NDK 29, and enables additional backend options. SkillTrade currently has `minSdk = 24`, AGP 8.13.0, Kotlin 2.3.20, and no native build configuration. Copying the sample module unchanged would silently raise the minimum Android version and add build/runtime complexity. Keep SkillTrade's existing minimum SDK unless a tested native dependency proves otherwise; do not alter it without an explicit compatibility decision.
+
+### Selected integration approach
+
+1. Pin upstream source to the exact commit above and provision it as a reviewed local third-party source directory before invoking Gradle. Do not fetch a moving upstream branch during the Android build.
+2. Build only the `arm64-v8a` CPU backend first. Do not enable KleidiAI, OpenMP, Vulkan, OpenCL, or vendor-specific accelerators in the first integration.
+3. Link the minimal `llama` target from CMake into a SkillTrade-owned JNI shared library; avoid importing the upstream demo app or its UI dependencies.
+4. Keep the JNI surface narrow and Kotlin-owned lifecycle explicit. One native model/context at a time; no raw native pointers escape into UI code.
+5. Preserve `minSdk = 24` provisionally. Validate the actual native binary against API 24 and the app's ABI/build matrix before claiming support. If the pinned upstream requires a higher API level, report the exact evidence and request a product compatibility decision rather than silently changing it.
+6. Include the upstream MIT notice and applicable third-party notices in the app's legal/third-party notices. Model-weight licenses remain separate and must be reviewed independently.
+
+### Evidence and limitations
+
+- The upstream Android guide documents a supported Android NDK route and the relevant portable CPU flags: https://github.com/ggml-org/llama.cpp/blob/cd959bae99ff4bed22bef2604f45241c09bbb8c8/docs/android.md
+- The upstream sample's `minSdk = 33` is a property of that sample app/module, not proof that every minimal JNI integration needs API 33.
+- This is a reviewed source selection and integration decision, not a claim that the source has already been imported, compiled, or executed in SkillTrade.
