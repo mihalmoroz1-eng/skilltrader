@@ -8,6 +8,7 @@ export const STRATEGY_FACTORY_STRATEGY_IDS = [
   "rsi_mean_reversion",
   "macd_momentum",
   "breakout",
+  "donchian_atr",
 ] as const;
 
 export const strategyFactoryRequestSchema = z.object({
@@ -41,6 +42,11 @@ export const strategySpecParametersSchema = z.object({
   macdSignalPeriod: nullableInteger(2, 100),
   breakoutLookbackPeriod: nullableInteger(2, 500),
   breakoutBufferBps: nullableInteger(0, 500),
+  donchianLookbackPeriod: nullableInteger(2, 500),
+  donchianAtrPeriod: nullableInteger(2, 100),
+  donchianAtrMultiplierBps: nullableInteger(5_000, 50_000),
+  donchianMinimumStopBps: nullableInteger(10, 5_000),
+  donchianBreakoutBufferBps: nullableInteger(0, 500),
 }).strict();
 
 export const strategySpecSchema = z.object({
@@ -58,6 +64,7 @@ export const strategySpecSchema = z.object({
     rsi_mean_reversion: ["rsiPeriod", "rsiOversoldLevel", "rsiOverboughtLevel"],
     macd_momentum: ["macdFastPeriod", "macdSlowPeriod", "macdSignalPeriod"],
     breakout: ["breakoutLookbackPeriod", "breakoutBufferBps"],
+    donchian_atr: ["donchianLookbackPeriod", "donchianAtrPeriod", "donchianAtrMultiplierBps", "donchianMinimumStopBps", "donchianBreakoutBufferBps"],
   };
   const expected = new Set(expectedParameters[spec.strategyId]);
   for (const [key, value] of Object.entries(values) as [keyof typeof values, number | null][]) {
@@ -179,7 +186,9 @@ export const strategyFactoryEvaluationRequestSchema = z.object({
       ? (parameters.rsiPeriod ?? 0) + 3
       : request.spec.strategyId === "macd_momentum"
         ? (parameters.macdSlowPeriod ?? 0) + (parameters.macdSignalPeriod ?? 0) + 1
-        : (parameters.breakoutLookbackPeriod ?? 0) + 2;
+        : request.spec.strategyId === "donchian_atr"
+      ? Math.max((parameters.donchianLookbackPeriod ?? 0) + 2, (parameters.donchianAtrPeriod ?? 0) + 2)
+      : (parameters.breakoutLookbackPeriod ?? 0) + 2;
 
   if (request.walkForward.trainingCandles < Math.max(warmup, 31)) {
     ctx.addIssue({
