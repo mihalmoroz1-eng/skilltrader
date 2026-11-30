@@ -245,7 +245,7 @@ class SkillTradePersistenceInstrumentedTest {
             paperRepository.openDemoPosition("SOLUSDT", "6.70")
 
             val account = database.paperDao().findAccount()!!
-            database.paperDao().updateAccount(account.copy(dailyStartEquity = "1000000.00"))
+            database.paperDao().updateAccount(account.copy(dailyStartEquity = "0.00", peakEquity = "1000000.00"))
             val instruments = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT").map { symbol ->
                 database.marketDao().findInstrument(symbol)!!.copy(lastPrice = "1")
             }
