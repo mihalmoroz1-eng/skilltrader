@@ -12,6 +12,8 @@ The web agent room uses eight original 8×8 pixel-art mascots inspired by retro 
 
 Each agent has its own persistent primary color, used consistently by its mascot sprite, nameplate, voice activity ring, globe marker and transcript badge. Do not recolor the entire roster with one shared orange tint.
 
+The palette is implemented as shared typed tokens in `shared/agentVisuals.ts`; both mascot rendering and globe nodes consume the same source of truth. The selected roster item and focus panel also use the selected agent's identity color. A Vitest suite checks complete role coverage, uniqueness and valid hex values.
+
 | Agent | Primary identity color |
 |---|---|
 | Market | Electric cyan |
