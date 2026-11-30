@@ -14,7 +14,7 @@ const backtestShape = {
   slippageBps: z.number().int().min(0).max(100).default(5),
   fastEmaPeriod: z.number().int().min(2).max(100).default(20),
   slowEmaPeriod: z.number().int().min(3).max(300).default(50),
-  strategy: z.enum(["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout"]).default("ema_crossover"),
+  strategy: z.enum(["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr"]).default("ema_crossover"),
   rsiPeriod: z.number().int().min(2).max(100).default(14),
   rsiOversoldLevel: z.number().int().min(5).max(45).default(30),
   rsiOverboughtLevel: z.number().int().min(55).max(95).default(70),
@@ -23,6 +23,11 @@ const backtestShape = {
   macdSignalPeriod: z.number().int().min(2).max(100).default(9),
   breakoutLookbackPeriod: z.number().int().min(2).max(500).default(20),
   breakoutBufferBps: z.number().int().min(0).max(500).default(10),
+  donchianLookbackPeriod: z.number().int().min(2).max(500).default(20),
+  donchianAtrPeriod: z.number().int().min(2).max(100).default(14),
+  donchianAtrMultiplierBps: z.number().int().min(5_000).max(50_000).default(20_000),
+  donchianMinimumStopBps: z.number().int().min(10).max(5_000).default(100),
+  donchianBreakoutBufferBps: z.number().int().min(0).max(500).default(10),
   allowShort: z.boolean().default(false),
 };
 
@@ -32,12 +37,17 @@ function validateBacktestParameters(
     endTime: number;
     fastEmaPeriod: number;
     slowEmaPeriod: number;
-    strategy: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout";
+    strategy: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr";
     macdFastPeriod: number;
     macdSlowPeriod: number;
     macdSignalPeriod: number;
     breakoutLookbackPeriod: number;
     breakoutBufferBps: number;
+    donchianLookbackPeriod: number;
+    donchianAtrPeriod: number;
+    donchianAtrMultiplierBps: number;
+    donchianMinimumStopBps: number;
+    donchianBreakoutBufferBps: number;
     rsiOversoldLevel: number;
     rsiOverboughtLevel: number;
     riskBps: number;
@@ -59,6 +69,9 @@ function validateBacktestParameters(
   }
   if (value.strategy === "breakout" && (!Number.isInteger(value.breakoutLookbackPeriod) || value.breakoutLookbackPeriod < 2 || value.breakoutLookbackPeriod > 500 || !Number.isInteger(value.breakoutBufferBps) || value.breakoutBufferBps < 0 || value.breakoutBufferBps > 500)) {
     ctx.addIssue({ code: "custom", message: "Breakout lookback or buffer is invalid", path: ["breakoutLookbackPeriod"] });
+  }
+  if (value.strategy === "donchian_atr" && value.donchianMinimumStopBps <= value.riskBps) {
+    ctx.addIssue({ code: "custom", message: "Donchian minimum stop must exceed the equity risk budget for the 1x exposure cap", path: ["donchianMinimumStopBps"] });
   }
   if (value.strategy === "rsi_mean_reversion" && value.rsiOverboughtLevel - value.rsiOversoldLevel < 10) {
     ctx.addIssue({ code: "custom", message: "RSI thresholds must be separated by at least 10 points", path: ["rsiOverboughtLevel"] });
@@ -85,7 +98,8 @@ export const walkForwardRequestSchema = z.object({
   validateBacktestParameters(value, ctx);
   const strategyWarmup = value.strategy === "ema_crossover" ? value.slowEmaPeriod + 2 :
     value.strategy === "rsi_mean_reversion" ? value.rsiPeriod + 3 :
-    value.strategy === "macd_momentum" ? value.macdSlowPeriod + value.macdSignalPeriod + 1 : value.breakoutLookbackPeriod + 2;
+    value.strategy === "macd_momentum" ? value.macdSlowPeriod + value.macdSignalPeriod + 1 :
+    value.strategy === "donchian_atr" ? Math.max(value.donchianLookbackPeriod + 2, value.donchianAtrPeriod + 2) : value.breakoutLookbackPeriod + 2;
   if (value.trainingCandles < Math.max(strategyWarmup, value.regimeLookback + 1)) {
     ctx.addIssue({
       code: "custom",
@@ -117,7 +131,7 @@ export const walkForwardRequestSchema = z.object({
 export type BacktestRequest = z.infer<typeof backtestRequestSchema>;
 export type WalkForwardRequest = z.infer<typeof walkForwardRequestSchema>;
 
-/** Reuses the strict Walk-Forward input contract; the engine evaluates all four strategies. */
+/** Reuses the strict Walk-Forward input contract for strategy portfolio evaluation. */
 export const strategyPortfolioRequestSchema = walkForwardRequestSchema.superRefine((value, ctx) => {
   if (value.feeBps > 50) {
     ctx.addIssue({
