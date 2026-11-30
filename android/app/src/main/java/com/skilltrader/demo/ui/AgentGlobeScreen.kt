@@ -47,7 +47,8 @@ private val agentNodes = listOf(
     AgentNode("Critic", "Проверка доказательств", 66f, 0.90f, Color(0xFFFF8585)),
     AgentNode("Bull", "Бычий сценарий", 118f, 0.78f, Color(0xFF45D6A4)),
     AgentNode("Bear", "Медвежий сценарий", 170f, 0.90f, Color(0xFFB69CFF)),
-    AgentNode("Research", "Исследования", 222f, 0.78f, Color(0xFF73B7FF))
+    AgentNode("Research", "Исследования", 222f, 0.78f, Color(0xFF73B7FF)),
+    AgentNode("Strategy Author", "Разработка стратегий", 274f, 0.90f, Color(0xFFB8E986))
 )
 
 @Composable
@@ -66,7 +67,7 @@ fun AgentGlobeScreen() {
             fontWeight = FontWeight.Bold
         )
         Text(
-            "Семь специализированных ролей работают по ограниченным контрактам. Каждый результат проходит проверку доказательств и правил безопасности.",
+            "Восемь специализированных ролей работают по ограниченным контрактам. Каждый результат проходит проверку доказательств и правил безопасности.",
             color = Color(0xFFB6C5D4)
         )
 
