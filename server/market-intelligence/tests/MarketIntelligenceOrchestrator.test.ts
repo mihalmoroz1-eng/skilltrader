@@ -3,6 +3,7 @@ import type { InvokeParams, InvokeResult } from "../../_core/llm";
 import { MarketIntelligenceOrchestrator, MarketIntelligenceTrustGateError, MarketIntelligenceAgentOutputError } from "../core/MarketIntelligenceOrchestrator";
 import type { MarketCandle } from "../../market-data/core/MarketDataTypes";
 import type { ProcessedMarketData } from "../../market-data/core/MarketDataProcessor";
+import type { EvidenceChunk } from "../../knowledge/KnowledgeBaseService";
 
 const INTERVAL_MS = 15 * 60 * 1_000;
 
@@ -151,7 +152,7 @@ describe("trust-gated market intelligence orchestrator", () => {
   it("runs three independent agents and a critic with provenance, but no trade signal", async () => {
     const now = Date.UTC(2026, 10, 24, 12, 0, 0);
     const call = fakeModelCall();
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, () => "fixed-run-id");
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, () => "fixed-run-id", async () => []);
 
     const output = await orchestrator.analyze(createProcessed(now));
 
@@ -191,7 +192,7 @@ describe("trust-gated market intelligence orchestrator", () => {
       }
       return response;
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(dualModelCall, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(dualModelCall, () => now, undefined, async () => []);
     const output = await orchestrator.analyze(createProcessed(now));
 
     expect(output.status).toBe("reviewable");
@@ -211,7 +212,7 @@ describe("trust-gated market intelligence orchestrator", () => {
       response.model = "deepseek-r1:8b";
       return response;
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(deepSeekCall, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(deepSeekCall, () => now, undefined, async () => []);
     const output = await orchestrator.analyze(createProcessed(now));
 
     expect(output.status).toBe("reviewable");
@@ -223,7 +224,7 @@ describe("trust-gated market intelligence orchestrator", () => {
   it("runs optional Bull and Bear agents without changing the default four-call path", async () => {
     const now = Date.UTC(2026, 10, 29, 12, 0, 0);
     const call = fakeModelCall();
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, () => "debate-run-id");
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, () => "debate-run-id", async () => []);
 
     const output = await orchestrator.analyze(createProcessed(now), { includeBullBearDebate: true });
 
@@ -258,17 +259,75 @@ describe("trust-gated market intelligence orchestrator", () => {
     const call = fakeModelCall({
       bull: { strength: "strong", evidenceCodes: ["close_below_ema20", "ema20_below_ema50"] },
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
 
     await expect(
       orchestrator.analyze(createProcessed(now), { includeBullBearDebate: true }),
     ).rejects.toBeInstanceOf(MarketIntelligenceAgentOutputError);
   });
 
+  it("shares approved knowledge evidence with the agent team and records provenance", async () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const source: EvidenceChunk = {
+      chunkId: "knowledge-chunk-1",
+      documentId: "knowledge-doc-1",
+      title: "Crypto Market Microstructure Review",
+      sourceUrl: "https://example.org/microstructure",
+      licenceId: "CC-BY-4.0",
+      sectionTitle: "Liquidity",
+      locator: "page 12",
+      excerpt: "Liquidity and spreads differ across trading venues.",
+      similarity: 0.87,
+      sha256: "b".repeat(64),
+    };
+    const provider = vi.fn(async () => [source]);
+    const call = fakeModelCall();
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, provider);
+
+    const output = await orchestrator.analyze(createProcessed(now), { includeBullBearDebate: true });
+
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "market", limit: 3 }));
+    expect(call).toHaveBeenCalledTimes(6);
+    for (const [params] of call.mock.calls) {
+      const content = params.messages[1]?.content;
+      expect(String(content)).toContain(source.title);
+      expect(String(content)).toContain(source.excerpt);
+    }
+    expect(output.provenance.knowledgeEvidence).toEqual([expect.objectContaining({
+      documentId: source.documentId,
+      sourceUrl: source.sourceUrl,
+      sha256: source.sha256,
+      locator: source.locator,
+    })]);
+    expect(output.provenance.knowledgeEvidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(output.noTradeSignalGenerated).toBe(true);
+    expect(output.noOrderExecuted).toBe(true);
+  });
+
+  it("falls back to canonical market facts if approved knowledge retrieval is unavailable", async () => {
+    const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const call = fakeModelCall();
+    const orchestrator = new MarketIntelligenceOrchestrator(
+      call,
+      () => now,
+      undefined,
+      async () => { throw new Error("knowledge database unavailable"); },
+    );
+
+    const output = await orchestrator.analyze(createProcessed(now));
+
+    expect(output.status).toBe("reviewable");
+    expect(output.warnings).toContain("Approved research retrieval is unavailable; agents used canonical market facts only.");
+    expect(output.provenance.knowledgeEvidence).toEqual([]);
+    expect(output.noTradeSignalGenerated).toBe(true);
+    expect(output.noOrderExecuted).toBe(true);
+  });
+
   it("does not invoke any agent when market data is stale or degraded", async () => {
     const now = Date.UTC(2026, 10, 24, 12, 0, 0);
     const call = fakeModelCall();
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
 
     const stale = createProcessed(now);
     stale.fetchedAt = now - 31_000;
@@ -288,7 +347,7 @@ describe("trust-gated market intelligence orchestrator", () => {
   it("rejects unapproved sources, insufficient history and misaligned indicator arrays", async () => {
     const now = Date.UTC(2026, 10, 24, 12, 0, 0);
     const call = fakeModelCall();
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
 
     const unapproved = createProcessed(now);
     unapproved.source = "unverified-provider";
@@ -309,7 +368,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const call = fakeModelCall({
       critic: { verdict: "contradictory", conflictCodes: ["market_strategy_disagreement"] },
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
     const output = await orchestrator.analyze(createProcessed(now));
 
     expect(output.status).toBe("inconclusive");
@@ -322,7 +381,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const call = fakeModelCall({
       critic: { verdict: "insufficient_evidence", conflictCodes: [] },
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
     const output = await orchestrator.analyze(createProcessed(now));
     expect(output.status).toBe("inconclusive");
     expect(output.critic.verdict).toBe("insufficient_evidence");
@@ -333,7 +392,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const call = fakeModelCall({
       market: { regime: "uptrend", momentum: "positive", evidenceCodes: ["rsi_overbought"] },
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
 
     await expect(orchestrator.analyze(createProcessed(now))).rejects.toBeInstanceOf(MarketIntelligenceAgentOutputError);
   });
@@ -343,7 +402,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const call = fakeModelCall({
       market: { regime: "uptrend", momentum: "positive", evidenceCodes: ["ema20_above_ema50", "macd_histogram_positive"] },
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
 
     await expect(orchestrator.analyze(createProcessed(now))).rejects.toBeInstanceOf(MarketIntelligenceAgentOutputError);
   });
@@ -360,7 +419,7 @@ describe("trust-gated market intelligence orchestrator", () => {
         capturedFacts = JSON.parse(json) as Record<string, unknown>;
       },
     });
-    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now);
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
     const processed = createProcessed(now, true);
     const closedLastClose = processed.candles[59].close;
 
