@@ -25,7 +25,7 @@ function candlesFromCloses(closes: number[]): MarketCandle[] {
 
 function requestForStrategy(
   candles: MarketCandle[],
-  strategyId: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout",
+  strategyId: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr",
 ) {
   const parameters = {
     fastEmaPeriod: strategyId === "ema_crossover" ? 5 : null,
@@ -38,6 +38,11 @@ function requestForStrategy(
     macdSignalPeriod: strategyId === "macd_momentum" ? 5 : null,
     breakoutLookbackPeriod: strategyId === "breakout" ? 30 : null,
     breakoutBufferBps: strategyId === "breakout" ? 10 : null,
+    donchianLookbackPeriod: strategyId === "donchian_atr" ? 20 : null,
+    donchianAtrPeriod: strategyId === "donchian_atr" ? 14 : null,
+    donchianAtrMultiplierBps: strategyId === "donchian_atr" ? 20_000 : null,
+    donchianMinimumStopBps: strategyId === "donchian_atr" ? 150 : null,
+    donchianBreakoutBufferBps: strategyId === "donchian_atr" ? 10 : null,
   };
   return {
     spec: {
@@ -116,13 +121,14 @@ describe("StrategyFactoryEvaluationEngine", () => {
     expect(result.acceptancePolicy.promotionEligible).toBe(false);
   });
 
-  it("measures bounded parameter sensitivity for all four strategies only on OOS folds", () => {
+  it("measures bounded parameter sensitivity for all five strategies only on OOS folds", () => {
     const history = oscillatingCandles(900);
     const cases = [
       { strategyId: "ema_crossover" as const, expectedKey: "fastEmaPeriod" },
       { strategyId: "rsi_mean_reversion" as const, expectedKey: "rsiPeriod" },
       { strategyId: "macd_momentum" as const, expectedKey: "macdFastPeriod" },
       { strategyId: "breakout" as const, expectedKey: "breakoutLookbackPeriod" },
+      { strategyId: "donchian_atr" as const, expectedKey: "donchianLookbackPeriod" },
     ];
 
     for (const testCase of cases) {
