@@ -1,0 +1,142 @@
+package com.skilltrader.demo.ai
+
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Owner-controlled local inference runtime backed by the pinned llama.cpp JNI library.
+ *
+ * The native library is optional in normal DEMO builds. Enable it explicitly with
+ * SKILLTRADE_ENABLE_LLAMA_CPP=true after initializing the pinned Git submodule.
+ */
+class NativeLlamaRuntime(
+    private val privateModelDirectory: File
+) {
+    private val operationMutex = Mutex()
+    private var modelLoaded = false
+
+    val isEnabled: Boolean
+        get() = BuildConfig.LLAMA_CPP_ENABLED
+
+    init {
+        if (isEnabled) {
+            System.loadLibrary(NATIVE_LIBRARY)
+        }
+    }
+
+    suspend fun loadModel(
+        modelFile: File,
+        expectedSha256: String,
+        contextTokens: Int = DEFAULT_CONTEXT_TOKENS,
+        threadCount: Int = defaultThreadCount()
+    ): ModelArtifactVerification = operationMutex.withLock {
+        checkEnabled()
+        require(contextTokens in MIN_CONTEXT_TOKENS..MAX_CONTEXT_TOKENS) {
+            "Context size must be between $MIN_CONTEXT_TOKENS and $MAX_CONTEXT_TOKENS tokens."
+        }
+        require(threadCount in 1..MAX_THREADS) {
+            "Thread count must be between 1 and $MAX_THREADS."
+        }
+
+        val verification = ModelArtifactVerifier.verify(
+            modelFile = modelFile,
+            privateModelDirectory = privateModelDirectory,
+            expectedSha256 = expectedSha256
+        )
+        if (verification !is ModelArtifactVerification.Verified) {
+            return@withLock verification
+        }
+
+        withContext(Dispatchers.IO) {
+            nativeUnloadModel()
+            modelLoaded = false
+            nativeLoadModel(
+                modelFile.canonicalPath,
+                contextTokens,
+                threadCount
+            )
+            modelLoaded = true
+        }
+        verification
+    }
+
+    suspend fun generate(
+        prompt: String,
+        maxCompletionTokens: Int = DEFAULT_COMPLETION_TOKENS
+    ): String = operationMutex.withLock {
+        checkEnabled()
+        check(modelLoaded) { "Load and verify a local GGUF model before generation." }
+        require(prompt.isNotBlank()) { "Prompt cannot be blank." }
+        require(maxCompletionTokens in 1..MAX_COMPLETION_TOKENS) {
+            "Completion token limit must be between 1 and $MAX_COMPLETION_TOKENS."
+        }
+
+        withContext(Dispatchers.IO) {
+            nativeGenerate(prompt, maxCompletionTokens)
+        }
+    }
+
+    /**
+     * Requests cancellation without waiting for the generation mutex.
+     * llama.cpp observes the request through its CPU decode abort callback.
+     */
+    fun cancel() {
+        if (isEnabled && modelLoaded) {
+            nativeCancel()
+        }
+    }
+
+    suspend fun unloadModel() = operationMutex.withLock {
+        if (isEnabled) {
+            withContext(Dispatchers.IO) {
+                nativeUnloadModel()
+            }
+        }
+        modelLoaded = false
+    }
+
+    suspend fun close() = unloadModel()
+
+    fun nativeVersion(): String {
+        checkEnabled()
+        return nativeVersionInternal()
+    }
+
+    private fun checkEnabled() {
+        check(isEnabled) {
+            "Local llama.cpp is disabled. Enable SKILLTRADE_ENABLE_LLAMA_CPP and rebuild the debug app."
+        }
+    }
+
+    private external fun nativeLoadModel(
+        modelPath: String,
+        contextTokens: Int,
+        threadCount: Int
+    ): Boolean
+
+    private external fun nativeGenerate(prompt: String, maxTokens: Int): String
+
+    private external fun nativeCancel()
+
+    private external fun nativeUnloadModel()
+
+    private external fun nativeVersionInternal(): String
+
+    private companion object {
+        const val NATIVE_LIBRARY = "skilltrade_llama_jni"
+        const val MIN_CONTEXT_TOKENS = 512
+        const val DEFAULT_CONTEXT_TOKENS = 2_048
+        const val MAX_CONTEXT_TOKENS = 4_096
+        const val DEFAULT_COMPLETION_TOKENS = 256
+        const val MAX_COMPLETION_TOKENS = 256
+        const val MAX_THREADS = 8
+
+        fun defaultThreadCount(): Int = Runtime.getRuntime()
+            .availableProcessors()
+            .div(2)
+            .coerceIn(1, 4)
+    }
+}
