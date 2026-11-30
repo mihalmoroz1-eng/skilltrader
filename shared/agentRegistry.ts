@@ -99,6 +99,7 @@ export const AI_AGENT_REGISTRY = {
   },
   bull: {
     ...sharedMarketLimits,
+    maxModelCallsPerRun: 2,
     label: "Bull Case Agent",
     responsibility: "Produce an evidence-bounded bullish technical hypothesis for optional debate.",
     group: "market_intelligence",
@@ -109,6 +110,7 @@ export const AI_AGENT_REGISTRY = {
   },
   bear: {
     ...sharedMarketLimits,
+    maxModelCallsPerRun: 2,
     label: "Bear Case Agent",
     responsibility: "Produce an evidence-bounded bearish technical hypothesis for optional debate.",
     group: "market_intelligence",
