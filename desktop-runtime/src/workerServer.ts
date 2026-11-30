@@ -182,8 +182,18 @@ async function executeLocalModel(
       return makeResponse(request.requestId, "rejected", { error: "local_model_unavailable" });
     }
 
-    const rawText = await readBoundedResponse(result, MAX_OLLAMA_RESPONSE_BYTES);
-    const raw = JSON.parse(rawText) as { response?: unknown };
+    let rawText: string;
+    try {
+      rawText = await readBoundedResponse(result, MAX_OLLAMA_RESPONSE_BYTES);
+    } catch {
+      return makeResponse(request.requestId, "rejected", { error: "invalid_model_output" });
+    }
+    let raw: { response?: unknown };
+    try {
+      raw = JSON.parse(rawText) as { response?: unknown };
+    } catch {
+      return makeResponse(request.requestId, "rejected", { error: "invalid_model_output" });
+    }
     if (typeof raw.response !== "string" || raw.response.length > 32 * 1024) {
       return makeResponse(request.requestId, "rejected", { error: "invalid_model_output" });
     }
