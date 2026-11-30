@@ -41,6 +41,11 @@ set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 add_subdirectory("${LLAMA_CPP_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/llama.cpp")
 
 add_library(skilltrade_llama_jni SHARED llama_jni.cpp)
+set_target_properties(skilltrade_llama_jni PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
 
 target_include_directories(skilltrade_llama_jni PRIVATE
     "${LLAMA_CPP_SOURCE_DIR}/include"
