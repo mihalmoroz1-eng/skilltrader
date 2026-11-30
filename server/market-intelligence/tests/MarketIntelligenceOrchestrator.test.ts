@@ -298,6 +298,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     }
     expect(output.provenance.knowledgeEvidence).toEqual([expect.objectContaining({
       documentId: source.documentId,
+      agentIds: expect.arrayContaining(["market", "strategy", "risk", "bull", "bear", "critic"]),
       sourceUrl: source.sourceUrl,
       sha256: source.sha256,
       locator: source.locator,
