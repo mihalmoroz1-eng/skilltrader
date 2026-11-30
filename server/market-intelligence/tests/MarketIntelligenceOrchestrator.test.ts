@@ -4,6 +4,7 @@ import { MarketIntelligenceOrchestrator, MarketIntelligenceTrustGateError, Marke
 import type { MarketCandle } from "../../market-data/core/MarketDataTypes";
 import type { ProcessedMarketData } from "../../market-data/core/MarketDataProcessor";
 import type { EvidenceChunk } from "../../knowledge/KnowledgeBaseService";
+import { MARKET_INTELLIGENCE_PROMPT_VERSION } from "@shared/marketIntelligence";
 
 const INTERVAL_MS = 15 * 60 * 1_000;
 
@@ -165,7 +166,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(output.risk.regime).toBe("normal");
     expect(output.critic.verdict).toBe("consistent");
     expect(output.provenance.source).toBe("binance-spot");
-    expect(output.provenance.promptVersion).toBe("2026-11-29.1");
+    expect(output.provenance.promptVersion).toBe(MARKET_INTELLIGENCE_PROMPT_VERSION);
     expect(output.provenance.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(output.noTradeSignalGenerated).toBe(true);
     expect(output.noOrderExecuted).toBe(true);
