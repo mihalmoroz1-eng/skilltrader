@@ -121,6 +121,22 @@ describe("AgentWorkerBridge", () => {
     expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
   });
 
+  it("rejects oversized streamed responses without buffering the full body", async () => {
+    const fetchMock = vi.fn(async () => new Response("x".repeat(300 * 1024 + 1), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const bridge = new AgentWorkerBridge("http://127.0.0.1:9000", TOKEN, () => 1_000, () => REQUEST_ID);
+    await expect(bridge.execute({
+      agentId: "research",
+      task: "research_summary",
+      deadlineAt: 5_000,
+      input: { facts: [] },
+    })).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
   it("rejects a response that belongs to another request", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       protocolVersion: 1,
