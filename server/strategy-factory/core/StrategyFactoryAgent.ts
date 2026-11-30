@@ -33,8 +33,8 @@ export class StrategyFactoryAgentCallError extends Error {
 
 const SYSTEM_PROMPT = `Ты — Strategy Author Agent системы SkillTrader.
 Подготовь ровно одну исследовательскую гипотезу на основе запроса владельца.
-Разрешено выбрать только одну из четырёх существующих детерминированных стратегий:
-ema_crossover, rsi_mean_reversion, macd_momentum, breakout.
+Разрешено выбрать только одну из пяти существующих детерминированных стратегий:
+ema_crossover, rsi_mean_reversion, macd_momentum, breakout, donchian_atr.
 Верни только параметры выбранного шаблона. Для остальных параметров верни null.
 Не придумывай новые индикаторы, условия, исполняемый код, Python, JavaScript, формулы или DSL-команды.
 entryLogic и exitLogic — только короткие описания, они не исполняются и не компилируются.
@@ -60,7 +60,7 @@ const RESPONSE_FORMAT = {
       properties: {
         version: { type: "integer", enum: [1] },
         strategyId: { type: "string", enum: [
-          "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout",
+          "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr",
         ] },
         name: { type: "string" },
         hypothesis: { type: "string" },
@@ -79,11 +79,18 @@ const RESPONSE_FORMAT = {
             macdSignalPeriod: integerOrNull(2, 100),
             breakoutLookbackPeriod: integerOrNull(2, 500),
             breakoutBufferBps: integerOrNull(0, 500),
+            donchianLookbackPeriod: integerOrNull(2, 500),
+            donchianAtrPeriod: integerOrNull(2, 100),
+            donchianAtrMultiplierBps: integerOrNull(5000, 50000),
+            donchianMinimumStopBps: integerOrNull(10, 5000),
+            donchianBreakoutBufferBps: integerOrNull(0, 500),
           },
           required: [
             "fastEmaPeriod", "slowEmaPeriod", "rsiPeriod", "rsiOversoldLevel",
             "rsiOverboughtLevel", "macdFastPeriod", "macdSlowPeriod",
             "macdSignalPeriod", "breakoutLookbackPeriod", "breakoutBufferBps",
+            "donchianLookbackPeriod", "donchianAtrPeriod", "donchianAtrMultiplierBps",
+            "donchianMinimumStopBps", "donchianBreakoutBufferBps",
           ],
           additionalProperties: false,
         },
