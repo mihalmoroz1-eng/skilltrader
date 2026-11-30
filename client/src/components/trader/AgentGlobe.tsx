@@ -5,7 +5,13 @@ import { AGENT_VISUAL_COLORS } from "@shared/agentVisuals";
 import "./AgentGlobe.css";
 import AgentMascot from "./AgentMascot";
 
+export type AgentPresenceStatus = "idle" | "thinking" | "speaking" | "listening" | "reviewing" | "warning" | "offline";
 type AgentPoint = { id: AiAgentId; latitude: number; longitude: number; color: string; lane: number };
+type AgentGlobeProps = { statusByAgent?: Partial<Record<AiAgentId, AgentPresenceStatus>> };
+const STATUS_LABELS: Record<AgentPresenceStatus, string> = {
+  idle: "Ожидает", thinking: "Думает", speaking: "Говорит", listening: "Слушает",
+  reviewing: "Проверяет", warning: "Требует внимания", offline: "Не в сети",
+};
 const AGENT_POINTS: AgentPoint[] = [
   { id: "market", latitude: 18, longitude: -48, color: AGENT_VISUAL_COLORS.market, lane: 0 },
   { id: "strategy", latitude: 42, longitude: 8, color: AGENT_VISUAL_COLORS.strategy, lane: 1 },
@@ -33,7 +39,7 @@ function project(latitude: number, longitude: number, rotation: number, radius: 
   return { x: cx + x * radius, y: cy - y * radius, z };
 }
 
-export default function AgentGlobe() {
+export default function AgentGlobe({ statusByAgent = {} }: AgentGlobeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [selected, setSelected] = useState<AiAgentId>("critic");
   const rotationRef = useRef(-0.6);
@@ -234,19 +240,19 @@ export default function AgentGlobe() {
             {AI_AGENT_IDS.map(id => {
               const definition = AI_AGENT_REGISTRY[id];
               return <button key={id} className={selected === id ? "agent-roster-item selected" : "agent-roster-item"} style={{ "--agent-color": AGENT_VISUAL_COLORS[id] } as CSSProperties} onClick={() => setSelected(id)}>
-                <AgentMascot agentId={id} size="sm" /><span><strong>{definition.label}</strong><small>{definition.group.replaceAll("_", " ")}</small></span><CircleDot size={13} />
+                <AgentMascot agentId={id} size="sm" status={statusByAgent[id] ?? "idle"} /><span><strong>{definition.label}</strong><small>{STATUS_LABELS[statusByAgent[id] ?? "idle"]} · {definition.group.replaceAll("_", " ")}</small></span><CircleDot size={13} />
               </button>;
             })}
           </div>
           <div className="agent-focus-card" style={{ "--agent-color": AGENT_VISUAL_COLORS[selected] } as CSSProperties}>
-            <div className="agent-focus-top"><AgentMascot agentId={selected} size="md" /><span>ПЕРСОНАЖ · РОЛЬ АГЕНТА</span><b>{selected.toUpperCase()}</b></div>
+            <div className="agent-focus-top"><AgentMascot agentId={selected} size="md" status={statusByAgent[selected] ?? "idle"} /><span>ПЕРСОНАЖ · РОЛЬ АГЕНТА</span><b>{STATUS_LABELS[statusByAgent[selected] ?? "idle"].toUpperCase()}</b></div>
             <strong>{selectedAgent.label}</strong>
             <p>{selectedAgent.responsibility}</p>
             <div className="agent-focus-safety"><ShieldCheck size={13} /> Нет доступа к ключам и исполнению ордеров</div>
           </div>
         </aside>
       </div>
-      <p className="agent-globe-disclaimer">Пиксельные персонажи — визуальные аватары ролей. Анимация каналов пока демонстрационная; реальные статусы речи появятся после подключения аудио-транспорта и журнала сессий.</p>
+      <p className="agent-globe-disclaimer">Пиксельные персонажи — визуальные аватары ролей. Статусы принимаются через statusByAgent; до подключения аудио-транспорта интерфейс показывает состояние ожидания.</p>
     </section>
   );
 }
