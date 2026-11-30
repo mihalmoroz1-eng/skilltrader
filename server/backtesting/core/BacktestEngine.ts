@@ -294,23 +294,22 @@ export function runBacktestWithStrategy<TConfig>(
       const entryPrice = adverseEntryPrice(Number(candle.open), side, slippageRate);
       const customStopDistance = signalProvider.stopDistanceAt?.(i - 1, entryPrice);
       const stopDistance = customStopDistance === undefined ? entryPrice * stopRate : customStopDistance;
-      if (customStopDistance === null || !Number.isFinite(stopDistance) || stopDistance <= 0) {
-        continue;
-      }
-      const effectiveStopRate = stopDistance / entryPrice;
-      const riskBudget = equity * riskRate;
-      const notional = Math.min(equity, riskBudget / effectiveStopRate);
-      const quantity = notional / entryPrice;
-      const entryFee = notional * feeRate;
-      if (quantity > 0 && Number.isFinite(quantity) && entryPrice > 0 && equity > entryFee) {
-        equity -= entryFee;
-        feesPaid += entryFee;
-        position = {
-          side, entryTime: candle.openTime, entryPrice, quantity,
-          stopPrice: side === "LONG" ? entryPrice - stopDistance : entryPrice + stopDistance,
-          targetPrice: side === "LONG" ? entryPrice * (1 + targetRate) : entryPrice * (1 - targetRate),
-          entryFee,
-        };
+      if (customStopDistance !== null && Number.isFinite(stopDistance) && stopDistance > 0 && entryPrice > 0) {
+        const effectiveStopRate = stopDistance / entryPrice;
+        const riskBudget = equity * riskRate;
+        const notional = Math.min(equity, riskBudget / effectiveStopRate);
+        const quantity = notional / entryPrice;
+        const entryFee = notional * feeRate;
+        if (quantity > 0 && Number.isFinite(quantity) && equity > entryFee) {
+          equity -= entryFee;
+          feesPaid += entryFee;
+          position = {
+            side, entryTime: candle.openTime, entryPrice, quantity,
+            stopPrice: side === "LONG" ? entryPrice - stopDistance : entryPrice + stopDistance,
+            targetPrice: side === "LONG" ? entryPrice * (1 + targetRate) : entryPrice * (1 - targetRate),
+            entryFee,
+          };
+        }
       }
     }
 
