@@ -161,7 +161,7 @@ export async function indexKnowledgeChunks(
   );
   const document = rows[0];
   if (!document || !["allowed", "user_supplied_only"].includes(document.redistribution_status) ||
-      !["licence_verified", "stored", "extracted", "indexed"].includes(document.acquisition_status)) {
+      !["licence_verified", "stored", "extracted", "indexed", "approved"].includes(document.acquisition_status)) {
     throw new Error("Document is not approved for text indexing");
   }
 
@@ -191,6 +191,30 @@ export async function indexKnowledgeChunks(
   return indexed;
 }
 
+export async function approveKnowledgeDocument(documentId: string): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(documentId)) throw new Error("Invalid document id");
+  const [result] = await getPool().execute<mysql.ResultSetHeader>(
+    `UPDATE knowledge_documents
+     SET acquisition_status='approved'
+     WHERE id=? AND acquisition_status='indexed'
+       AND redistribution_status IN ('allowed','user_supplied_only')
+       AND EXISTS (SELECT 1 FROM knowledge_chunks WHERE document_id=?)`,
+    [documentId, documentId],
+  );
+  if (result.affectedRows !== 1) {
+    throw new Error("Only indexed documents with an approved usage status can be approved");
+  }
+}
+
+export async function withdrawKnowledgeDocument(documentId: string): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(documentId)) throw new Error("Invalid document id");
+  const [result] = await getPool().execute<mysql.ResultSetHeader>(
+    "UPDATE knowledge_documents SET acquisition_status='withdrawn' WHERE id=? AND acquisition_status<>'withdrawn'",
+    [documentId],
+  );
+  if (result.affectedRows !== 1) throw new Error("Knowledge document was not found or is already withdrawn");
+}
+
 export async function retrieveKnowledgeEvidence(input: {
   query: string;
   agentId: KnowledgeAgentId;
@@ -213,7 +237,7 @@ export async function retrieveKnowledgeEvidence(input: {
        d.topics
      FROM knowledge_chunks c
      INNER JOIN knowledge_documents d ON d.id=c.document_id
-     WHERE d.acquisition_status='indexed' AND d.redistribution_status IN ('allowed','user_supplied_only')
+     WHERE d.acquisition_status='approved' AND d.redistribution_status IN ('allowed','user_supplied_only')
      ORDER BY c.created_at DESC LIMIT 2000`,
   );
   const matches: EvidenceChunk[] = [];
