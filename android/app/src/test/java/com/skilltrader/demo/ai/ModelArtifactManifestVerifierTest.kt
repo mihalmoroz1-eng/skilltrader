@@ -12,7 +12,7 @@ class ModelArtifactManifestVerifierTest {
     fun verifiesFileNameSizeAndHashAgainstManifest() {
         val root = createTempDirectory(prefix = "skilltrade-manifest-").toFile()
         try {
-            val bytes = "small test fixture".toByteArray()
+            val bytes = ByteArray(1_048_576) { index -> (index % 251).toByte() }
             val model = File(root, "fixture.gguf").apply { writeBytes(bytes) }
             val manifest = manifestFor(model, bytes)
 
@@ -29,13 +29,13 @@ class ModelArtifactManifestVerifierTest {
     fun rejectsSizeAndFileNameMismatchBeforeNativeLoad() {
         val root = createTempDirectory(prefix = "skilltrade-manifest-").toFile()
         try {
-            val bytes = "fixture".toByteArray()
+            val bytes = ByteArray(1_048_576) { index -> (index % 251).toByte() }
             val model = File(root, "fixture.gguf").apply { writeBytes(bytes) }
             val manifest = manifestFor(model, bytes)
 
             assertEquals(
                 ModelArtifactVerification.Rejected("manifest_file_size_mismatch"),
-                ModelArtifactVerifier.verify(model, root, manifest.copy(expectedSizeBytes = 1_048_576))
+                ModelArtifactVerifier.verify(model, root, manifest.copy(expectedSizeBytes = 2_097_152))
             )
             assertEquals(
                 ModelArtifactVerification.Rejected("manifest_file_name_mismatch"),
