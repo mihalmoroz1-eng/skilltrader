@@ -2,7 +2,7 @@ import { z } from "zod";
 import { marketDataRequestSchema } from "./marketData";
 import type { AgentMission } from "./agentMissions";
 
-export const MARKET_INTELLIGENCE_PROMPT_VERSION = "2026-11-30.2";
+export const MARKET_INTELLIGENCE_PROMPT_VERSION = "2026-11-30.3";
 
 export const MARKET_EVIDENCE_CODES = [
   "close_above_ema20",
