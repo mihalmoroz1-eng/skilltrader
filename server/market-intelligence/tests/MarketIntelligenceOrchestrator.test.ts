@@ -433,6 +433,25 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(latest?.close).not.toBe("900.5");
     expect(output.provenance.closedCandleCount).toBe(60);
   });
+  it("allows normal indicator warm-up nulls when the latest closed candle is valid", async () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0);
+    const call = fakeModelCall();
+    const processed = createProcessed(now);
+    for (const indicator of processed.indicators.slice(0, 20)) {
+      indicator.ema50 = null;
+      indicator.rsi14 = null;
+      indicator.macdLine = null;
+      indicator.macdSignal = null;
+      indicator.macdHistogram = null;
+      indicator.atr14 = null;
+      indicator.vwap = null;
+    }
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
+    const output = await orchestrator.analyze(processed);
+    expect(output.status).toBe("reviewable");
+    expect(call).toHaveBeenCalledTimes(4);
+  });
+
   it("rejects malformed OHLCV candles before any agent model call", async () => {
     const now = Date.UTC(2026, 10, 24, 12, 0, 0);
     const call = fakeModelCall({});
