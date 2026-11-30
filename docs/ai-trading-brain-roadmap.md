@@ -24,6 +24,7 @@ This is not an autonomous live-trading bot. AI agents never receive exchange tra
 | Durable AI agent memory | Not implemented | Current model runs are not saved to a dedicated durable agent journal. |
 | Agent registry | Implemented | Immutable role IDs, prompt version, permitted input scope, output contract, timeout, one-call budget and explicit authority restrictions in `shared/agentRegistry.ts`. |
 | Run-scoped mission lifecycle | Implemented for Market Intelligence | State machine, attempt limits, safe failure codes and per-run mission summaries in `shared/agentMissions.ts`; the UI shows successful missions for the current request only. |
+| Cross-device agent protocol v1 | Contract implemented; transport not connected | Shared Zod wire schema in `shared/agentProtocol.ts` and matching Android Kotlin DTO/validator in `AgentProtocol.kt`; protocol tests added on both platforms. |
 | Persistent mission queue and journal | Not implemented | No durable queue, background worker, cross-request cancellation or persisted failure journal exists. |
 | AI Strategy Factory | Implemented for research-only evaluation | Guarded Strategy Author, strict four-template spec compiler, OOS Walk-Forward, benchmark, cost stress and Monte Carlo; cross-template parameter robustness and persistent catalog remain open. |
 | ML retraining and model drift governance | Not implemented | No production training, calibration or drift-monitoring pipeline is connected. |
@@ -171,6 +172,22 @@ Acceptance: learning is evidence-based and reproducible; an agent cannot rewrite
 - [ ] Keep offline APK separate; any future online Android build must be separately reviewed and approved.
 
 Acceptance: only the configured owner can access the portal; no public registration; security and device tests pass on the target host/device; deployment is separately approved.
+
+### Cross-device agent protocol v1 — contract implementation
+
+The first versioned wire contract is defined in `shared/agentProtocol.ts` and mirrored by Android data classes and validation in `android/.../AgentProtocol.kt`.
+
+Supported message types:
+- `mission.dispatch`: mission identity, registered agent role, prompt version, source digest, deadline, bounded model-call budget and JSON input.
+- `mission.result`: terminal status, result digest or a safe failure code.
+- `mission.cancel`: owner-requested cancellation only.
+- `device.heartbeat`: capability flags and optional coarse resource information.
+
+Both implementations enforce protocol version 1, UUID message/correlation IDs, registered agent IDs, SHA-256 digests, bounded deadlines/TTL, clock-skew tolerance and a 64 KiB message ceiling. Unknown fields are rejected by the TypeScript Zod schema. The protocol contains no exchange credentials, private-account access or live-order command.
+
+Tests were added in `server/market-intelligence/tests/AgentProtocol.test.ts` and `android/app/src/test/java/com/skilltrader/demo/ai/AgentProtocolTest.kt`.
+
+**Important boundary:** this is a validated contract, not a connected device bridge. Serialization parity fixtures, authenticated peer pairing, encrypted transport, replay/idempotency storage, message routing, queue integration and physical-device tests remain outstanding. Do not send sensitive data over a network until those controls are implemented and reviewed. Android currently validates a typed DTO; the transport JSON serializer is not wired to the bridge yet.
 
 ## Shared non-negotiable gates
 
