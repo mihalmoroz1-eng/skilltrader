@@ -4,6 +4,14 @@
 **Target branch:** `feature/market-data-intelligence`.
 **Execution policy:** PAPER/DEMO only. No LIVE trading, exchange order access, deployment or PR merge.
 
+## Product identity boundary
+
+SkillTrade is a separate product with its own name, agent roster, visual identity and architecture. Do not use WOLF names, logos, mascots, brand assets, project references or product-specific terminology in SkillTrade UI, agent prompts, documentation, package metadata or user-facing copy. Do not import WOLF-specific code or assumptions into this repository. Shared open-source libraries and generic engineering patterns may be evaluated independently, but product identity and implementation remain SkillTrade-owned.
+
+## Canonical SkillTrade agent roster
+
+The eight registered agents are exactly: Market (`market`), Strategy (`strategy`), Risk (`risk`), Critic (`critic`), Bull (`bull`), Bear (`bear`), Research (`research`) and Strategy Author (`strategy_author`). These IDs in `shared/agentRegistry.ts` are authoritative. Do not replace them with invented umbrella roles or rename them without owner approval. Each role has its own mascot, color and voice profile; role specialization does not require a separate continuously running model.
+
 ## Pixel agent companions
 
 The web agent room uses eight original 8×8 pixel-art mascots inspired by retro virtual pets, with a warm orange, coral and peach visual direction reminiscent of the visual mood associated with Claude. This is an aesthetic reference only: do not reproduce the Claude logo, wordmark, exact iconography, or proprietary character artwork. Each registered agent has a distinct silhouette, accent palette and sprite so roles remain recognizable at small sizes. Supported visual states are idle, thinking, speaking, listening, reviewing, warning and offline; animations must respect reduced-motion preferences and include accessible text labels. The roster currently uses placeholder/idle state until live session events are wired to the UI.
