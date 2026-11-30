@@ -736,6 +736,13 @@ async function invokeCritic(
       toolChoice: definition.toolsAllowed ? "auto" : "none",
     });
     const output = parseOutput(response, criticAgentOutputSchema, "critic");
+    const hasDuplicateConflicts = new Set(output.conflictCodes).size !== output.conflictCodes.length;
+    const verdictConflictMismatch =
+      (output.verdict === "consistent" && output.conflictCodes.length > 0) ||
+      (output.verdict === "contradictory" && output.conflictCodes.length === 0);
+    if (hasDuplicateConflicts || verdictConflictMismatch) {
+      throw new MarketIntelligenceAgentOutputError("critic");
+    }
     const model = response.model || TRADER_ASSISTANT_MODEL;
     mission = completeAgentMission(mission, output, model);
     return { output, model, mission };
