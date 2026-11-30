@@ -674,6 +674,7 @@ async function invokeCritic(
   strategy: StrategyAgentOutput,
   risk: RiskAgentOutput,
   modelCall: AgentCall,
+  evidence: EvidenceChunk[],
 ): Promise<{ output: CriticAgentOutput; model: string; mission: AgentMission }> {
   let mission = startAgentMission("critic", facts);
   const definition = AI_AGENT_REGISTRY.critic;
