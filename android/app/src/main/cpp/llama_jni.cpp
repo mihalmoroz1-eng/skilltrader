@@ -29,6 +29,63 @@ struct EngineState {
 EngineState g_engine;
 std::once_flag g_backendInit;
 
+bool javaStringToUtf8(JNIEnv *env, jstring value, std::string &result) {
+    if (value == nullptr) {
+        return false;
+    }
+
+    const jsize length = env->GetStringLength(value);
+    if (length < 0 || length > kMaxPromptBytes) {
+        return false;
+    }
+
+    const jchar *characters = env->GetStringChars(value, nullptr);
+    if (characters == nullptr) {
+        return false;
+    }
+
+    result.clear();
+    result.reserve(static_cast<size_t>(length) * 3);
+
+    for (jsize index = 0; index < length; ++index) {
+        uint32_t codePoint = characters[index];
+        if (codePoint >= 0xD800 && codePoint <= 0xDBFF) {
+            if (index + 1 < length) {
+                const uint32_t low = characters[index + 1];
+                if (low >= 0xDC00 && low <= 0xDFFF) {
+                    codePoint = 0x10000 + ((codePoint - 0xD800) << 10) + (low - 0xDC00);
+                    ++index;
+                } else {
+                    codePoint = 0xFFFD;
+                }
+            } else {
+                codePoint = 0xFFFD;
+            }
+        } else if (codePoint >= 0xDC00 && codePoint <= 0xDFFF) {
+            codePoint = 0xFFFD;
+        }
+
+        if (codePoint <= 0x7F) {
+            result.push_back(static_cast<char>(codePoint));
+        } else if (codePoint <= 0x7FF) {
+            result.push_back(static_cast<char>(0xC0 | (codePoint >> 6)));
+            result.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+        } else if (codePoint <= 0xFFFF) {
+            result.push_back(static_cast<char>(0xE0 | (codePoint >> 12)));
+            result.push_back(static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F)));
+            result.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+        } else {
+            result.push_back(static_cast<char>(0xF0 | (codePoint >> 18)));
+            result.push_back(static_cast<char>(0x80 | ((codePoint >> 12) & 0x3F)));
+            result.push_back(static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F)));
+            result.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+        }
+    }
+
+    env->ReleaseStringChars(value, characters);
+    return result.size() <= static_cast<size_t>(kMaxPromptBytes);
+}
+
 void throwJava(JNIEnv *env, const char *className, const std::string &message) {
     jclass exceptionClass = env->FindClass(className);
     if (exceptionClass != nullptr) {
@@ -201,12 +258,11 @@ Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeLoadModel(
         return JNI_FALSE;
     }
 
-    const char *pathChars = env->GetStringUTFChars(modelPath, nullptr);
-    if (pathChars == nullptr) {
+    std::string path;
+    if (!javaStringToUtf8(env, modelPath, path) || path.empty()) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Model path is invalid.");
         return JNI_FALSE;
     }
-    const std::string path(pathChars);
-    env->ReleaseStringUTFChars(modelPath, pathChars);
 
     if (path.empty()) {
         throwJava(env, "java/lang/IllegalArgumentException", "Model path is empty.");
@@ -269,18 +325,11 @@ Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeGenerate(
         return nullptr;
     }
 
-    const jsize promptLength = env->GetStringUTFLength(prompt);
-    if (promptLength <= 0 || promptLength > kMaxPromptBytes) {
-        throwJava(env, "java/lang/IllegalArgumentException", "Prompt must contain between 1 byte and 64 KiB.");
+    std::string promptText;
+    if (!javaStringToUtf8(env, prompt, promptText) || promptText.empty()) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Prompt must contain between 1 byte and 64 KiB of UTF-8 text.");
         return nullptr;
     }
-
-    const char *promptChars = env->GetStringUTFChars(prompt, nullptr);
-    if (promptChars == nullptr) {
-        return nullptr;
-    }
-    const std::string promptText(promptChars, static_cast<size_t>(promptLength));
-    env->ReleaseStringUTFChars(prompt, promptChars);
 
     std::lock_guard<std::mutex> lock(g_engine.mutex);
     if (g_engine.model == nullptr || g_engine.context == nullptr) {
