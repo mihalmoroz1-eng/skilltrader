@@ -17,7 +17,6 @@ import kotlinx.coroutines.withContext
 class NativeLlamaRuntime(
     private val privateModelDirectory: File
 ) {
-    private val operationMutex = Mutex()
     @Volatile
     private var modelLoaded = false
 
@@ -35,7 +34,7 @@ class NativeLlamaRuntime(
         expectedSha256: String,
         contextTokens: Int = DEFAULT_CONTEXT_TOKENS,
         threadCount: Int = defaultThreadCount()
-    ): ModelArtifactVerification = operationMutex.withLock {
+    ): ModelArtifactVerification = PROCESS_MUTEX.withLock {
         checkEnabled()
         require(contextTokens in MIN_CONTEXT_TOKENS..MAX_CONTEXT_TOKENS) {
             "Context size must be between $MIN_CONTEXT_TOKENS and $MAX_CONTEXT_TOKENS tokens."
@@ -53,6 +52,9 @@ class NativeLlamaRuntime(
             return@withLock verification
         }
 
+        check(activeRuntime == null || activeRuntime === this) {
+            "Another NativeLlamaRuntime instance owns the process-wide llama.cpp engine."
+        }
         withContext(Dispatchers.IO) {
             nativeUnloadModel()
             modelLoaded = false
@@ -62,6 +64,7 @@ class NativeLlamaRuntime(
                 threadCount
             )) { "Native llama.cpp refused to load the model." }
             modelLoaded = true
+            activeRuntime = this
         }
         verification
     }
@@ -71,7 +74,9 @@ class NativeLlamaRuntime(
         maxCompletionTokens: Int = DEFAULT_COMPLETION_TOKENS
     ): String = operationMutex.withLock {
         checkEnabled()
-        check(modelLoaded) { "Load and verify a local GGUF model before generation." }
+        check(activeRuntime === this && modelLoaded) {
+            "This runtime does not own a loaded local GGUF model."
+        }
         require(prompt.isNotBlank()) { "Prompt cannot be blank." }
         require(maxCompletionTokens in 1..MAX_COMPLETION_TOKENS) {
             "Completion token limit must be between 1 and $MAX_COMPLETION_TOKENS."
@@ -87,16 +92,17 @@ class NativeLlamaRuntime(
      * llama.cpp observes the request through its CPU decode abort callback.
      */
     fun cancel() {
-        if (isEnabled && modelLoaded) {
+        if (isEnabled && activeRuntime === this && modelLoaded) {
             nativeCancel()
         }
     }
 
     suspend fun unloadModel() = operationMutex.withLock {
-        if (isEnabled) {
+        if (isEnabled && activeRuntime === this) {
             withContext(Dispatchers.IO) {
                 nativeUnloadModel()
             }
+            activeRuntime = null
         }
         modelLoaded = false
     }
@@ -129,6 +135,11 @@ class NativeLlamaRuntime(
     private external fun nativeVersionInternal(): String
 
     private companion object {
+        val PROCESS_MUTEX = Mutex()
+
+        @Volatile
+        var activeRuntime: NativeLlamaRuntime? = null
+
         const val NATIVE_LIBRARY = "skilltrade_llama_jni"
         const val MIN_CONTEXT_TOKENS = 512
         const val DEFAULT_CONTEXT_TOKENS = 2_048
