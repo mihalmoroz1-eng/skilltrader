@@ -161,6 +161,12 @@ export async function indexKnowledgeChunks(
     throw new Error("Document is not approved for text indexing");
   }
 
+  // Re-indexing revokes prior approval before any chunk is changed.
+  await db.execute(
+    "UPDATE knowledge_documents SET acquisition_status='extracted' WHERE id=?",
+    [documentId],
+  );
+
   let indexed = 0;
   for (const chunk of chunks) {
     if (!Number.isInteger(chunk.chunkIndex) || chunk.chunkIndex < 0 ||
