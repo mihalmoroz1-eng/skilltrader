@@ -95,7 +95,12 @@ export class AgentWorkerBridge {
       } catch {
         throw new AgentWorkerBridgeError("invalid_response");
       }
-      const result = agentWorkerResponseSchema.parse(parsed);
+      let result: AgentWorkerResponse;
+      try {
+        result = agentWorkerResponseSchema.parse(parsed);
+      } catch {
+        throw new AgentWorkerBridgeError("invalid_response");
+      }
       if (result.requestId !== request.requestId || result.outputDigest !== sha256Json(result.output)) {
         throw new AgentWorkerBridgeError("invalid_response");
       }
