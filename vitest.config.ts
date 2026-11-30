@@ -17,6 +17,7 @@ export default defineConfig({
     include: [
       "server/**/*.test.ts",
       "server/**/*.spec.ts",
+      "desktop-runtime/**/*.test.ts",
       "client/**/*.test.ts",
       "client/**/*.test.tsx",
     ],
