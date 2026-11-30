@@ -14,6 +14,8 @@ const goodSpec = {
     fastEmaPeriod: 12, slowEmaPeriod: 48, rsiPeriod: null, rsiOversoldLevel: null,
     rsiOverboughtLevel: null, macdFastPeriod: null, macdSlowPeriod: null,
     macdSignalPeriod: null, breakoutLookbackPeriod: null, breakoutBufferBps: null,
+    donchianLookbackPeriod: null, donchianAtrPeriod: null, donchianAtrMultiplierBps: null,
+    donchianMinimumStopBps: null, donchianBreakoutBufferBps: null,
   },
 };
 const request = {
