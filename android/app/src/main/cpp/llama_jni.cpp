@@ -1,0 +1,377 @@
+#include <jni.h>
+
+#include "llama.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <exception>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr uint32_t kMinContextTokens = 512;
+constexpr uint32_t kMaxContextTokens = 4096;
+constexpr int32_t kMaxPromptBytes = 64 * 1024;
+constexpr int32_t kMaxCompletionTokens = 256;
+
+struct EngineState {
+    std::mutex mutex;
+    std::atomic<bool> cancelRequested{false};
+    llama_model *model = nullptr;
+    llama_context *context = nullptr;
+    uint32_t contextTokens = 0;
+};
+
+EngineState g_engine;
+std::once_flag g_backendInit;
+
+void throwJava(JNIEnv *env, const char *className, const std::string &message) {
+    jclass exceptionClass = env->FindClass(className);
+    if (exceptionClass != nullptr) {
+        env->ThrowNew(exceptionClass, message.c_str());
+        env->DeleteLocalRef(exceptionClass);
+    }
+}
+
+bool abortDecode(void *data) {
+    const auto *cancelFlag = static_cast<const std::atomic<bool> *>(data);
+    return cancelFlag != nullptr && cancelFlag->load(std::memory_order_relaxed);
+}
+
+void releaseModelLocked() {
+    if (g_engine.context != nullptr) {
+        llama_free(g_engine.context);
+        g_engine.context = nullptr;
+    }
+    if (g_engine.model != nullptr) {
+        llama_model_free(g_engine.model);
+        g_engine.model = nullptr;
+    }
+    g_engine.contextTokens = 0;
+    g_engine.cancelRequested.store(false, std::memory_order_relaxed);
+}
+
+bool addBatchToken(
+    llama_batch_ext *batch,
+    llama_token token,
+    llama_pos position,
+    std::string &error
+) {
+    llama_batch_ext_clear(batch);
+    const int32_t index = llama_batch_ext_add_token(batch, 0, token);
+    if (index < 0) {
+        error = "llama_batch_ext_add_token_failed";
+        return false;
+    }
+    if (!llama_batch_ext_set_pos(batch, index, &position)) {
+        error = "llama_batch_ext_set_pos_failed";
+        return false;
+    }
+    if (!llama_batch_ext_set_output_logits(batch, index, true)) {
+        error = "llama_batch_ext_set_output_logits_failed";
+        return false;
+    }
+    return true;
+}
+
+bool tokenToUtf8(
+    const llama_vocab *vocab,
+    llama_token token,
+    std::string &piece,
+    std::string &error
+) {
+    std::vector<char> buffer(256);
+    int32_t length = llama_token_to_piece(
+        vocab, token, buffer.data(), static_cast<int32_t>(buffer.size()), 0, true
+    );
+
+    if (length < 0) {
+        const auto required = static_cast<size_t>(-length);
+        if (required > 64 * 1024) {
+            error = "token_piece_too_large";
+            return false;
+        }
+        buffer.resize(required);
+        length = llama_token_to_piece(
+            vocab, token, buffer.data(), static_cast<int32_t>(buffer.size()), 0, true
+        );
+    }
+
+    if (length < 0 || static_cast<size_t>(length) > buffer.size()) {
+        error = "token_to_piece_failed";
+        return false;
+    }
+
+    piece.assign(buffer.data(), static_cast<size_t>(length));
+    return true;
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeLoadModel(
+    JNIEnv *env,
+    jobject,
+    jstring modelPath,
+    jint contextTokens,
+    jint threadCount
+) {
+    if (modelPath == nullptr) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Model path is required.");
+        return JNI_FALSE;
+    }
+    if (contextTokens < static_cast<jint>(kMinContextTokens) ||
+        contextTokens > static_cast<jint>(kMaxContextTokens)) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Context size is outside the supported range.");
+        return JNI_FALSE;
+    }
+    if (threadCount < 1 || threadCount > 8) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Thread count must be between 1 and 8.");
+        return JNI_FALSE;
+    }
+
+    const char *pathChars = env->GetStringUTFChars(modelPath, nullptr);
+    if (pathChars == nullptr) {
+        return JNI_FALSE;
+    }
+    const std::string path(pathChars);
+    env->ReleaseStringUTFChars(modelPath, pathChars);
+
+    if (path.empty()) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Model path is empty.");
+        return JNI_FALSE;
+    }
+
+    std::lock_guard<std::mutex> lock(g_engine.mutex);
+    releaseModelLocked();
+
+    try {
+        std::call_once(g_backendInit, [] { llama_backend_init(); });
+
+        llama_model_params modelParams = llama_model_default_params();
+        modelParams.n_gpu_layers = 0;
+        g_engine.model = llama_model_load_from_file(path.c_str(), modelParams);
+        if (g_engine.model == nullptr) {
+            throw std::runtime_error("llama_model_load_failed");
+        }
+
+        llama_context_params contextParams = llama_context_default_params();
+        contextParams.n_ctx = static_cast<uint32_t>(contextTokens);
+        contextParams.n_batch = static_cast<uint32_t>(contextTokens);
+        contextParams.n_threads = threadCount;
+        contextParams.n_threads_batch = threadCount;
+        contextParams.abort_callback = abortDecode;
+        contextParams.abort_callback_data = &g_engine.cancelRequested;
+
+        g_engine.context = llama_init_from_model(g_engine.model, contextParams);
+        if (g_engine.context == nullptr) {
+            releaseModelLocked();
+            throw std::runtime_error("llama_context_initialization_failed");
+        }
+
+        g_engine.contextTokens = static_cast<uint32_t>(contextTokens);
+        return JNI_TRUE;
+    } catch (const std::exception &exception) {
+        releaseModelLocked();
+        throwJava(env, "java/lang/IllegalStateException", exception.what());
+        return JNI_FALSE;
+    } catch (...) {
+        releaseModelLocked();
+        throwJava(env, "java/lang/IllegalStateException", "Unknown native model initialization error.");
+        return JNI_FALSE;
+    }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeGenerate(
+    JNIEnv *env,
+    jobject,
+    jstring prompt,
+    jint maxTokens
+) {
+    if (prompt == nullptr) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Prompt is required.");
+        return nullptr;
+    }
+    if (maxTokens < 1 || maxTokens > kMaxCompletionTokens) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Completion token limit is outside the supported range.");
+        return nullptr;
+    }
+
+    const jsize promptLength = env->GetStringUTFLength(prompt);
+    if (promptLength <= 0 || promptLength > kMaxPromptBytes) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Prompt must contain between 1 byte and 64 KiB.");
+        return nullptr;
+    }
+
+    const char *promptChars = env->GetStringUTFChars(prompt, nullptr);
+    if (promptChars == nullptr) {
+        return nullptr;
+    }
+    const std::string promptText(promptChars, static_cast<size_t>(promptLength));
+    env->ReleaseStringUTFChars(prompt, promptChars);
+
+    std::lock_guard<std::mutex> lock(g_engine.mutex);
+    if (g_engine.model == nullptr || g_engine.context == nullptr) {
+        throwJava(env, "java/lang/IllegalStateException", "No local model is loaded.");
+        return nullptr;
+    }
+
+    g_engine.cancelRequested.store(false, std::memory_order_relaxed);
+    const llama_vocab *vocab = llama_model_get_vocab(g_engine.model);
+    const int32_t requiredTokens = llama_tokenize(
+        vocab,
+        promptText.c_str(),
+        static_cast<int32_t>(promptText.size()),
+        nullptr,
+        0,
+        true,
+        false
+    );
+
+    if (requiredTokens == INT32_MIN || requiredTokens >= 0) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Prompt tokenization failed.");
+        return nullptr;
+    }
+
+    const int32_t promptTokenCount = -requiredTokens;
+    if (promptTokenCount <= 0 ||
+        static_cast<uint64_t>(promptTokenCount) + static_cast<uint64_t>(maxTokens) > g_engine.contextTokens) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Prompt and completion exceed the configured context window.");
+        return nullptr;
+    }
+
+    std::vector<llama_token> promptTokens(static_cast<size_t>(promptTokenCount));
+    const int32_t tokenized = llama_tokenize(
+        vocab,
+        promptText.c_str(),
+        static_cast<int32_t>(promptText.size()),
+        promptTokens.data(),
+        promptTokenCount,
+        true,
+        false
+    );
+    if (tokenized < 0 || tokenized != promptTokenCount) {
+        throwJava(env, "java/lang/IllegalArgumentException", "Prompt tokenization returned an invalid token count.");
+        return nullptr;
+    }
+
+    llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (sampler == nullptr) {
+        throwJava(env, "java/lang/IllegalStateException", "Sampler initialization failed.");
+        return nullptr;
+    }
+    llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+
+    llama_batch_ext *batch = llama_batch_ext_init(g_engine.context);
+    if (batch == nullptr) {
+        llama_sampler_free(sampler);
+        throwJava(env, "java/lang/IllegalStateException", "Batch initialization failed.");
+        return nullptr;
+    }
+
+    std::string output;
+    std::string error;
+    bool failed = false;
+
+    for (int32_t index = 0; index < promptTokenCount; ++index) {
+        const int32_t batchIndex = llama_batch_ext_add_token(batch, 0, promptTokens[static_cast<size_t>(index)]);
+        const llama_pos position = index;
+        if (batchIndex < 0 || !llama_batch_ext_set_pos(batch, batchIndex, &position)) {
+            error = "prompt_batch_setup_failed";
+            failed = true;
+            break;
+        }
+        if (index == promptTokenCount - 1 &&
+            !llama_batch_ext_set_output_logits(batch, batchIndex, true)) {
+            error = "prompt_logits_setup_failed";
+            failed = true;
+            break;
+        }
+    }
+
+    if (!failed && llama_process(g_engine.context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (!g_engine.cancelRequested.load(std::memory_order_relaxed)) {
+            error = "prompt_decode_failed";
+            failed = true;
+        }
+    }
+
+    llama_pos nextPosition = promptTokenCount;
+    for (jint generated = 0; !failed && generated < maxTokens; ++generated) {
+        if (g_engine.cancelRequested.load(std::memory_order_relaxed)) {
+            break;
+        }
+
+        const llama_token nextToken = llama_sampler_sample(sampler, g_engine.context, -1);
+        if (llama_vocab_is_eog(vocab, nextToken)) {
+            break;
+        }
+
+        std::string piece;
+        if (!tokenToUtf8(vocab, nextToken, piece, error)) {
+            failed = true;
+            break;
+        }
+        output += piece;
+
+        if (generated + 1 >= maxTokens) {
+            break;
+        }
+        if (!addBatchToken(batch, nextToken, nextPosition, error)) {
+            failed = true;
+            break;
+        }
+        ++nextPosition;
+
+        const int32_t decodeStatus = llama_process(
+            g_engine.context, LLAMA_PROCESS_TYPE_DECODE, batch
+        );
+        if (decodeStatus != 0) {
+            if (!g_engine.cancelRequested.load(std::memory_order_relaxed)) {
+                error = "token_decode_failed";
+                failed = true;
+            }
+            break;
+        }
+    }
+
+    llama_batch_ext_free(batch);
+    llama_sampler_free(sampler);
+
+    if (failed) {
+        throwJava(env, "java/lang/IllegalStateException", error);
+        return nullptr;
+    }
+    return env->NewStringUTF(output.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeCancel(
+    JNIEnv *,
+    jobject
+) {
+    g_engine.cancelRequested.store(true, std::memory_order_relaxed);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeUnloadModel(
+    JNIEnv *,
+    jobject
+) {
+    std::lock_guard<std::mutex> lock(g_engine.mutex);
+    releaseModelLocked();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeVersion(
+    JNIEnv *env,
+    jobject
+) {
+    std::call_once(g_backendInit, [] { llama_backend_init(); });
+    const char *version = llama_version();
+    return env->NewStringUTF(version != nullptr ? version : "unknown");
+}
