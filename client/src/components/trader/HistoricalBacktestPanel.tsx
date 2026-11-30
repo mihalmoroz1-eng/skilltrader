@@ -61,7 +61,7 @@ export default function HistoricalBacktestPanel() {
   const [stopLossBps, setStopLossBps] = useState("200");
   const [takeProfitBps, setTakeProfitBps] = useState("400");
   const [allowShort, setAllowShort] = useState(false);
-  const [strategy, setStrategy] = useState<"ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout">("ema_crossover");
+  const [strategy, setStrategy] = useState<"ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr">("ema_crossover");
   const [fastEmaPeriod, setFastEmaPeriod] = useState("20");
   const [slowEmaPeriod, setSlowEmaPeriod] = useState("50");
   const [rsiPeriod, setRsiPeriod] = useState("14");
@@ -72,6 +72,11 @@ export default function HistoricalBacktestPanel() {
   const [macdSignalPeriod, setMacdSignalPeriod] = useState("9");
   const [breakoutLookbackPeriod, setBreakoutLookbackPeriod] = useState("20");
   const [breakoutBufferBps, setBreakoutBufferBps] = useState("10");
+  const [donchianLookbackPeriod, setDonchianLookbackPeriod] = useState("20");
+  const [donchianAtrPeriod, setDonchianAtrPeriod] = useState("14");
+  const [donchianAtrMultiplierBps, setDonchianAtrMultiplierBps] = useState("20000");
+  const [donchianMinimumStopBps, setDonchianMinimumStopBps] = useState("150");
+  const [donchianBreakoutBufferBps, setDonchianBreakoutBufferBps] = useState("10");
   const [strategyObjective, setStrategyObjective] = useState("Найди устойчивую трендовую или пробойную гипотезу с умеренной частотой сделок и контролем просадки. Нужна проверяемая стратегия, а не обещание доходности.");
 
   const startTime = Date.parse(`${startDate}T00:00:00.000Z`);
@@ -104,7 +109,7 @@ export default function HistoricalBacktestPanel() {
     backtest.reset();
     strategyFactory.reset();
     strategyEvaluation.reset();
-  }, [symbol, interval, startDate, endDate, strategy, rsiPeriod, rsiOversoldLevel, rsiOverboughtLevel, macdFastPeriod, macdSlowPeriod, macdSignalPeriod, breakoutLookbackPeriod, breakoutBufferBps, fastEmaPeriod, slowEmaPeriod]);
+  }, [symbol, interval, startDate, endDate, strategy, rsiPeriod, rsiOversoldLevel, rsiOverboughtLevel, macdFastPeriod, macdSlowPeriod, macdSignalPeriod, breakoutLookbackPeriod, breakoutBufferBps, donchianLookbackPeriod, donchianAtrPeriod, donchianAtrMultiplierBps, donchianMinimumStopBps, donchianBreakoutBufferBps, fastEmaPeriod, slowEmaPeriod]);
 
   const loadedCandles = candles.data ?? [];
   const canBacktest = rangeValid && loadedCandles.length > 0 && loadedCandles.length <= 50_000 &&
@@ -120,7 +125,13 @@ export default function HistoricalBacktestPanel() {
       Number.isInteger(Number(rsiOverboughtLevel)) && Number(rsiOverboughtLevel) >= 55 && Number(rsiOverboughtLevel) <= 95 &&
       Number(rsiOverboughtLevel) - Number(rsiOversoldLevel) >= 10)) &&
     (strategy !== "breakout" || (Number.isInteger(Number(breakoutLookbackPeriod)) && Number(breakoutLookbackPeriod) >= 2 && Number(breakoutLookbackPeriod) <= 500 &&
-      Number.isInteger(Number(breakoutBufferBps)) && Number(breakoutBufferBps) >= 0 && Number(breakoutBufferBps) <= 500));
+      Number.isInteger(Number(breakoutBufferBps)) && Number(breakoutBufferBps) >= 0 && Number(breakoutBufferBps) <= 500)) &&
+    (strategy !== "donchian_atr" || (
+      Number.isInteger(Number(donchianLookbackPeriod)) && Number(donchianLookbackPeriod) >= 2 && Number(donchianLookbackPeriod) <= 500 &&
+      Number.isInteger(Number(donchianAtrPeriod)) && Number(donchianAtrPeriod) >= 2 && Number(donchianAtrPeriod) <= 100 &&
+      Number.isInteger(Number(donchianAtrMultiplierBps)) && Number(donchianAtrMultiplierBps) >= 5000 && Number(donchianAtrMultiplierBps) <= 50000 &&
+      Number.isInteger(Number(donchianMinimumStopBps)) && Number(donchianMinimumStopBps) > Number(riskBps) && Number(donchianMinimumStopBps) <= 5000 &&
+      Number.isInteger(Number(donchianBreakoutBufferBps)) && Number(donchianBreakoutBufferBps) >= 0 && Number(donchianBreakoutBufferBps) <= 500));
 
   const requestStrategyDraft = () => {
     if (!rangeValid || strategyObjective.trim().length < 20) return;
@@ -201,6 +212,9 @@ export default function HistoricalBacktestPanel() {
       strategy, rsiPeriod: Number(rsiPeriod), rsiOversoldLevel: Number(rsiOversoldLevel), rsiOverboughtLevel: Number(rsiOverboughtLevel),
       macdFastPeriod: Number(macdFastPeriod), macdSlowPeriod: Number(macdSlowPeriod), macdSignalPeriod: Number(macdSignalPeriod),
       breakoutLookbackPeriod: Number(breakoutLookbackPeriod), breakoutBufferBps: Number(breakoutBufferBps),
+      donchianLookbackPeriod: Number(donchianLookbackPeriod), donchianAtrPeriod: Number(donchianAtrPeriod),
+      donchianAtrMultiplierBps: Number(donchianAtrMultiplierBps), donchianMinimumStopBps: Number(donchianMinimumStopBps),
+      donchianBreakoutBufferBps: Number(donchianBreakoutBufferBps),
     });
   };
 
@@ -434,11 +448,12 @@ export default function HistoricalBacktestPanel() {
           <div className="history-backtest-divider" />
           <div className="history-backtest-subheading"><div><div className="eyebrow">STRATEGY ENGINE</div><h3>Параметры backtest</h3></div><span>1x exposure cap</span></div>
           <div className="history-backtest-settings">
-            <label>Стратегия<select value={strategy} onChange={event => setStrategy(event.target.value as "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout")}>
+            <label>Стратегия<select value={strategy} onChange={event => setStrategy(event.target.value as "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr")}>
               <option value="ema_crossover">EMA Crossover</option>
               <option value="rsi_mean_reversion">RSI Mean Reversion</option>
               <option value="macd_momentum">MACD Momentum</option>
               <option value="breakout">Breakout</option>
+              <option value="donchian_atr">Donchian + ATR</option>
             </select></label>
             {strategy === "ema_crossover" && <>
               <label>EMA Fast<input type="number" min="2" max="100" value={fastEmaPeriod} onChange={event => setFastEmaPeriod(event.target.value)} /></label>
@@ -457,6 +472,14 @@ export default function HistoricalBacktestPanel() {
             {strategy === "breakout" && <>
               <label>Breakout Lookback<input type="number" min="2" max="500" value={breakoutLookbackPeriod} onChange={event => setBreakoutLookbackPeriod(event.target.value)} /></label>
               <label>Breakout Buffer, bps<input type="number" min="0" max="500" value={breakoutBufferBps} onChange={event => setBreakoutBufferBps(event.target.value)} /></label>
+            </>}
+            {strategy === "donchian_atr" && <>
+              <label>Donchian Lookback<input type="number" min="2" max="500" value={donchianLookbackPeriod} onChange={event => setDonchianLookbackPeriod(event.target.value)} /></label>
+              <label>ATR Period<input type="number" min="2" max="100" value={donchianAtrPeriod} onChange={event => setDonchianAtrPeriod(event.target.value)} /></label>
+              <label>ATR Multiplier, bps<input type="number" min="5000" max="50000" step="500" value={donchianAtrMultiplierBps} onChange={event => setDonchianAtrMultiplierBps(event.target.value)} /></label>
+              <label>Minimum Stop, bps<input type="number" min="10" max="5000" value={donchianMinimumStopBps} onChange={event => setDonchianMinimumStopBps(event.target.value)} /></label>
+              <label>Breakout Buffer, bps<input type="number" min="0" max="500" value={donchianBreakoutBufferBps} onChange={event => setDonchianBreakoutBufferBps(event.target.value)} /></label>
+              <p className="history-note">Стоп рассчитывается по ATR закрытой сигнальной свечи. Минимальный стоп должен быть больше бюджета риска; размер позиции ограничен 1× капитала.</p>
             </>}
             <label>Стартовый капитал, USDT<input type="number" min="1" max="1000000000" step="0.01" value={startingCapital} onChange={event => setStartingCapital(event.target.value)} /></label>
             <label>Риск, bps<input type="number" min="1" max="1000" value={riskBps} onChange={event => setRiskBps(event.target.value)} /></label>
