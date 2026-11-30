@@ -743,9 +743,18 @@ export class MarketIntelligenceOrchestrator {
       evidenceResults.map(item => [item.agentId, item.evidence]),
     ) as Partial<Record<AgentId, EvidenceChunk[]>>;
     const failedEvidenceAgents = evidenceResults.filter(item => item.failed).map(item => item.agentId);
-    const knowledgeEvidence = [...new Map(
-      evidenceResults.flatMap(item => item.evidence).map(item => [item.chunkId, item]),
-    ).values()];
+    const evidenceByChunk = new Map<string, EvidenceChunk & { agentIds: AgentId[] }>();
+    for (const result of evidenceResults) {
+      for (const item of result.evidence) {
+        const existing = evidenceByChunk.get(item.chunkId);
+        if (existing) {
+          if (!existing.agentIds.includes(result.agentId)) existing.agentIds.push(result.agentId);
+        } else {
+          evidenceByChunk.set(item.chunkId, { ...item, agentIds: [result.agentId] });
+        }
+      }
+    }
+    const knowledgeEvidence = [...evidenceByChunk.values()];
     const knowledgeWarning = failedEvidenceAgents.length > 0
       ? `Approved knowledge retrieval failed for: ${failedEvidenceAgents.join(", ")}; affected agents used canonical market facts only.`
       : undefined;
@@ -817,6 +826,7 @@ export class MarketIntelligenceOrchestrator {
       modelByAgent,
       knowledgeEvidence: knowledgeEvidence.map(item => ({
         documentId: item.documentId,
+        agentIds: item.agentIds,
         title: item.title,
         sourceUrl: item.sourceUrl,
         sectionTitle: item.sectionTitle,
