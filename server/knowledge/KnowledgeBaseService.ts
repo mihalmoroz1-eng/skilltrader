@@ -161,19 +161,26 @@ export async function indexKnowledgeChunks(
     throw new Error("Document is not approved for text indexing");
   }
 
-  // Re-indexing revokes prior approval before any chunk is changed.
+  const chunkIndexes = new Set<number>();
+  for (const chunk of chunks) {
+    if (!Number.isSafeInteger(chunk.chunkIndex) || chunk.chunkIndex < 0 ||
+        chunkIndexes.has(chunk.chunkIndex) ||
+        !chunk.locator.trim() || chunk.locator.length > 512 ||
+        !chunk.content.trim() || chunk.content.length > MAX_CHUNK_LENGTH) {
+      throw new Error("Invalid or duplicate knowledge chunk");
+    }
+    chunkIndexes.add(chunk.chunkIndex);
+  }
+
+  // Re-indexing revokes prior approval and removes stale chunks before replacement.
   await db.execute(
     "UPDATE knowledge_documents SET acquisition_status='extracted' WHERE id=?",
     [documentId],
   );
+  await db.execute("DELETE FROM knowledge_chunks WHERE document_id=?", [documentId]);
 
   let indexed = 0;
   for (const chunk of chunks) {
-    if (!Number.isInteger(chunk.chunkIndex) || chunk.chunkIndex < 0 ||
-        !chunk.locator.trim() || chunk.locator.length > 512 ||
-        !chunk.content.trim() || chunk.content.length > MAX_CHUNK_LENGTH) {
-      throw new Error("Invalid knowledge chunk");
-    }
     const vector = await embed(chunk.content);
     const id = randomUUID();
     await db.execute(
