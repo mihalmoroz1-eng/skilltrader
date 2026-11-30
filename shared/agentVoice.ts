@@ -46,8 +46,8 @@ export type AgentVoiceSessionSnapshot = {
 export type AgentVoiceEvent =
   | { type: "session.created"; session: AgentVoiceSessionSnapshot }
   | { type: "utterance.queued"; sessionId: string; utteranceId: string; agentId: AgentVoiceUtterance["agentId"] }
-  | { type: "utterance.started"; sessionId: string; utteranceId: string; interruptionVersion: number }
-  | { type: "utterance.finished"; sessionId: string; utteranceId: string }
+  | { type: "utterance.started"; sessionId: string; utteranceId: string; agentId: AgentVoiceUtterance["agentId"]; interruptionVersion: number }
+  | { type: "utterance.finished"; sessionId: string; utteranceId: string; agentId: AgentVoiceUtterance["agentId"] }
   | { type: "owner.paused" | "owner.resumed" | "owner.interrupted" | "owner.stopped"; sessionId: string; interruptionVersion: number };
 
 export const DEFAULT_AGENT_VOICE_PROFILES: AgentVoiceProfile[] = AI_AGENT_IDS.map((agentId, index) => ({
