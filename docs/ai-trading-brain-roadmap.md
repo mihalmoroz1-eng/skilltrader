@@ -187,6 +187,8 @@ Both implementations enforce protocol version 1, UUID message/correlation IDs, r
 
 Tests were added in `server/market-intelligence/tests/AgentProtocol.test.ts` and `android/app/src/test/java/com/skilltrader/demo/ai/AgentProtocolTest.kt`.
 
+Android now has `AgentProtocolJsonCodec.kt`, which maps its typed DTOs to the canonical flat-envelope JSON shape (`type` plus nested `body`) and normalizes enum values to the TypeScript wire strings. Instrumentation tests in `AgentProtocolJsonCodecTest.kt` verify dispatch, optional-field omission and stable heartbeat capability ordering.
+
 **Important boundary:** this is a validated contract, not a connected device bridge. Serialization parity fixtures, authenticated peer pairing, encrypted transport, replay/idempotency storage, message routing, queue integration and physical-device tests remain outstanding. Do not send sensitive data over a network until those controls are implemented and reviewed. Android currently validates a typed DTO; the transport JSON serializer is not wired to the bridge yet.
 
 ## Shared non-negotiable gates
