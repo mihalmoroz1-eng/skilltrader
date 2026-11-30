@@ -287,3 +287,20 @@ Release criteria:
 5. Device revocation and recovery procedures are documented and tested.
 
 Security tests must run in CI where practical. Penetration testing and independent review are required before exposing bridge connectivity beyond a trusted local network.
+
+
+## 18. Zero-cost and open-source requirement
+
+**Product requirement:** SkillTrade PC, SkillTrade Android, their local AI runtimes, security controls and direct PC–Android bridge must be usable without paid subscriptions, paid APIs, mandatory cloud hosting, paid SDKs or payment-card registration.
+
+- Prefer permissively licensed open-source components (MIT, Apache-2.0, BSD) after checking the exact license of each component, model weights, tokenizer, voice and dataset separately.
+- PC inference uses locally installed Ollama and owner-downloaded model artifacts. Android inference uses the approved local llama.cpp runtime and owner-downloaded compatible GGUF artifacts. No paid hosted inference fallback and no automatic transmission of prompts to third parties.
+- Direct LAN bridge operation must work without any relay, hosted coordinator, domain purchase or cloud account.
+- Internet direct connectivity and optional relay are enhancements only. A relay must never be required for local functionality or local synchronization on the same LAN.
+- Do not introduce paid VPNs, message brokers, databases, monitoring, crash reporting, push-notification gateways, certificate services or build services as mandatory dependencies.
+- Use platform-native free security facilities where available (Windows security/DPAPI, Android Keystore, OS firewall and TLS libraries). These are platform capabilities, not a promise that every operating-system or hardware configuration is cost-free.
+- CI, dependency scanning, signing, distribution and update workflows must have a documented free/local path. Do not rely on a vendor's free tier as the only way to run the product.
+- Any optional external service must be clearly labeled optional, explain its privacy and cost implications, and have a fully functional local alternative.
+- Before adoption, record component name, exact version, source, license, model/data license where applicable, offline capability, and whether it can incur a charge.
+- If a component requires payment, a subscription, a card, or a proprietary hosted endpoint for a required feature, reject it and select a free self-hostable alternative or implement the feature locally.
+- Never claim that all costs are zero in every environment: the owner's PC, phone, electricity and internet access may have ordinary operating costs. The software must not impose mandatory recurring service fees.
