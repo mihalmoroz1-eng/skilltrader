@@ -2,6 +2,25 @@ name: Android Native llama.cpp Emulator Test
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "**"
+    paths:
+      - ".github/workflows/android-native-emulator.yml"
+      - "android/app/build.gradle"
+      - "android/app/src/main/cpp/**"
+      - "android/app/src/main/java/com/skilltrader/demo/ai/NativeLlamaRuntime.kt"
+      - "android/app/src/androidTest/java/com/skilltrader/demo/ai/NativeLlamaRuntimeInstrumentedTest.kt"
+      - "android/third_party/llama.cpp"
+      - ".gitmodules"
+  pull_request:
+    paths:
+      - "android/app/build.gradle"
+      - "android/app/src/main/cpp/**"
+      - "android/app/src/main/java/com/skilltrader/demo/ai/NativeLlamaRuntime.kt"
+      - "android/app/src/androidTest/java/com/skilltrader/demo/ai/NativeLlamaRuntimeInstrumentedTest.kt"
+      - "android/third_party/llama.cpp"
+      - ".gitmodules"
 
 permissions:
   contents: read
