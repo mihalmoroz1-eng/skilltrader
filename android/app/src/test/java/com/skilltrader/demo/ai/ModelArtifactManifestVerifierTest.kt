@@ -50,7 +50,7 @@ class ModelArtifactManifestVerifierTest {
     fun rejectsUnreviewedManifestAndHashMismatch() {
         val root = createTempDirectory(prefix = "skilltrade-manifest-").toFile()
         try {
-            val bytes = "fixture".toByteArray()
+            val bytes = ByteArray(1_048_576) { index -> (index % 251).toByte() }
             val model = File(root, "fixture.gguf").apply { writeBytes(bytes) }
             val manifest = manifestFor(model, bytes)
 
