@@ -785,6 +785,7 @@ export class MarketIntelligenceOrchestrator {
       riskOutput,
       this.modelCall,
       evidenceByAgent.critic ?? [],
+    );
 
     const consistent = critic.output.verdict === "consistent" && critic.output.conflictCodes.length === 0;
     const blockingRiskCodes: RiskEvidence[] = [
