@@ -127,6 +127,20 @@ describe("Research Agent", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it("rejects malformed payload structures without reaching the model", async () => {
+    const call = invokeWith(goodOutput);
+    const agent = new ResearchAgent(call, () => now, async () => []);
+    await expect(agent.analyze(
+      { ...processed(), candles: undefined } as unknown as ProcessedMarketData,
+      futures(),
+    )).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
+    await expect(agent.analyze(
+      processed(),
+      { ...futures(), orderBook: undefined } as unknown as FuturesLiquidityResult,
+    )).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("rejects out-of-range indicators before model access", async () => {
     const call = invokeWith(goodOutput);
     const market = processed();
