@@ -101,7 +101,8 @@ function finite(value: number | null | undefined, field: string): number {
 }
 
 function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityResult, now: number): ResearchFacts {
-  if (!processed || !processed.quality || processed.source !== "binance-spot" ||
+  if (!processed || !processed.quality || !Array.isArray(processed.candles) ||
+      !Array.isArray(processed.indicators) || processed.source !== "binance-spot" ||
       processed.quality.status !== "ready" || processed.quality.gapCount !== 0 ||
       processed.quality.closedCandleCount < 50 ||
       !Number.isSafeInteger(processed.fetchedAt) || processed.fetchedAt > now ||
@@ -112,13 +113,12 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
   }
   if (!futures || futures.executionEligible !== false || futures.source !== "binance-usdm-futures" ||
       futures.symbol !== processed.symbol || !Number.isSafeInteger(futures.fetchedAt) ||
-      futures.fetchedAt > now || now - futures.fetchedAt > 30_000) {
+      futures.fetchedAt > now || now - futures.fetchedAt > 30_000 ||
+      !futures.orderBook || !futures.futures || !futures.interpretation ||
+      !Array.isArray(futures.depth)) {
     throw new ResearchAgentTrustGateError("futures_data_not_trusted_or_fresh");
   }
 
-  if (!Array.isArray(processed.candles) || !Array.isArray(processed.indicators)) {
-    throw new ResearchAgentTrustGateError("spot_candle_arrays_invalid");
-  }
   const closed = processed.candles.filter(candle =>
     Number.isSafeInteger(candle.closeTime) && candle.closeTime < processed.processedAt
   );
