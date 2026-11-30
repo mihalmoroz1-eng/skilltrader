@@ -54,5 +54,3 @@ export const DEFAULT_AGENT_VOICE_PROFILES: AgentVoiceProfile[] = AI_AGENT_IDS.ma
   voiceId: `agent-voice-${index + 1}`,
   language: "ru-RU",
 }));
-
-const AI_AGENT_IDS = AI_AGENT_IDS;
