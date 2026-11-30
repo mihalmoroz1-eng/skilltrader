@@ -71,6 +71,20 @@ The existing breakout implementation is related to the video concept but is not 
 
 The video states 2% risk per trade. That is a source observation, not an approved SkillTrade default. Keep the app's existing conservative risk controls and make any higher risk level an explicit, owner-approved PAPER experiment. Risk sizing is not the same as notional exposure: leverage, gaps, fees and correlated positions can make realized loss exceed the planned amount.
 
+
+### Implementation added to the working branch
+
+The separate `donchian_atr` strategy is now connected to the shared backtest runner and strict request schema.
+
+- Configurable Donchian lookback, Wilder ATR period, ATR stop multiplier, minimum stop distance and breakout buffer.
+- Channel boundaries use only preceding completed candles; the current candle must close beyond the buffered range.
+- The ATR stop distance is sampled at the closed signal candle and applied at the next candle open.
+- Position quantity is sized from equity × configured risk fraction ÷ stop distance, with notional exposure capped at 1x equity.
+- Existing fixed-stop strategies retain their previous stop behavior.
+- Results remain historical simulation only with `executionEligible: false`.
+
+The focused strategy and shared-engine tests were added. CI, Android build and container smoke-test runs were started for the updated branch; their final results must be checked before calling the implementation verified. The web/mobile strategy selector and portfolio-wide comparison are not yet confirmed as wired to this new option.
+
 ## 3. Acceptance criteria before production use
 
 - Deterministic unit tests and backtest fixtures pass.
