@@ -146,6 +146,30 @@ describe("historical backtesting engine", () => {
       { rsiPeriod: 3, oversoldLevel: 30, overboughtLevel: 70 });
     expect(first.runId).not.toBe(changed.runId);
   });
+  it("runs Donchian ATR with signal-candle volatility sizing and next-open entry", () => {
+    const candles = series([10, 10, 10, 10, 12, 13, 13, 13]);
+    candles[6] = { ...candles[6], low: "8" };
+    const result = runBacktest(candles, {
+      ...config,
+      strategy: "donchian_atr",
+      donchianLookbackPeriod: 3,
+      donchianAtrPeriod: 2,
+      donchianAtrMultiplierBps: 20_000,
+      donchianMinimumStopBps: 100,
+      donchianBreakoutBufferBps: 10,
+      riskBps: 50,
+      stopLossBps: 200,
+      takeProfitBps: 5_000,
+    });
+    expect(result.strategy).toBe("donchian_atr");
+    expect(result.executionEligible).toBe(false);
+    expect(result.trades.length).toBeGreaterThan(0);
+    expect(result.trades[0].entryTime).toBe(candles[5].openTime);
+    expect(result.trades[0].exitReason).toBe("stop_loss");
+    expect(result.trades[0].exitPrice).toBeLessThan(result.trades[0].entryPrice);
+    expect(result.trades[0].quantity).toBeLessThan(100);
+  });
+
   it("keeps EMA wrapper behavior identical to the shared strategy executor", () => {
     const candles = series([10, 10, 10, 11, 13, 15, 17, 18, 17, 15, 13, 11]);
     const wrapped = runBacktest(candles, config);
