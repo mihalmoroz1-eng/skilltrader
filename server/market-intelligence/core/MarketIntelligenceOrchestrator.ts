@@ -223,9 +223,11 @@ const criticResponseFormat: ResponseFormat = {
               "unsupported_evidence",
               "unsupported_certainty",
               "data_quality_disagreement",
+              "bull_bear_evidence_misrepresentation",
+              "debate_ignored_counter_evidence",
             ],
           },
-          maxItems: 5,
+          maxItems: 7,
         },
       },
       required: ["verdict", "conflictCodes"],
@@ -260,10 +262,9 @@ strength отражает качество текущих наблюдений, 
 Не вызывай инструменты. Верни только JSON по схеме без свободного текста и chain-of-thought.`,
 };
 
-const CRITIC_SYSTEM_PROMPT = `Ты — Critic Agent системы Skill Trader. Независимо проверь, согласуются ли три базовых структурированных вывода Market, Strategy Context и Risk с переданными серверными фактами и разрешёнными evidence-кодами.
-Не оценивай optional Bull/Bear hypotheses: это отдельное аналитическое представление, которое уже прошло собственную строгую схему и server evidence allow-list. Его наличие или содержание не должно влиять на verdict базового анализа.
-Не создавай новые факты, не пересчитывай значения и не превращай вывод в торговую рекомендацию. Наличие согласия агентов не доказывает точность прогноза.
-Если находишь противоречие или unsupported evidence в трёх базовых ролях, верни подходящий conflict code и verdict=contradictory. Если данных недостаточно — insufficient_evidence.
+const CRITIC_SYSTEM_PROMPT = `Ты — Critic Agent системы Skill Trader. Независимо проверь выводы Market, Strategy Context и Risk по серверным фактам. Если передан полный Bull/Bear debate, дополнительно проверь первоначальные гипотезы и оба rebuttal: не искажает ли сторона аргументы оппонента, не игнорирует ли подтверждённые контраргументы, нет ли неподтверждённых утверждений.
+Используй bull_bear_evidence_misrepresentation для искажения доказательств и debate_ignored_counter_evidence для игнорирования существенного подтверждённого контраргумента. Не выбирай победителя и не превращай анализ в LONG/SHORT-сигнал.
+Не создавай новые факты и не пересчитывай значения. Если найдены противоречия или неподтверждённые утверждения, верни подходящие conflict codes и verdict=contradictory. Если данных недостаточно — insufficient_evidence. При отсутствии проблем — consistent и пустой список.
 Не вызывай инструменты. Не выдавай chain-of-thought. Верни только JSON по схеме.`;
 
 function intervalMilliseconds(interval: string): number | null {
