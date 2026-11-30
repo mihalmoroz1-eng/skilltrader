@@ -5,11 +5,13 @@ import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.createTempFile
 
 class ModelArtifactVerifierTest {
     @Test
     fun verifiesModelOnlyWhenHashMatchesInsidePrivateDirectory() {
-        val root = createTempDir(prefix = "skilltrade-models-")
+        val root = createTempDirectory(prefix = "skilltrade-models-").toFile()
         try {
             val model = File(root, "candidate.gguf").apply { writeText("local model fixture") }
             val expected = sha256(model.readBytes())
@@ -45,7 +47,7 @@ class ModelArtifactVerifierTest {
     @Test
     fun rejectsFilesOutsidePrivateDirectory() {
         val root = createTempDir(prefix = "skilltrade-models-")
-        val outside = createTempFile(prefix = "outside-model-")
+        val outside = createTempFile(prefix = "outside-model-").toFile()
         try {
             outside.writeText("fixture")
             val result = ModelArtifactVerifier.verify(outside, root, sha256(outside.readBytes()))
