@@ -9,6 +9,7 @@ import {
   type AgentVoiceProfile,
   type AgentVoiceSessionStatus,
   type OwnerVoiceCommand,
+  type AgentVoiceEvent,
 } from "@shared/agentVoice";
 
 const MAX_QUEUED_UTTERANCES = 100;
@@ -40,6 +41,19 @@ export class AgentVoiceSessionError extends Error {
  */
 export class AgentVoiceSessionManager {
   private readonly sessions = new Map<string, InternalSession>();
+  private readonly listeners = new Set<(event: AgentVoiceEvent) => void>();
+
+  /** Subscribe to coordinator events; unsubscribe when the transport disconnects. */
+  subscribe(listener: (event: AgentVoiceEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(event: AgentVoiceEvent): void {
+    for (const listener of this.listeners) {
+      try { listener(event); } catch { /* Observers must not break session state. */ }
+    }
+  }
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -68,7 +82,9 @@ export class AgentVoiceSessionManager {
       updatedAt: this.now(),
     };
     this.sessions.set(session.sessionId, session);
-    return this.snapshot(session);
+    const snapshot = this.snapshot(session);
+    this.emit({ type: "session.created", session: snapshot });
+    return snapshot;
   }
 
   enqueue(ownerId: string, sessionId: string, input: AgentVoiceUtteranceInput): string {
@@ -82,6 +98,7 @@ export class AgentVoiceSessionManager {
     const utteranceId = randomUUID();
     session.queue.push({ ...utterance, utteranceId });
     session.updatedAt = this.now();
+    this.emit({ type: "utterance.queued", sessionId, utteranceId, agentId: utterance.agentId });
     return utteranceId;
   }
 
@@ -90,10 +107,9 @@ export class AgentVoiceSessionManager {
     if (session.status !== "active" || session.active || session.queue.length === 0) return null;
     session.active = session.queue.shift() ?? null;
     session.updatedAt = this.now();
-    return session.active ? {
-      utterance: { ...session.active },
-      interruptionVersion: session.interruptionVersion,
-    } : null;
+    if (!session.active) return null;
+    this.emit({ type: "utterance.started", sessionId, utteranceId: session.active.utteranceId, interruptionVersion: session.interruptionVersion });
+    return { utterance: { ...session.active }, interruptionVersion: session.interruptionVersion };
   }
 
   finish(ownerId: string, sessionId: string, utteranceId: string, interruptionVersion: number): boolean {
@@ -102,6 +118,7 @@ export class AgentVoiceSessionManager {
         session.interruptionVersion !== interruptionVersion) return false;
     session.active = null;
     session.updatedAt = this.now();
+    this.emit({ type: "utterance.finished", sessionId, utteranceId });
     return true;
   }
 
@@ -128,6 +145,10 @@ export class AgentVoiceSessionManager {
         break;
     }
     session.updatedAt = this.now();
+    const eventType = command.command === "pause" ? "owner.paused"
+      : command.command === "resume" ? "owner.resumed"
+        : command.command === "interrupt" ? "owner.interrupted" : "owner.stopped";
+    this.emit({ type: eventType, sessionId, interruptionVersion: session.interruptionVersion });
     return this.snapshot(session);
   }
 
