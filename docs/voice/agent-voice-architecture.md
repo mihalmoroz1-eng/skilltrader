@@ -6,7 +6,7 @@
 
 ## Product identity boundary
 
-SkillTrade is a separate product with its own name, agent roster, visual identity and architecture. Do not use WOLF names, logos, mascots, brand assets, project references or product-specific terminology in SkillTrade UI, agent prompts, documentation, package metadata or user-facing copy. Do not import WOLF-specific code or assumptions into this repository. Shared open-source libraries and generic engineering patterns may be evaluated independently, but product identity and implementation remain SkillTrade-owned.
+SkillTrade is a standalone product with its own name, agent roster, visual identity and architecture. Do not reuse names, logos, mascots, brand assets, project references, code or product-specific assumptions from unrelated projects. Shared open-source libraries and generic engineering patterns may be evaluated independently, but product identity and implementation remain SkillTrade-owned.
 
 ## Canonical SkillTrade agent roster
 
