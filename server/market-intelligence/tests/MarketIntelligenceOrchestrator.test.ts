@@ -463,4 +463,25 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it("rejects a critic contradiction verdict without a conflict code", async () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0);
+    const call = fakeModelCall({
+      critic: { verdict: "contradictory", conflictCodes: [] },
+    });
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
+    await expect(orchestrator.analyze(createProcessed(now))).rejects.toBeInstanceOf(MarketIntelligenceAgentOutputError);
+  });
+
+  it("rejects duplicate critic conflict codes", async () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0);
+    const call = fakeModelCall({
+      critic: {
+        verdict: "contradictory",
+        conflictCodes: ["market_strategy_disagreement", "market_strategy_disagreement"],
+      },
+    });
+    const orchestrator = new MarketIntelligenceOrchestrator(call, () => now, undefined, async () => []);
+    await expect(orchestrator.analyze(createProcessed(now))).rejects.toBeInstanceOf(MarketIntelligenceAgentOutputError);
+  });
+
 });
