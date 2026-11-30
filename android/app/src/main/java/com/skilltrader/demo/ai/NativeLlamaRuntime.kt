@@ -31,13 +31,15 @@ class NativeLlamaRuntime(context: Context) {
 
     suspend fun loadModel(
         modelFile: File,
-        expectedSha256: String,
-        contextTokens: Int = DEFAULT_CONTEXT_TOKENS,
+        manifest: LocalModelManifest,
+        contextTokens: Int = manifest.contextLength,
         threadCount: Int = defaultThreadCount()
     ): ModelArtifactVerification = PROCESS_MUTEX.withLock {
         checkEnabled()
-        require(contextTokens in MIN_CONTEXT_TOKENS..MAX_CONTEXT_TOKENS) {
-            "Context size must be between $MIN_CONTEXT_TOKENS and $MAX_CONTEXT_TOKENS tokens."
+        require(contextTokens in MIN_CONTEXT_TOKENS..manifest.contextLength &&
+            contextTokens <= MAX_CONTEXT_TOKENS
+        ) {
+            "Context size must be between $MIN_CONTEXT_TOKENS and the reviewed manifest limit."
         }
         require(threadCount in 1..MAX_THREADS) {
             "Thread count must be between 1 and $MAX_THREADS."
@@ -49,7 +51,7 @@ class NativeLlamaRuntime(context: Context) {
         val verification = ModelArtifactVerifier.verify(
             modelFile = modelFile,
             privateModelDirectory = privateModelDirectory,
-            expectedSha256 = expectedSha256
+            manifest = manifest
         )
         if (verification !is ModelArtifactVerification.Verified) {
             return@withLock verification
