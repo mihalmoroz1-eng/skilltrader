@@ -39,7 +39,7 @@ A future internal API should expose a narrow read-only operation:
 Requirements:
 1. Validate `agentId` against the server-side agent registry.
 2. Enforce per-agent topic allowlists and bounded result counts.
-3. Return only approved, successfully parsed, non-quarantined documents.
+3. Return only documents with `acquisition_status='approved'`, successfully parsed chunks, and `redistribution_status IN ('allowed','user_supplied_only')`. `indexed` alone is never sufficient.
 4. Require citations in every answer that makes claims from retrieved material.
 5. Distinguish source statements, model interpretation and current market measurements.
 6. Return an explicit `insufficient_evidence` result rather than inventing support.
@@ -60,6 +60,9 @@ Alternative terminal states: `rejected`, `quarantined`, `withdrawn`.
 - For all-rights-reserved or unclear sources, retain bibliographic metadata and canonical links only; a user-supplied copy may be processed for personal use subject to applicable rights, but must not be redistributed.
 - Do not transform or redistribute ND-licensed works as derivative documents.
 - Store originals immutably; calculate SHA-256 before and after processing.
+- Indexing automatically returns a document to `indexed`; a separate owner approval step is required before retrieval.
+- Source registration must not silently overwrite an existing document/version. Duplicate keys must be reconciled explicitly.
+- Withdrawn documents must be excluded immediately from retrieval.
 - Detect duplicate content by hash; never silently replace an existing source version.
 - Keep a source withdrawal / re-indexing mechanism.
 
@@ -119,3 +122,13 @@ A paper's reported result is not a promise of future performance. Conflicting or
 ## 10. Current implementation truth
 
 This document defines the integration contract. It does not claim that PDFs/DOCX files have been downloaded, extracted, embedded, or made searchable. It does not claim that any agent already calls a vector index. Those capabilities become complete only after the rollout stages are implemented, tested and connected to the existing agent code.
+
+
+## 8. Current implementation notes
+
+- The current persistence adapter uses the repository's existing MySQL connection through `mysql2`; it does not introduce PostgreSQL or pgvector.
+- Embeddings are requested from the configured local Ollama endpoint and stored as JSON vectors. Similarity ranking currently runs in application memory over a bounded candidate set; this is suitable for an initial small corpus, not a large-scale vector index.
+- `approveKnowledgeDocument` is an explicit service operation. It must only be exposed through an authenticated owner/admin route; do not expose it to model tools or ordinary agent requests.
+- `withdrawKnowledgeDocument` immediately changes the document state so it no longer qualifies for retrieval.
+- PDF/DOCX byte extraction and authenticated upload routes are not yet implemented. Do not claim that arbitrary files can already be uploaded or parsed.
+- Automated tests, migration application, Ollama availability, and production database verification remain release gates.
