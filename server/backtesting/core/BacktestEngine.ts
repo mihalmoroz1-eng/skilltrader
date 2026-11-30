@@ -177,6 +177,9 @@ export function runBacktest(candles: MarketCandle[], config: BacktestConfig): Ba
     return runBacktestWithStrategy(candles, executionConfig, breakoutStrategy, strategyConfig);
   }
   if (config.strategy === "donchian_atr") {
+    if ((config.donchianMinimumStopBps ?? 150) <= config.riskBps) {
+      throw new BacktestInputError("Donchian minimum stop must exceed the equity risk budget");
+    }
     const strategyConfig: DonchianAtrConfig = {
       lookbackPeriod: config.donchianLookbackPeriod ?? 20,
       atrPeriod: config.donchianAtrPeriod ?? 14,
