@@ -26,10 +26,15 @@ const emptyParameters = {
   macdSignalPeriod: null,
   breakoutLookbackPeriod: null,
   breakoutBufferBps: null,
+  donchianLookbackPeriod: null,
+  donchianAtrPeriod: null,
+  donchianAtrMultiplierBps: null,
+  donchianMinimumStopBps: null,
+  donchianBreakoutBufferBps: null,
 };
 
 function spec(
-  strategyId: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout",
+  strategyId: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr",
   parameters: Partial<typeof emptyParameters>,
 ) {
   return {
@@ -75,6 +80,17 @@ describe("StrategySpecCompiler", () => {
         strategyId: "breakout" as const,
         parameters: { breakoutLookbackPeriod: 30, breakoutBufferBps: 12 },
         expected: { strategy: "breakout", breakoutLookbackPeriod: 30, breakoutBufferBps: 12 },
+      },
+      {
+        strategyId: "donchian_atr" as const,
+        parameters: {
+          donchianLookbackPeriod: 20, donchianAtrPeriod: 14, donchianAtrMultiplierBps: 20_000,
+          donchianMinimumStopBps: 150, donchianBreakoutBufferBps: 10,
+        },
+        expected: {
+          strategy: "donchian_atr", donchianLookbackPeriod: 20, donchianAtrPeriod: 14,
+          donchianAtrMultiplierBps: 20_000, donchianMinimumStopBps: 150, donchianBreakoutBufferBps: 10,
+        },
       },
     ];
 
