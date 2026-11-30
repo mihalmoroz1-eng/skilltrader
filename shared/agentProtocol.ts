@@ -122,7 +122,12 @@ export function parseAgentProtocolMessage(
   }
 
   const message = parsed.data;
-  const serialized = JSON.stringify(message);
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(message);
+  } catch {
+    throw new AgentProtocolValidationError("invalid_message");
+  }
   if (new TextEncoder().encode(serialized).byteLength > AGENT_PROTOCOL_MAX_MESSAGE_BYTES) {
     throw new AgentProtocolValidationError("message_too_large");
   }
