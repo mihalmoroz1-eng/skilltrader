@@ -87,7 +87,7 @@ describe("strategy portfolio intelligence", () => {
     expect(result.costScenarios.map(item => [item.feeBps, item.slippageBps])).toEqual([[8, 8], [10, 10]]);
     for (const scenario of result.costScenarios) {
       expect(scenario.strategies.map(item => item.strategy)).toEqual([
-        "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout",
+        "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr",
       ]);
       expect(new Set(scenario.strategies.map(item => item.runId)).size).toBe(5);
       for (const stressed of scenario.strategies) {
