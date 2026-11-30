@@ -10,6 +10,7 @@ import {
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_MODEL_TIMEOUT_MS = 120_000;
+const MAX_OLLAMA_RESPONSE_BYTES = 64 * 1024;
 const OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate";
 
 const modelOutputSchema = z.object({
@@ -42,6 +43,36 @@ function writeJson(response: ServerResponse, status: number, body: unknown): voi
     "x-content-type-options": "nosniff",
   });
   response.end(JSON.stringify(body));
+}
+
+async function readBoundedResponse(response: Response, maxBytes: number): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (declaredLength > maxBytes) throw new Error("model_response_too_large");
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("model_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 async function readBoundedBody(request: IncomingMessage): Promise<string> {
@@ -114,6 +145,7 @@ async function executeLocalModel(
   model: string,
   fetchImpl: typeof fetch,
   now: () => number,
+  callerSignal?: AbortSignal,
 ): Promise<AgentWorkerResponse> {
   const remainingMs = request.deadlineAt - now();
   if (remainingMs <= 0) {
@@ -125,6 +157,9 @@ async function executeLocalModel(
     () => controller.abort(),
     Math.min(remainingMs, MAX_MODEL_TIMEOUT_MS),
   );
+  const abortFromCaller = () => controller.abort();
+  if (callerSignal?.aborted) controller.abort();
+  else callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
 
   try {
     const result = await fetchImpl(OLLAMA_GENERATE_URL, {
@@ -147,7 +182,8 @@ async function executeLocalModel(
       return makeResponse(request.requestId, "rejected", { error: "local_model_unavailable" });
     }
 
-    const raw = await result.json() as { response?: unknown };
+    const rawText = await readBoundedResponse(result, MAX_OLLAMA_RESPONSE_BYTES);
+    const raw = JSON.parse(rawText) as { response?: unknown };
     if (typeof raw.response !== "string" || raw.response.length > 32 * 1024) {
       return makeResponse(request.requestId, "rejected", { error: "invalid_model_output" });
     }
@@ -169,10 +205,11 @@ async function executeLocalModel(
     return makeResponse(
       request.requestId,
       "rejected",
-      { error: controller.signal.aborted ? "deadline_exceeded" : "local_model_unavailable" },
+      { error: callerSignal?.aborted ? "request_cancelled" : controller.signal.aborted ? "deadline_exceeded" : "local_model_unavailable" },
     );
   } finally {
     clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -218,6 +255,11 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
     }
 
     let ownsModelSlot = false;
+    const callerController = new AbortController();
+    request.once("aborted", () => callerController.abort());
+    response.once("close", () => {
+      if (!response.writableEnded) callerController.abort();
+    });
     try {
       if (modelBusy) {
         writeJson(response, 429, { error: "local_model_busy" });
@@ -253,7 +295,7 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
       }
       modelBusy = true;
       ownsModelSlot = true;
-      const result = await executeLocalModel(workerRequest, options.model, fetchImpl, now);
+      const result = await executeLocalModel(workerRequest, options.model, fetchImpl, now, callerController.signal);
       writeJson(response, 200, result);
     } catch (error) {
       if (error instanceof WorkerRequestError) {
