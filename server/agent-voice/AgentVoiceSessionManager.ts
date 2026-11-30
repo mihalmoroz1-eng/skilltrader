@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_AGENT_VOICE_PROFILES,
+  agentVoiceProfileSchema,
   agentVoiceUtteranceSchema,
   type AgentVoiceSessionSnapshot,
   type AgentVoiceUtterance,
@@ -145,12 +146,15 @@ export class AgentVoiceSessionManager {
       throw new Error("Voice profiles must contain 1 to 32 entries");
     }
     const ids = new Set<string>();
-    const voices = profiles.map(profile => {
+    const voiceIds = new Set<string>();
+    return profiles.map(input => {
+      const profile = agentVoiceProfileSchema.parse(input);
       if (ids.has(profile.agentId)) throw new Error("Duplicate agent voice profile");
+      if (voiceIds.has(profile.voiceId)) throw new Error("Each agent must have a distinct voice id");
       ids.add(profile.agentId);
-      return { ...profile };
+      voiceIds.add(profile.voiceId);
+      return profile;
     });
-    return voices;
   }
 
   private snapshot(session: InternalSession): AgentVoiceSessionSnapshot {
