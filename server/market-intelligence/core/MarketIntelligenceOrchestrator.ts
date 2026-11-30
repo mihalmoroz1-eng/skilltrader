@@ -466,16 +466,19 @@ function assertTrustGate(processed: ProcessedMarketData, now: number): void {
         indicator.closeTime !== candle.closeTime) {
       throw new MarketIntelligenceTrustGateError("indicator_candle_alignment_invalid");
     }
-    const values = [
-      indicator.ema20, indicator.ema50, indicator.rsi14, indicator.macdLine,
-      indicator.macdSignal, indicator.macdHistogram, indicator.atr14, indicator.vwap,
-    ];
-    if (!values.every(value => typeof value === "number" && Number.isFinite(value)) ||
-        indicator.ema20 <= 0 || indicator.ema50 <= 0 ||
-        indicator.rsi14 < 0 || indicator.rsi14 > 100 ||
-        indicator.atr14 < 0 || indicator.vwap <= 0) {
-      throw new MarketIntelligenceTrustGateError("indicator_values_invalid");
-    }
+  }
+  const latestIndicator = processed.indicators[processed.indicators.length - 1];
+  const latestValues = latestIndicator ? [
+    latestIndicator.ema20, latestIndicator.ema50, latestIndicator.rsi14,
+    latestIndicator.macdLine, latestIndicator.macdSignal, latestIndicator.macdHistogram,
+    latestIndicator.atr14, latestIndicator.vwap,
+  ] : [];
+  if (!latestIndicator ||
+      !latestValues.every(value => typeof value === "number" && Number.isFinite(value)) ||
+      latestIndicator.ema20! <= 0 || latestIndicator.ema50! <= 0 ||
+      latestIndicator.rsi14! < 0 || latestIndicator.rsi14! > 100 ||
+      latestIndicator.atr14! < 0 || latestIndicator.vwap! <= 0) {
+    throw new MarketIntelligenceTrustGateError("latest_indicator_values_invalid");
   }
 }
 
