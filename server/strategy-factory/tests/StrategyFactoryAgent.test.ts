@@ -78,6 +78,17 @@ describe("StrategyFactoryAgent", () => {
     expect(result.provenance.model).toBe("deepseek-r1:8b");
   });
 
+  it("accepts the complete five-template research library from the UI", async () => {
+    const call = vi.fn(async () => modelResult(goodSpec));
+    const agent = new StrategyFactoryAgent(call, () => now);
+    const result = await agent.propose({
+      ...request,
+      allowedStrategies: ["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr"],
+    });
+    expect(result.status).toBe("draft");
+    expect(result.spec.strategyId).toBe("ema_crossover");
+  });
+
   it("allows the AI author to propose the Donchian + ATR template", async () => {
     const donchianSpec = {
       ...goodSpec,
