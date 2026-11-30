@@ -46,6 +46,45 @@ describe("AgentWorkerBridge", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("rejects credentials hidden beyond the maximum nesting depth before network access", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    let nested: Record<string, unknown> = { apiKey: "must-not-leave-process" };
+    for (let index = 0; index < 14; index += 1) nested = { child: nested };
+
+    const bridge = new AgentWorkerBridge("http://127.0.0.1:9000", TOKEN, () => 1_000);
+    await expect(bridge.execute({
+      agentId: "research",
+      task: "research_summary",
+      deadlineAt: 5_000,
+      input: { nested },
+    })).rejects.toThrow(/forbidden credential field/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects deeply nested response payloads instead of truncating security inspection", async () => {
+    let nested: Record<string, unknown> = { summary: "bounded result" };
+    for (let index = 0; index < 14; index += 1) nested = { child: nested };
+    const output = { nested };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      protocolVersion: 1,
+      requestId: REQUEST_ID,
+      status: "completed",
+      outputDigest: digest(output),
+      output,
+      warnings: [],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const bridge = new AgentWorkerBridge("http://127.0.0.1:9000", TOKEN, () => 1_000, () => REQUEST_ID);
+    await expect(bridge.execute({
+      agentId: "research",
+      task: "research_summary",
+      deadlineAt: 5_000,
+      input: { facts: [] },
+    })).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
   it("sends a bounded authenticated request and validates its correlated response", async () => {
     const fetchMock = vi.fn(async (_url: URL, init?: RequestInit) => {
       const request = JSON.parse(String(init?.body)) as { requestId: string };
