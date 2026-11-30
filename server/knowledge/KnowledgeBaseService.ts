@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import mysql, { type Pool } from "mysql2/promise";
+import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
 import { ENV } from "../_core/env";
 
 const MAX_QUERY_LENGTH = 2_000;
@@ -64,12 +64,7 @@ let pool: Pool | undefined;
 
 function getPool(): Pool {
   if (!ENV.databaseUrl) throw new Error("Knowledge database is not configured");
-  pool ??= mysql.createPool({
-    uri: ENV.databaseUrl,
-    connectionLimit: 4,
-    enableKeepAlive: true,
-    charset: "utf8mb4",
-  });
+  pool ??= mysql.createPool(ENV.databaseUrl);
   return pool;
 }
 
@@ -160,7 +155,7 @@ export async function indexKnowledgeChunks(
     throw new Error("Chunk batch must contain 1 to 500 chunks");
   }
   const db = getPool();
-  const [rows] = await db.execute<mysql.RowDataPacket[]>(
+  const [rows] = await db.execute<RowDataPacket[]>(
     "SELECT id, redistribution_status, acquisition_status FROM knowledge_documents WHERE id=? LIMIT 1",
     [documentId],
   );
