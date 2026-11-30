@@ -1,5 +1,7 @@
 package com.skilltrader.demo.ai
 
+import com.skilltrader.demo.BuildConfig
+
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
