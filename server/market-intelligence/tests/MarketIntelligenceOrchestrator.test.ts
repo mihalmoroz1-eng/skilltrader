@@ -297,7 +297,13 @@ describe("trust-gated market intelligence orchestrator", () => {
     expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "market", limit: 3 }));
     expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "risk", limit: 3 }));
     expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "critic", limit: 3 }));
-    expect(call).toHaveBeenCalledTimes(6);
+    expect(call).toHaveBeenCalledTimes(8);
+    const orderedRoles = call.mock.calls.map(([params]) => String(params.messages[0]?.content));
+    expect(orderedRoles[3]).toContain("Bull Case Agent");
+    expect(orderedRoles[4]).toContain("Bear Case Agent");
+    expect(orderedRoles[5]).toContain("второй этап дебатов");
+    expect(orderedRoles[6]).toContain("второй этап дебатов");
+    expect(orderedRoles[7]).toContain("Critic Agent");
     for (const [params] of call.mock.calls) {
       const content = params.messages[1]?.content;
       expect(String(content)).toContain(source.title);
