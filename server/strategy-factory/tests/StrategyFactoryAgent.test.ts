@@ -50,7 +50,7 @@ describe("StrategyFactoryAgent", () => {
 
     expect(result.status).toBe("draft");
     expect(result.spec).toEqual(goodSpec);
-    expect(result.provenance.promptVersion).toBe("strategy-factory-v1");
+    expect(result.provenance.promptVersion).toBe("strategy-factory-v2");
     expect(result.provenance.requestDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(result.provenance.specDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(result.mission.agentId).toBe("strategy_author");
