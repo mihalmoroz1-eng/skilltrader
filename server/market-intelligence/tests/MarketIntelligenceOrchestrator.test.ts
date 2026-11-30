@@ -286,8 +286,10 @@ describe("trust-gated market intelligence orchestrator", () => {
 
     const output = await orchestrator.analyze(createProcessed(now), { includeBullBearDebate: true });
 
-    expect(provider).toHaveBeenCalledTimes(1);
+    expect(provider).toHaveBeenCalledTimes(6);
     expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "market", limit: 3 }));
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "risk", limit: 3 }));
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "critic", limit: 3 }));
     expect(call).toHaveBeenCalledTimes(6);
     for (const [params] of call.mock.calls) {
       const content = params.messages[1]?.content;
@@ -318,7 +320,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const output = await orchestrator.analyze(createProcessed(now));
 
     expect(output.status).toBe("reviewable");
-    expect(output.warnings).toContain("Approved research retrieval is unavailable; agents used canonical market facts only.");
+    expect(output.warnings).toContain("Approved knowledge retrieval failed for: market, strategy, risk, critic; affected agents used canonical market facts only.");
     expect(output.provenance.knowledgeEvidence).toEqual([]);
     expect(output.noTradeSignalGenerated).toBe(true);
     expect(output.noOrderExecuted).toBe(true);
