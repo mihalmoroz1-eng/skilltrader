@@ -6,7 +6,7 @@ import "./AgentMascot.css";
 type AgentMascotProps = {
   agentId: AiAgentId;
   size?: "sm" | "md" | "lg";
-  status?: "idle" | "thinking" | "speaking" | "reviewing";
+  status?: "idle" | "thinking" | "speaking" | "listening" | "reviewing" | "warning" | "offline";
 };
 
 const SPRITES: Record<AiAgentId, string[]> = {
@@ -48,7 +48,10 @@ const STATUS_LABELS = {
   idle: "Ожидает",
   thinking: "Думает",
   speaking: "Говорит",
+  listening: "Слушает",
   reviewing: "Проверяет",
+  warning: "Требует внимания",
+  offline: "Не в сети",
 } as const;
 
 export default function AgentMascot({ agentId, size = "md", status = "idle" }: AgentMascotProps) {
