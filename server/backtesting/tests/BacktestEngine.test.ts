@@ -170,6 +170,20 @@ describe("historical backtesting engine", () => {
     expect(result.trades[0].quantity).toBeLessThan(100);
   });
 
+  it("rejects an ATR minimum stop that is not wider than the configured risk budget", () => {
+    const candles = series([10, 10, 10, 10, 12, 13, 13, 13]);
+    expect(() => runBacktest(candles, {
+      ...config,
+      strategy: "donchian_atr",
+      donchianLookbackPeriod: 3,
+      donchianAtrPeriod: 2,
+      donchianAtrMultiplierBps: 20_000,
+      donchianMinimumStopBps: 50,
+      donchianBreakoutBufferBps: 10,
+      riskBps: 50,
+    })).toThrow(/minimum stop must exceed the equity risk budget/);
+  });
+
   it("keeps EMA wrapper behavior identical to the shared strategy executor", () => {
     const candles = series([10, 10, 10, 11, 13, 15, 17, 18, 17, 15, 13, 11]);
     const wrapped = runBacktest(candles, config);
