@@ -257,7 +257,12 @@ type StrategyParameterKey =
   | "macdSlowPeriod"
   | "macdSignalPeriod"
   | "breakoutLookbackPeriod"
-  | "breakoutBufferBps";
+  | "breakoutBufferBps"
+  | "donchianLookbackPeriod"
+  | "donchianAtrPeriod"
+  | "donchianAtrMultiplierBps"
+  | "donchianMinimumStopBps"
+  | "donchianBreakoutBufferBps";
 
 type StrategyParameterVariant = {
   id: string;
@@ -344,6 +349,22 @@ function createParameterVariants(spec: StrategySpec): StrategyParameterVariant[]
       }
       break;
     }
+    case "donchian_atr": {
+      const lookback = values.donchianLookbackPeriod;
+      const atrPeriod = values.donchianAtrPeriod;
+      const multiplier = values.donchianAtrMultiplierBps;
+      const minimumStop = values.donchianMinimumStopBps;
+      const buffer = values.donchianBreakoutBufferBps;
+      if (lookback === null || atrPeriod === null || multiplier === null || minimumStop === null || buffer === null) {
+        throw new StrategyFactoryEvaluationInputError("Donchian + ATR parameters are incomplete");
+      }
+      for (const delta of [-5, 5]) add("donchianLookbackPeriod", lookback + delta, 2, 500);
+      for (const delta of [-2, 2]) add("donchianAtrPeriod", atrPeriod + delta, 2, 100);
+      for (const delta of [-2_500, 2_500]) add("donchianAtrMultiplierBps", multiplier + delta, 5_000, 50_000);
+      for (const delta of [-10, 10]) add("donchianMinimumStopBps", minimumStop + delta, 10, 5_000);
+      for (const delta of [-5, 5]) add("donchianBreakoutBufferBps", buffer + delta, 0, 500);
+      break;
+    }
   }
 
   return variants.slice(0, 6);
@@ -364,6 +385,8 @@ function strategyMinimumHistory(
       return (effective.macdSlowPeriod ?? 0) + (effective.macdSignalPeriod ?? 0) + 1;
     case "breakout":
       return (effective.breakoutLookbackPeriod ?? 0) + 2;
+    case "donchian_atr":
+      return Math.max((effective.donchianLookbackPeriod ?? 0) + 2, (effective.donchianAtrPeriod ?? 0) + 2);
   }
   throw new StrategyFactoryEvaluationInputError("Unsupported strategy template for sensitivity analysis");
 }
