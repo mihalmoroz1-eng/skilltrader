@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MARKET_DATA_INTERVALS } from "./marketData";
 
-export const STRATEGY_FACTORY_PROMPT_VERSION = "strategy-factory-v1";
+export const STRATEGY_FACTORY_PROMPT_VERSION = "strategy-factory-v2";
 
 export const STRATEGY_FACTORY_STRATEGY_IDS = [
   "ema_crossover",
@@ -16,7 +16,7 @@ export const strategyFactoryRequestSchema = z.object({
   symbol: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9]+$/)
     .transform(value => value.toUpperCase()),
   interval: z.enum(MARKET_DATA_INTERVALS),
-  allowedStrategies: z.array(z.enum(STRATEGY_FACTORY_STRATEGY_IDS)).min(1).max(4)
+  allowedStrategies: z.array(z.enum(STRATEGY_FACTORY_STRATEGY_IDS)).min(1).max(5)
     .default([...STRATEGY_FACTORY_STRATEGY_IDS]),
 }).strict().superRefine((value, ctx) => {
   if (new Set(value.allowedStrategies).size !== value.allowedStrategies.length) {
