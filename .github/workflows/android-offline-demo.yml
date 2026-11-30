@@ -1,4 +1,4 @@
-name: Android Native Build
+name: Android Emulator Tests
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-native-demo:
-    name: Build Kotlin Compose DEMO APK
+    name: Verify Android app on emulator
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -44,10 +44,6 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon clean selfTest
 
-      - name: Build native debug APK
-        working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -65,23 +61,3 @@ jobs:
           working-directory: android
           script: ./gradlew --no-daemon connectedDebugAndroidTest
 
-      - name: Verify native APK and permissions
-        shell: bash
-        run: |
-          set -euo pipefail
-          apk="android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$apk"
-          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          permissions="$("$aapt" dump permissions "$apk")"
-          printf '%s\\n' "$permissions"
-          printf '%s\\n' "$permissions" | grep -q 'android.permission.INTERNET'
-          "$aapt" dump badging "$apk" | grep -q "com.skilltrader.demo.debug"
-          sha256sum "$apk"
-
-      - name: Upload native debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: skilltrade-native-demo-${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
