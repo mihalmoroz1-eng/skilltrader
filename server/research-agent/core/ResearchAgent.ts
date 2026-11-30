@@ -301,7 +301,7 @@ export class ResearchAgent {
     }
 
     const choice = response.choices?.[0];
-    if (!choice || choice.finish_reason === "length") throw new ResearchAgentOutputError();
+    if (!choice || choice.finish_reason !== "stop") throw new ResearchAgentOutputError();
     const raw = extractText(choice.message?.content).replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
     let value: unknown;
     try { value = JSON.parse(raw); } catch { throw new ResearchAgentOutputError(); }
