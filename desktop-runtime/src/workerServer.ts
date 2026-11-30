@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
   agentWorkerRequestSchema,
@@ -11,10 +12,10 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_MODEL_TIMEOUT_MS = 120_000;
 const OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate";
 
-const modelOutputSchema = (await import("zod")).z.object({
-  summary: (await import("zod")).z.string().trim().min(1).max(6_000),
-  findings: (await import("zod")).z.array((await import("zod")).z.string().max(500)).max(20),
-  limitations: (await import("zod")).z.array((await import("zod")).z.string().max(500)).max(10),
+const modelOutputSchema = z.object({
+  summary: z.string().trim().min(1).max(6_000),
+  findings: z.array(z.string().max(500)).max(20),
+  limitations: z.array(z.string().max(500)).max(10),
 }).strict();
 
 export type WorkerServerOptions = {
@@ -216,12 +217,12 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
       return;
     }
 
-    if (modelBusy) {
-      writeJson(response, 429, { error: "local_model_busy" });
-      return;
-    }
-
+    let ownsModelSlot = false;
     try {
+      if (modelBusy) {
+        writeJson(response, 429, { error: "local_model_busy" });
+        return;
+      }
       const body = await readBoundedBody(request);
       let input: unknown;
       try {
@@ -246,7 +247,12 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
         throw new WorkerRequestError(400, "input_digest_mismatch");
       }
 
+      if (modelBusy) {
+        writeJson(response, 429, { error: "local_model_busy" });
+        return;
+      }
       modelBusy = true;
+      ownsModelSlot = true;
       const result = await executeLocalModel(workerRequest, options.model, fetchImpl, now);
       writeJson(response, 200, result);
     } catch (error) {
@@ -256,7 +262,7 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
         writeJson(response, 500, { error: "worker_internal_error" });
       }
     } finally {
-      modelBusy = false;
+      if (ownsModelSlot) modelBusy = false;
     }
   });
 
