@@ -13,6 +13,38 @@ function sha256Json(value: unknown): string {
 }
 const MAX_TIMEOUT_MS = 120_000;
 
+async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new AgentWorkerBridgeError("invalid_response");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(body);
+  } catch {
+    throw new AgentWorkerBridgeError("invalid_response");
+  }
+}
+
 export class AgentWorkerBridgeError extends Error {
   constructor(readonly code: "invalid_endpoint" | "invalid_token" | "timeout" | "unavailable" | "http_error" | "invalid_response" | "deadline_exceeded") {
     super(`Agent worker bridge failed: ${code}`);
@@ -84,10 +116,7 @@ export class AgentWorkerBridge {
 
       const contentLength = Number(response.headers.get("content-length") ?? "0");
       if (contentLength > MAX_RESPONSE_BYTES) throw new AgentWorkerBridgeError("invalid_response");
-      const body = await response.text();
-      if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
-        throw new AgentWorkerBridgeError("invalid_response");
-      }
+      const body = await readBoundedResponseBody(response, MAX_RESPONSE_BYTES);
 
       let parsed: unknown;
       try {
