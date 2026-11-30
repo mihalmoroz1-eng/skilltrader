@@ -78,6 +78,29 @@ describe("StrategyFactoryAgent", () => {
     expect(result.provenance.model).toBe("deepseek-r1:8b");
   });
 
+  it("allows the AI author to propose the Donchian + ATR template", async () => {
+    const donchianSpec = {
+      ...goodSpec,
+      strategyId: "donchian_atr",
+      parameters: {
+        fastEmaPeriod: null, slowEmaPeriod: null, rsiPeriod: null, rsiOversoldLevel: null,
+        rsiOverboughtLevel: null, macdFastPeriod: null, macdSlowPeriod: null,
+        macdSignalPeriod: null, breakoutLookbackPeriod: null, breakoutBufferBps: null,
+        donchianLookbackPeriod: 20, donchianAtrPeriod: 14, donchianAtrMultiplierBps: 20_000,
+        donchianMinimumStopBps: 150, donchianBreakoutBufferBps: 10,
+      },
+    };
+    const call = vi.fn(async () => modelResult(donchianSpec));
+    const agent = new StrategyFactoryAgent(call, () => now);
+    const result = await agent.propose({
+      ...request,
+      allowedStrategies: ["donchian_atr"],
+    });
+    expect(result.spec.strategyId).toBe("donchian_atr");
+    expect(result.spec.parameters.donchianAtrPeriod).toBe(14);
+    expect(result.executionEligible).toBe(false);
+  });
+
   it("rejects a strategy not allowed by the owner request", async () => {
     const call = vi.fn(async () => modelResult({
       ...goodSpec,
