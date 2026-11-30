@@ -507,7 +507,7 @@ function parseOutput<T>(
   agent: AgentId,
 ): T {
   const choice = response.choices?.[0];
-  if (!choice || choice.finish_reason === "length") {
+  if (!choice || choice.finish_reason !== "stop") {
     throw new MarketIntelligenceAgentOutputError(agent);
   }
   const raw = extractText(choice.message?.content)
