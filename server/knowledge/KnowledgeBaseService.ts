@@ -133,11 +133,7 @@ export async function registerKnowledgeDocument(input: KnowledgeDocumentInput): 
     `INSERT INTO knowledge_documents
       (id,title,authors,source_url,publisher,published_year,language,source_type,licence_id,licence_url,
        redistribution_status,acquisition_status,sha256,version_label,topics)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON DUPLICATE KEY UPDATE title=VALUES(title), authors=VALUES(authors), publisher=VALUES(publisher),
-       published_year=VALUES(published_year), language=VALUES(language), licence_id=VALUES(licence_id),
-       licence_url=VALUES(licence_url), redistribution_status=VALUES(redistribution_status),
-       acquisition_status=VALUES(acquisition_status), version_label=VALUES(version_label), topics=VALUES(topics)`,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, input.title.trim(), input.authors?.join("; ") ?? null, input.sourceUrl, input.publisher ?? null,
       input.publishedYear ?? null, input.language ?? "en", input.sourceType, input.licenceId ?? null,
       input.licenceUrl ?? null, input.redistributionStatus, input.acquisitionStatus ?? "discovered",
