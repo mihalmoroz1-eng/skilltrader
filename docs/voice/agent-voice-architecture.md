@@ -4,6 +4,10 @@
 **Target branch:** `feature/market-data-intelligence`.
 **Execution policy:** PAPER/DEMO only. No LIVE trading, exchange order access, deployment or PR merge.
 
+## Pixel agent companions
+
+The web agent room uses eight original 8×8 pixel-art mascots inspired by retro virtual pets. Each registered agent has a distinct palette and sprite, with accessible labels and optional visual states for idle, thinking, speaking and reviewing. The mascots are original role avatars; they do not copy Claude branding or another product's logo. The current roster displays idle state until live session events are wired to the UI.
+
 ## Runtime design
 
 All agent speech is coordinated by one session manager. Agents do not open peer-to-peer audio channels and cannot address each other outside the coordinator. In FULL mode, every registered agent may submit a bounded text utterance to the shared queue. The coordinator serializes playback, tags each utterance with its agent identity and voice profile, and records the session event stream.
@@ -42,6 +46,7 @@ No cloud speech API, paid SDK, account key or bank card is required by the targe
 
 Implemented in this branch:
 - shared Zod schemas and event/session contracts;
+- eight original pixel mascots integrated into the existing 3D agent globe and roster;
 - default distinct voice profile IDs for every registered agent;
 - bounded process-local session manager;
 - owner-only access, serialized queue, pause/resume/interrupt/stop;
@@ -49,6 +54,7 @@ Implemented in this branch:
 
 Not yet implemented:
 - authenticated tRPC endpoints and WebSocket transport;
+- wiring real voice-session events to mascot status and speaking animations;
 - Piper and whisper.cpp process adapters and installation/model setup;
 - Android microphone/playback UI and owner controls;
 - actual streaming audio, echo cancellation, VAD and audio codec pipeline;
