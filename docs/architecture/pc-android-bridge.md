@@ -189,3 +189,101 @@ Use append-only audit records for approvals, rejected commands, risk decisions a
 ## 11. Current implementation status
 
 This document records the approved target architecture. It does not imply that pairing, direct transport, relay fallback, durable cross-device synchronization, or the Android llama.cpp runtime are already complete. Each implementation stage must be delivered with tests and verified on target hardware.
+
+
+## 12. Security objective and threat model
+
+Protect both endpoints independently and protect the bridge as an untrusted network boundary. The design must reduce the likelihood and impact of:
+- unauthorized access to either device or its local data;
+- theft or replay of pairing tokens and session credentials;
+- man-in-the-middle attacks and rogue relay servers;
+- malicious LAN peers, hostile Wi-Fi and internet scanning;
+- compromised or revoked devices attempting to reconnect;
+- malicious files, model artifacts, plugins, dependencies or update packages;
+- prompt injection in market feeds, documents, web pages and research sources;
+- an AI agent attempting to exceed its role or invoke an unauthorized tool;
+- denial of service through oversized messages, repeated pairing attempts or resource exhaustion;
+- local malware or a fully compromised operating system.
+
+**Security limitation:** no application can guarantee that a device is impossible to hack, especially if its operating system or owner account is already compromised. The objective is defense in depth, minimal exposed attack surface, rapid revocation, safe failure and auditable recovery.
+
+## 13. Endpoint hardening
+
+### Windows PC
+
+- Bind local control and model-runtime services to loopback by default. Never expose Ollama or internal agent APIs directly to the public internet.
+- Use Windows Defender Firewall with inbound deny-by-default rules; open only the bridge listener when the owner enables pairing or connectivity.
+- Do not require administrator privileges for normal application operation. Separate any privileged installer/update operation from the runtime.
+- Store device credentials and encryption keys using Windows-protected credential/key storage (for example DPAPI/Credential Manager); never store plaintext secrets in config files, logs or the repository.
+- Validate executable and update-package signatures before installation. Reject unsigned or tampered update packages.
+- Keep Windows, drivers and runtime dependencies patched. Provide a clear security status when the OS or application is out of date.
+
+### Android
+
+- Keep private data in app-internal storage; do not place tokens, databases or transcripts in shared storage.
+- Use Android Keystore for non-exportable device keys where supported; require device authentication for sensitive owner actions where practical.
+- Apply Android network security configuration: HTTPS/TLS only for remote traffic, cleartext disabled by default, and no permissive trust-all certificate callbacks.
+- Request only required permissions. Microphone access is explicit and visible; do not record or stream audio while voice is stopped.
+- Use Android sandboxing and app-private files. Do not expose exported components, content providers or debug endpoints unnecessarily.
+- Release builds must disable debuggable mode and must not contain test credentials, signing secrets or verbose sensitive logs.
+- Treat rooted devices and compromised OS states as elevated risk; show a warning and disable high-impact remote-control actions if device integrity cannot be trusted.
+
+## 14. Identity, authentication and bridge authorization
+
+- Each installation creates a unique device identity and key pair. Never share one static secret between all installations.
+- Pairing codes are short-lived, single-use, rate-limited and bound to the intended device pair. Display the device name and identity fingerprint on both screens; require owner confirmation on both endpoints.
+- Use mutual device authentication for bridge sessions. Use TLS 1.3 where supported, with modern TLS configuration and certificate validation. Do not disable hostname verification.
+- Prefer short-lived session credentials bound to device identity, with rotation and explicit revocation. Store refresh credentials only in platform secure storage.
+- The relay must not be able to impersonate either endpoint. End-to-end authenticated message integrity must be verified by both clients even when traffic passes through a relay.
+- Authorization is separate from authentication. Define a strict allowlist of command types and scopes. Read-only sync is the default.
+- Remote pause/cancel can be granted a narrow scope. Starting compute, changing settings, pairing devices, exporting data or changing security controls requires a fresh owner confirmation on the receiving device.
+- No remote command may change risk limits, enable LIVE trading, access arbitrary files, execute shell commands, install software, or extract secrets.
+- Rate-limit pairing, authentication failures, sync requests and command dispatch. Apply lockout/backoff and security-event alerts without creating a remote denial-of-service primitive.
+
+## 15. Application, agent and data security
+
+- Treat all external market data, research documents, PDFs, web pages, imported files and model outputs as untrusted input.
+- Defend against prompt injection by separating instructions from retrieved content, preserving provenance, limiting tool permissions and requiring deterministic policy checks before every tool call.
+- Agents receive only the minimum tools and data needed for their role. The coordinator validates every requested action; agents cannot grant themselves permissions or call arbitrary operating-system commands.
+- Use strict schemas and allowlisted message kinds. Reject unknown fields where appropriate, invalid types, oversized payloads, stale timestamps, expired messages and unsupported schema versions.
+- Prevent path traversal, unsafe archive extraction, arbitrary URL fetches, SSRF, SQL injection, command injection and insecure deserialization.
+- Use parameterized SQL queries, least-privilege database accounts and encrypted backups. Apply database migrations with explicit versioning and rollback strategy.
+- Keep secrets out of logs, crash reports, telemetry, test fixtures and model prompts. Redact tokens, personal data and private transcript content.
+- Model artifacts require owner-initiated download, license review, pinned revision, SHA-256 verification and safe storage. A checksum proves file integrity against a known expected digest; it does not prove that the model itself is benign.
+- Pin dependencies and use lockfiles. Scan dependencies and build artifacts; review license and provenance. Do not auto-install unreviewed plugins or agent tools.
+- Use a signed release manifest that identifies application version, platform, artifact digest and signing identity. Updates must fail closed if signature or digest validation fails.
+
+## 16. Privacy, backups and incident response
+
+- Provide an owner-visible list of paired devices, active sessions, granted scopes and recent security events.
+- Allow immediate revocation of one device and rotation of credentials without disabling local offline operation on the other device.
+- On revocation, invalidate sessions and queued remote commands for that device. Require fresh pairing to restore access.
+- Encrypt sensitive local data at rest using platform-protected keys. Keep encryption keys separate from encrypted backups.
+- Backups are opt-in, encrypted, versioned and restore-tested. Never include device credentials or private keys in portable backups.
+- Provide export and deletion controls for synchronized data and voice transcripts.
+- On suspected compromise: disconnect the bridge, revoke the affected device, rotate credentials, preserve local audit evidence, scan/reinstall from a trusted signed release, restore only verified data, and pair again.
+- Security logs must be append-only where practical, timestamped, bounded in size and protected from ordinary agent modification. Avoid logging secrets or full sensitive payloads.
+
+## 17. Security test and release gates
+
+Before enabling bridge connectivity in a release, require automated tests for:
+- pairing expiry, one-time use, brute-force throttling and device revocation;
+- mutual authentication, invalid certificates, wrong hostnames and tampered messages;
+- replay, duplicate delivery, stale timestamps, schema downgrade and oversized payloads;
+- authorization denial for shell, filesystem, secret access, risk-limit changes and LIVE activation;
+- relay compromise assumptions: relay cannot forge valid endpoint messages or read end-to-end encrypted payloads;
+- offline queue tampering, expiry, quota exhaustion and safe recovery;
+- database access control, path traversal, unsafe archive extraction and input validation;
+- dependency and release-manifest integrity;
+- Android exported-component and permission review;
+- Windows firewall exposure and loopback-only service binding;
+- prompt-injection attempts embedded in market data and retrieved documents.
+
+Release criteria:
+1. No unresolved critical or high-severity security findings.
+2. Threat-model review and abuse-case review completed.
+3. Tests pass on supported Windows and Android baselines.
+4. Release artifacts are signed and independently verifiable.
+5. Device revocation and recovery procedures are documented and tested.
+
+Security tests must run in CI where practical. Penetration testing and independent review are required before exposing bridge connectivity beyond a trusted local network.
