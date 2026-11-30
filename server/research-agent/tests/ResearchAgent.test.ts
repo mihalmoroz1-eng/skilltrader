@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InvokeParams, InvokeResult } from "../../_core/llm";
 import type { ProcessedMarketData } from "../../market-data/core/MarketDataProcessor";
 import type { FuturesLiquidityResult } from "../../futures-intelligence/core/FuturesLiquidityTypes";
+import type { EvidenceChunk } from "../../knowledge/KnowledgeBaseService";
 import { ResearchAgent, ResearchAgentOutputError, ResearchAgentTrustGateError } from "../core/ResearchAgent";
 
 const now = 1_800_000_000_000;
@@ -47,7 +48,7 @@ describe("Research Agent", () => {
   it("returns structured source-backed context and provenance", async () => {
     let paramsSeen: InvokeParams | undefined;
     const call = invokeWith(goodOutput, params => { paramsSeen = params; });
-    const agent = new ResearchAgent(call, () => now);
+    const agent = new ResearchAgent(call, () => now, async () => []);
     const result = await agent.analyze(processed(), futures());
     expect(result.assessment).toBe("constructive");
     expect(result.executionEligible).toBe(false);
@@ -63,17 +64,56 @@ describe("Research Agent", () => {
       id: "deepseek", created: now, model: "deepseek-r1:8b",
       choices: [{ index: 0, message: { role: "assistant", content: "<think>private reasoning</think>\n" + JSON.stringify(goodOutput) }, finish_reason: "stop" }],
     }));
-    const agent = new ResearchAgent(call, () => now);
+    const agent = new ResearchAgent(call, () => now, async () => []);
     const result = await agent.analyze(processed(), futures());
     expect(result.assessment).toBe("constructive");
     expect(result.provenance.model).toBe("deepseek-r1:8b");
+  });
+
+  it("adds approved research excerpts as untrusted context and records source provenance", async () => {
+    const source: EvidenceChunk = {
+      chunkId: "chunk-1",
+      documentId: "doc-1",
+      title: "Crypto Market Microstructure Review",
+      sourceUrl: "https://example.org/research",
+      licenceId: "CC-BY-4.0",
+      sectionTitle: "Liquidity",
+      locator: "page 12",
+      excerpt: "Market liquidity and spread dynamics can vary across venues.",
+      similarity: 0.82,
+      sha256: "a".repeat(64),
+    };
+    let paramsSeen: InvokeParams | undefined;
+    const call = invokeWith(goodOutput, params => { paramsSeen = params; });
+    const provider = vi.fn(async () => [source]);
+    const agent = new ResearchAgent(call, () => now, provider);
+    const result = await agent.analyze(processed(), futures());
+    const userContent = paramsSeen?.messages[1]?.content;
+    expect(String(userContent)).toContain("untrusted quoted evidence");
+    expect(String(userContent)).toContain(source.title);
+    expect(String(userContent)).toContain(source.excerpt);
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ agentId: "research", limit: 4 }));
+    expect(result.provenance.knowledgeSources).toEqual([expect.objectContaining({
+      documentId: source.documentId,
+      sha256: source.sha256,
+      locator: source.locator,
+    })]);
+    expect(result.provenance.knowledgeEvidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("continues with market facts only when approved knowledge retrieval fails", async () => {
+    const call = invokeWith(goodOutput);
+    const agent = new ResearchAgent(call, () => now, async () => { throw new Error("database unavailable"); });
+    const result = await agent.analyze(processed(), futures());
+    expect(result.assessment).toBe("constructive");
+    expect(result.warnings).toContain("Approved research retrieval is unavailable; this assessment used current market facts only.");
   });
 
   it("rejects stale Spot data before model access", async () => {
     const call = invokeWith(goodOutput);
     const input = processed();
     input.fetchedAt = now - 31_000;
-    const agent = new ResearchAgent(call, () => now);
+    const agent = new ResearchAgent(call, () => now, async () => []);
     await expect(agent.analyze(input, futures())).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
     expect(call).not.toHaveBeenCalled();
   });
@@ -82,20 +122,20 @@ describe("Research Agent", () => {
     const call = invokeWith(goodOutput);
     const market = futures();
     market.symbol = "ETHUSDT";
-    const agent = new ResearchAgent(call, () => now);
+    const agent = new ResearchAgent(call, () => now, async () => []);
     await expect(agent.analyze(processed(), market)).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
     expect(call).not.toHaveBeenCalled();
   });
 
   it("rejects model evidence that was not derived by the server", async () => {
     const call = invokeWith({ assessment: "constructive", evidenceCodes: ["spot_trend_bearish"], riskFlags: [] });
-    const agent = new ResearchAgent(call, () => now);
+    const agent = new ResearchAgent(call, () => now, async () => []);
     await expect(agent.analyze(processed(), futures())).rejects.toBeInstanceOf(ResearchAgentOutputError);
   });
 
   it("rejects invented risk flags", async () => {
     const call = invokeWith({ assessment: "cautionary", evidenceCodes: ["spot_trend_bullish"], riskFlags: ["thin_liquidity"] });
-    const agent = new ResearchAgent(call, () => now);
+    const agent = new ResearchAgent(call, () => now, async () => []);
     await expect(agent.analyze(processed(), futures())).rejects.toBeInstanceOf(ResearchAgentOutputError);
   });
 });
