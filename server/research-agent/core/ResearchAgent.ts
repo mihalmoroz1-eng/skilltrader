@@ -153,7 +153,7 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
   if (macdHistogram > 0) availableEvidenceCodes.push("macd_positive");
   if (macdHistogram < 0) availableEvidenceCodes.push("macd_negative");
   if (rsi14 >= 70 || rsi14 <= 30) availableEvidenceCodes.push("rsi_extreme");
-  if (rsi14 < 0 || rsi14 > 100 || atr14 < 0 || macdHistogram === Infinity) {
+  if (rsi14 < 0 || rsi14 > 100 || atr14 < 0) {
     throw new ResearchAgentTrustGateError("spot_indicator_range_invalid");
   }
   const atrRatio = atr14 / close * 100;
