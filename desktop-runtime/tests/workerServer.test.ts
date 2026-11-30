@@ -142,6 +142,34 @@ describe("SkillTrade PC local worker", () => {
     expect(contentType.status).toBe(415);
   });
 
+  it("rejects malformed or oversized local model responses", async () => {
+    fetchModel.mockResolvedValueOnce(new Response("{not-json", { status: 200 }));
+    const response = await fetch(`${baseUrl}/v1/worker/execute`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${TOKEN}`,
+      },
+      body: JSON.stringify(workerRequest()),
+    });
+    const result = await response.json() as { status: string; output: { error: string } };
+    expect(result.status).toBe("rejected");
+    expect(result.output.error).toBe("invalid_model_output");
+
+    fetchModel.mockResolvedValueOnce(new Response("x".repeat(70 * 1024), { status: 200 }));
+    const oversized = await fetch(`${baseUrl}/v1/worker/execute`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${TOKEN}`,
+      },
+      body: JSON.stringify(workerRequest()),
+    });
+    const oversizedResult = await oversized.json() as { status: string; output: { error: string } };
+    expect(oversizedResult.status).toBe("rejected");
+    expect(oversizedResult.output.error).toBe("invalid_model_output");
+  });
+
   it("never enables tools or streaming in the local model request", async () => {
     await fetch(`${baseUrl}/v1/worker/execute`, {
       method: "POST",
