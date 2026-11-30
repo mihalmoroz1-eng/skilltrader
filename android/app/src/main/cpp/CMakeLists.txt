@@ -16,7 +16,7 @@ if(NOT ANDROID_ABI STREQUAL "arm64-v8a" AND NOT ANDROID_ABI STREQUAL "x86_64")
 endif()
 
 set(LLAMA_CPP_SOURCE_DIR
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../../third_party/llama.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/llama.cpp"
     CACHE PATH "Pinned llama.cpp source directory")
 
 if(NOT EXISTS "${LLAMA_CPP_SOURCE_DIR}/CMakeLists.txt")
