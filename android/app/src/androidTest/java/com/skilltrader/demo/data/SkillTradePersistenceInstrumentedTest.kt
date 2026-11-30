@@ -242,7 +242,7 @@ class SkillTradePersistenceInstrumentedTest {
             paperRepository.initializeAccount()
             paperRepository.openDemoPosition("BTCUSDT", "0.0148")
             paperRepository.openDemoPosition("ETHUSDT", "0.284")
-            paperRepository.openDemoPosition("SOLUSDT", "6.73")
+            paperRepository.openDemoPosition("SOLUSDT", "6.70")
 
             val account = database.paperDao().findAccount()!!
             database.paperDao().updateAccount(account.copy(dailyStartEquity = "1000000.00"))
