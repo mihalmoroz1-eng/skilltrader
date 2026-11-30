@@ -210,7 +210,7 @@ export class StrategyFactoryAgent {
     }
 
     const choice = response.choices?.[0];
-    if (!choice || choice.finish_reason === "length") {
+    if (!choice || choice.finish_reason !== "stop") {
       throw new StrategyFactoryAgentOutputError();
     }
     const raw = extractText(choice.message?.content)
