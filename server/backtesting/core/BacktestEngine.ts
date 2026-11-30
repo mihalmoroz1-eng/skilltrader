@@ -181,7 +181,7 @@ export function runBacktest(candles: MarketCandle[], config: BacktestConfig): Ba
       lookbackPeriod: config.donchianLookbackPeriod ?? 20,
       atrPeriod: config.donchianAtrPeriod ?? 14,
       atrMultiplierBps: config.donchianAtrMultiplierBps ?? 20_000,
-      minimumStopBps: config.donchianMinimumStopBps ?? 100,
+      minimumStopBps: config.donchianMinimumStopBps ?? 150,
       breakoutBufferBps: config.donchianBreakoutBufferBps ?? 10,
     };
     return runBacktestWithStrategy(candles, executionConfig, donchianAtrStrategy, strategyConfig);
