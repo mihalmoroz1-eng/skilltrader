@@ -10,6 +10,25 @@ sealed interface ModelArtifactVerification {
 }
 
 object ModelArtifactVerifier {
+    fun verify(
+        modelFile: File,
+        privateModelDirectory: File,
+        manifest: LocalModelManifest
+    ): ModelArtifactVerification {
+        when (val validation = LocalModelManifestValidator.validate(manifest)) {
+            ModelManifestValidation.Valid -> Unit
+            is ModelManifestValidation.Invalid ->
+                return ModelArtifactVerification.Rejected("manifest_${validation.reason}")
+        }
+        if (modelFile.name != manifest.fileName) {
+            return ModelArtifactVerification.Rejected("manifest_file_name_mismatch")
+        }
+        if (!modelFile.isFile || modelFile.length() != manifest.expectedSizeBytes) {
+            return ModelArtifactVerification.Rejected("manifest_file_size_mismatch")
+        }
+        return verify(modelFile, privateModelDirectory, manifest.sha256)
+    }
+
     private val sha256Pattern = Regex("^[a-fA-F0-9]{64}$")
 
     fun verify(
