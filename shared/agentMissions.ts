@@ -26,6 +26,7 @@ export const AGENT_MISSION_FAILURE_CODES = [
 export const agentMissionSchema = z.object({
   missionId: z.string().uuid(),
   agentId: z.enum(AI_AGENT_IDS),
+  stage: z.enum(["initial", "rebuttal"]).optional(),
   status: z.enum(AGENT_MISSION_STATUSES),
   attemptCount: z.number().int().min(0).max(10),
   attemptBudget: z.number().int().min(1).max(10),
@@ -75,6 +76,7 @@ export type AgentMission = z.infer<typeof agentMissionSchema>;
 export type CreateAgentMissionInput = {
   missionId: string;
   agentId: AiAgentId;
+  stage?: "initial" | "rebuttal";
   createdAt: number;
   sourceDigest: string;
   promptVersion?: string;
@@ -117,6 +119,7 @@ export function createAgentMission(input: CreateAgentMissionInput): AgentMission
   return validateMission({
     missionId: input.missionId,
     agentId: input.agentId,
+    ...(input.stage ? { stage: input.stage } : {}),
     status: "queued",
     attemptCount: 0,
     attemptBudget,
