@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import type { AgentVoiceEvent } from "@shared/agentVoice";
+import { createIdleAgentVoicePresence, reduceAgentVoicePresence } from "@shared/agentVoicePresence";
 import { Activity, BrainCircuit, CircleDot, Network, Radio, ShieldCheck } from "lucide-react";
 import { AI_AGENT_REGISTRY, AI_AGENT_IDS, type AiAgentId } from "@shared/agentRegistry";
 import { AGENT_VISUAL_COLORS } from "@shared/agentVisuals";
@@ -7,7 +9,10 @@ import AgentMascot from "./AgentMascot";
 
 export type AgentPresenceStatus = "idle" | "thinking" | "speaking" | "listening" | "reviewing" | "warning" | "offline";
 type AgentPoint = { id: AiAgentId; latitude: number; longitude: number; color: string; lane: number };
-type AgentGlobeProps = { statusByAgent?: Partial<Record<AiAgentId, AgentPresenceStatus>> };
+type AgentGlobeProps = {
+  statusByAgent?: Partial<Record<AiAgentId, AgentPresenceStatus>>;
+  voiceEventSource?: { subscribe: (listener: (event: AgentVoiceEvent) => void) => () => void };
+};
 const STATUS_LABELS: Record<AgentPresenceStatus, string> = {
   idle: "Ожидает", thinking: "Думает", speaking: "Говорит", listening: "Слушает",
   reviewing: "Проверяет", warning: "Требует внимания", offline: "Не в сети",
@@ -39,7 +44,15 @@ function project(latitude: number, longitude: number, rotation: number, radius: 
   return { x: cx + x * radius, y: cy - y * radius, z };
 }
 
-export default function AgentGlobe({ statusByAgent = {} }: AgentGlobeProps) {
+export default function AgentGlobe({ statusByAgent: externalStatusByAgent, voiceEventSource }: AgentGlobeProps) {
+  const [eventPresence, setEventPresence] = useState(createIdleAgentVoicePresence);
+  useEffect(() => {
+    if (!voiceEventSource) return;
+    return voiceEventSource.subscribe(event => {
+      setEventPresence(current => reduceAgentVoicePresence(current, event));
+    });
+  }, [voiceEventSource]);
+  const statusByAgent: Partial<Record<AiAgentId, AgentPresenceStatus>> = externalStatusByAgent ?? eventPresence;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [selected, setSelected] = useState<AiAgentId>("critic");
   const rotationRef = useRef(-0.6);
