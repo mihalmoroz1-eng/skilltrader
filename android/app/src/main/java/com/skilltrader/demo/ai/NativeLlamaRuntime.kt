@@ -1,5 +1,6 @@
 package com.skilltrader.demo.ai
 
+import android.content.Context
 import com.skilltrader.demo.BuildConfig
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -13,9 +14,9 @@ import kotlinx.coroutines.withContext
  * The native library is optional in normal DEMO builds. Enable it explicitly with
  * SKILLTRADE_ENABLE_LLAMA_CPP=true after initializing the pinned Git submodule.
  */
-class NativeLlamaRuntime(
-    private val privateModelDirectory: File
-) {
+class NativeLlamaRuntime(context: Context) {
+    private val privateModelDirectory = File(context.applicationContext.filesDir, "models")
+
     @Volatile
     private var modelLoaded = false
 
@@ -42,6 +43,9 @@ class NativeLlamaRuntime(
             "Thread count must be between 1 and $MAX_THREADS."
         }
 
+        check(privateModelDirectory.isDirectory || privateModelDirectory.mkdirs()) {
+            "Could not create the app-private model directory."
+        }
         val verification = ModelArtifactVerifier.verify(
             modelFile = modelFile,
             privateModelDirectory = privateModelDirectory,
