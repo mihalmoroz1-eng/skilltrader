@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Activity, BrainCircuit, CircleDot, Network, Radio, ShieldCheck } from "lucide-react";
 import { AI_AGENT_REGISTRY, AI_AGENT_IDS, type AiAgentId } from "@shared/agentRegistry";
 import "./AgentGlobe.css";
+import AgentMascot from "./AgentMascot";
 
 type AgentPoint = { id: AiAgentId; latitude: number; longitude: number; color: string; lane: number };
 const AGENT_POINTS: AgentPoint[] = [
@@ -233,19 +234,19 @@ export default function AgentGlobe() {
               const point = AGENT_POINTS.find(item => item.id === id)!;
               const definition = AI_AGENT_REGISTRY[id];
               return <button key={id} className={selected === id ? "agent-roster-item selected" : "agent-roster-item"} onClick={() => setSelected(id)}>
-                <i style={{ background: point.color }} /><span><strong>{definition.label}</strong><small>{definition.group.replaceAll("_", " ")}</small></span><CircleDot size={13} />
+                <AgentMascot agentId={id} size="sm" /><span><strong>{definition.label}</strong><small>{definition.group.replaceAll("_", " ")}</small></span><CircleDot size={13} />
               </button>;
             })}
           </div>
           <div className="agent-focus-card">
-            <div className="agent-focus-top"><BrainCircuit size={15} /><span>РОЛЬ АГЕНТА</span><b>{selected.toUpperCase()}</b></div>
+            <div className="agent-focus-top"><AgentMascot agentId={selected} size="md" /><span>ПЕРСОНАЖ · РОЛЬ АГЕНТА</span><b>{selected.toUpperCase()}</b></div>
             <strong>{selectedAgent.label}</strong>
             <p>{selectedAgent.responsibility}</p>
             <div className="agent-focus-safety"><ShieldCheck size={13} /> Нет доступа к ключам и исполнению ордеров</div>
           </div>
         </aside>
       </div>
-      <p className="agent-globe-disclaimer">Визуальная схема каналов и ролей. Анимация пакетов демонстрационная; фактические сообщения и статусы миссий подключаются к журналу AI Brain отдельно.</p>
+      <p className="agent-globe-disclaimer">Пиксельные персонажи — визуальные аватары ролей. Анимация каналов пока демонстрационная; реальные статусы речи появятся после подключения аудио-транспорта и журнала сессий.</p>
     </section>
   );
 }
