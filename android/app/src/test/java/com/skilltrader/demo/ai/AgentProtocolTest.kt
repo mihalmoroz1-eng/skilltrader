@@ -24,6 +24,11 @@ class AgentProtocolTest {
     }
 
     @Test
+    fun rejectsMalformedMissionInput() {
+        assertInvalid(dispatch().copy(inputJson = "{not-json"), "invalid_input")
+    }
+
+    @Test
     fun rejectsExpiredMessagesAndDeadlinesOutsideEnvelope() {
         val expired = dispatch().copy(
             envelope = envelope().copy(
