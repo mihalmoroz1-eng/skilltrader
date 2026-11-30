@@ -177,7 +177,7 @@ fun AgentGlobeScreen() {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Режим этой Android-сборки", fontWeight = FontWeight.SemiBold, color = Color(0xFFFFC078))
                 Text(
-                    "OFFLINE DEMO. Глобус — архитектурная визуализация, а не индикатор работающих AI-вызовов. В этой сборке нет сетевого доступа, Ollama и обмена данными с сервером.",
+                    "OFFLINE DEMO. Глобус — архитектурная визуализация, а не индикатор работающих AI-вызовов. В этой сборке не подключены Ollama, AI-сервер и биржевые источники; сетевой доступ используется только для рекламы после разрешения UMP.",
                     color = Color(0xFFE8D5BF),
                     style = MaterialTheme.typography.bodySmall
                 )
