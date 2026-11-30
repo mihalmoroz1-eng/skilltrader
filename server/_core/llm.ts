@@ -1,4 +1,5 @@
 import { ENV } from "./env";
+import { resolveLocalModelRole } from "./modelRuntimePolicy";
 
 export type Role = "system" | "user" | "assistant" | "tool" | "function";
 
@@ -469,7 +470,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   };
 
   const resolvedModel = ENV.llmProvider === "ollama"
-    ? (model === ENV.ollamaCriticModel ? ENV.ollamaCriticModel : ENV.ollamaModel)
+    ? resolveLocalModelRole(model, ENV.ollamaModel, ENV.ollamaCriticModel).model
     : model;
   if (resolvedModel) {
     payload.model = resolvedModel;
