@@ -108,7 +108,7 @@ export class AgentVoiceSessionManager {
     session.active = session.queue.shift() ?? null;
     session.updatedAt = this.now();
     if (!session.active) return null;
-    this.emit({ type: "utterance.started", sessionId, utteranceId: session.active.utteranceId, interruptionVersion: session.interruptionVersion });
+    this.emit({ type: "utterance.started", sessionId, utteranceId: session.active.utteranceId, agentId: session.active.agentId, interruptionVersion: session.interruptionVersion });
     return { utterance: { ...session.active }, interruptionVersion: session.interruptionVersion };
   }
 
@@ -116,9 +116,10 @@ export class AgentVoiceSessionManager {
     const session = this.getOwned(ownerId, sessionId);
     if (!session.active || session.active.utteranceId !== utteranceId ||
         session.interruptionVersion !== interruptionVersion) return false;
+    const agentId = session.active.agentId;
     session.active = null;
     session.updatedAt = this.now();
-    this.emit({ type: "utterance.finished", sessionId, utteranceId });
+    this.emit({ type: "utterance.finished", sessionId, utteranceId, agentId });
     return true;
   }
 
