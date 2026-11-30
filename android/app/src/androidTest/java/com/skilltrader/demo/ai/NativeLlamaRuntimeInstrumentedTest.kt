@@ -18,7 +18,7 @@ class NativeLlamaRuntimeInstrumentedTest {
         assumeTrue("Native llama.cpp is opt-in for debug builds.", BuildConfig.LLAMA_CPP_ENABLED)
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val runtime = NativeLlamaRuntime(File(context.filesDir, "models"))
+        val runtime = NativeLlamaRuntime(context)
 
         try {
             assertTrue(runtime.nativeVersion().isNotBlank())
