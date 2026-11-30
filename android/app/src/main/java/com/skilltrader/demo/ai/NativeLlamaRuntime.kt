@@ -16,6 +16,7 @@ class NativeLlamaRuntime(
     private val privateModelDirectory: File
 ) {
     private val operationMutex = Mutex()
+    @Volatile
     private var modelLoaded = false
 
     val isEnabled: Boolean
@@ -53,11 +54,11 @@ class NativeLlamaRuntime(
         withContext(Dispatchers.IO) {
             nativeUnloadModel()
             modelLoaded = false
-            nativeLoadModel(
+            check(nativeLoadModel(
                 modelFile.canonicalPath,
                 contextTokens,
                 threadCount
-            )
+            )) { "Native llama.cpp refused to load the model." }
             modelLoaded = true
         }
         verification
