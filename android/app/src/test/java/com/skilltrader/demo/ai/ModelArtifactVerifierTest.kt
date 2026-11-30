@@ -1,0 +1,80 @@
+package com.skilltrader.demo.ai
+
+import java.io.File
+import java.security.MessageDigest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelArtifactVerifierTest {
+    @Test
+    fun verifiesModelOnlyWhenHashMatchesInsidePrivateDirectory() {
+        val root = createTempDir(prefix = "skilltrade-models-")
+        try {
+            val model = File(root, "candidate.gguf").apply { writeText("local model fixture") }
+            val expected = sha256(model.readBytes())
+
+            val result = ModelArtifactVerifier.verify(model, root, expected)
+
+            assertTrue(result is ModelArtifactVerification.Verified)
+            assertEquals(model.length(), (result as ModelArtifactVerification.Verified).sizeBytes)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsHashMismatchAndInvalidHash() {
+        val root = createTempDir(prefix = "skilltrade-models-")
+        try {
+            val model = File(root, "candidate.gguf").apply { writeText("fixture") }
+
+            assertEquals(
+                ModelArtifactVerification.Rejected("sha256_mismatch"),
+                ModelArtifactVerifier.verify(model, root, "0".repeat(64))
+            )
+            assertEquals(
+                ModelArtifactVerification.Rejected("invalid_expected_sha256"),
+                ModelArtifactVerifier.verify(model, root, "not-a-hash")
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsFilesOutsidePrivateDirectory() {
+        val root = createTempDir(prefix = "skilltrade-models-")
+        val outside = createTempFile(prefix = "outside-model-")
+        try {
+            outside.writeText("fixture")
+            val result = ModelArtifactVerifier.verify(outside, root, sha256(outside.readBytes()))
+            assertEquals(
+                ModelArtifactVerification.Rejected("outside_private_model_directory"),
+                result
+            )
+        } finally {
+            root.deleteRecursively()
+            outside.delete()
+        }
+    }
+
+    @Test
+    fun rejectsEmptyModelFiles() {
+        val root = createTempDir(prefix = "skilltrade-models-")
+        try {
+            val model = File(root, "empty.gguf").apply { createNewFile() }
+            assertEquals(
+                ModelArtifactVerification.Rejected("empty_model_file"),
+                ModelArtifactVerifier.verify(model, root, "0".repeat(64))
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+            "%02x".format(it)
+        }
+}
