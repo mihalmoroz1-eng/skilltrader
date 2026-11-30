@@ -38,6 +38,13 @@ export function compileStrategySpec(
       strategyParameters.breakoutLookbackPeriod = parameters.breakoutLookbackPeriod!;
       strategyParameters.breakoutBufferBps = parameters.breakoutBufferBps!;
       break;
+    case "donchian_atr":
+      strategyParameters.donchianLookbackPeriod = parameters.donchianLookbackPeriod!;
+      strategyParameters.donchianAtrPeriod = parameters.donchianAtrPeriod!;
+      strategyParameters.donchianAtrMultiplierBps = parameters.donchianAtrMultiplierBps!;
+      strategyParameters.donchianMinimumStopBps = parameters.donchianMinimumStopBps!;
+      strategyParameters.donchianBreakoutBufferBps = parameters.donchianBreakoutBufferBps!;
+      break;
   }
 
   const compiled = backtestRequestSchema.parse({
