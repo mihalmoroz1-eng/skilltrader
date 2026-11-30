@@ -142,6 +142,7 @@ export type MarketIntelligenceResult = {
     promptVersion: string;
     knowledgeEvidence: Array<{
       documentId: string;
+      agentIds: string[];
       title: string;
       sourceUrl: string;
       sectionTitle: string | null;
