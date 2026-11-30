@@ -96,7 +96,7 @@ class NativeLlamaRuntime(
         }
     }
 
-    suspend fun unloadModel() = operationMutex.withLock {
+    suspend fun unloadModel() = PROCESS_MUTEX.withLock {
         if (isEnabled && activeRuntime === this) {
             withContext(Dispatchers.IO) {
                 nativeUnloadModel()
