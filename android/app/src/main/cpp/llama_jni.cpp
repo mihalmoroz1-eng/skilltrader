@@ -78,6 +78,73 @@ bool addBatchToken(
     return true;
 }
 
+jstring toJavaString(JNIEnv *env, const std::string &utf8) {
+    std::vector<jchar> utf16;
+    utf16.reserve(utf8.size());
+
+    for (size_t index = 0; index < utf8.size();) {
+        const auto first = static_cast<uint8_t>(utf8[index]);
+        uint32_t codePoint = 0;
+        size_t width = 0;
+
+        if (first <= 0x7F) {
+            codePoint = first;
+            width = 1;
+        } else if (first >= 0xC2 && first <= 0xDF && index + 1 < utf8.size()) {
+            const auto second = static_cast<uint8_t>(utf8[index + 1]);
+            if ((second & 0xC0) == 0x80) {
+                codePoint = ((first & 0x1F) << 6) | (second & 0x3F);
+                width = 2;
+            }
+        } else if (first >= 0xE0 && first <= 0xEF && index + 2 < utf8.size()) {
+            const auto second = static_cast<uint8_t>(utf8[index + 1]);
+            const auto third = static_cast<uint8_t>(utf8[index + 2]);
+            if ((second & 0xC0) == 0x80 && (third & 0xC0) == 0x80 &&
+                !(first == 0xE0 && second < 0xA0) &&
+                !(first == 0xED && second >= 0xA0)) {
+                codePoint = ((first & 0x0F) << 12) |
+                            ((second & 0x3F) << 6) |
+                            (third & 0x3F);
+                width = 3;
+            }
+        } else if (first >= 0xF0 && first <= 0xF4 && index + 3 < utf8.size()) {
+            const auto second = static_cast<uint8_t>(utf8[index + 1]);
+            const auto third = static_cast<uint8_t>(utf8[index + 2]);
+            const auto fourth = static_cast<uint8_t>(utf8[index + 3]);
+            if ((second & 0xC0) == 0x80 && (third & 0xC0) == 0x80 &&
+                (fourth & 0xC0) == 0x80 &&
+                !(first == 0xF0 && second < 0x90) &&
+                !(first == 0xF4 && second >= 0x90)) {
+                codePoint = ((first & 0x07) << 18) |
+                            ((second & 0x3F) << 12) |
+                            ((third & 0x3F) << 6) |
+                            (fourth & 0x3F);
+                width = 4;
+            }
+        }
+
+        if (width == 0) {
+            utf16.push_back(static_cast<jchar>(0xFFFD));
+            ++index;
+            continue;
+        }
+
+        index += width;
+        if (codePoint <= 0xFFFF) {
+            utf16.push_back(static_cast<jchar>(codePoint));
+        } else {
+            codePoint -= 0x10000;
+            utf16.push_back(static_cast<jchar>(0xD800 + (codePoint >> 10)));
+            utf16.push_back(static_cast<jchar>(0xDC00 + (codePoint & 0x3FF)));
+        }
+    }
+
+    return env->NewString(
+        utf16.empty() ? nullptr : utf16.data(),
+        static_cast<jsize>(utf16.size())
+    );
+}
+
 bool tokenToUtf8(
     const llama_vocab *vocab,
     llama_token token,
@@ -347,7 +414,7 @@ Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeGenerate(
         throwJava(env, "java/lang/IllegalStateException", error);
         return nullptr;
     }
-    return env->NewStringUTF(output.c_str());
+    return toJavaString(env, output);
 }
 
 extern "C" JNIEXPORT void JNICALL
