@@ -67,7 +67,7 @@ class NativeLlamaRuntime(context: Context) {
                 threadCount
             )) { "Native llama.cpp refused to load the model." }
             modelLoaded = true
-            activeRuntime = this
+            activeRuntime = this@NativeLlamaRuntime
         }
         verification
     }
