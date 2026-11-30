@@ -1,0 +1,58 @@
+# SkillTrade Multi-Agent Voice Communication
+
+**Approved configuration:** full multi-agent sessions, individual agent voice profiles, owner voice control enabled.
+**Target branch:** `feature/market-data-intelligence`.
+**Execution policy:** PAPER/DEMO only. No LIVE trading, exchange order access, deployment or PR merge.
+
+## Runtime design
+
+All agent speech is coordinated by one session manager. Agents do not open peer-to-peer audio channels and cannot address each other outside the coordinator. In FULL mode, every registered agent may submit a bounded text utterance to the shared queue. The coordinator serializes playback, tags each utterance with its agent identity and voice profile, and records the session event stream.
+
+Owner controls:
+- pause: stop starting new utterances while retaining queued messages;
+- resume: continue the queue;
+- interrupt: invalidate active playback and clear pending utterances;
+- stop: permanently stop the session and clear all pending work.
+
+Only the authenticated session owner may read, enqueue, or control a session. The audio output layer must stop playback when the interruption version changes.
+
+## Free local speech stack
+
+- **Piper**: local text-to-speech runtime; select a model whose individual voice/model licence permits the intended use.
+- **whisper.cpp**: local speech-to-text runtime, C/C++ implementation; choose a compatible multilingual model and verify its model licence separately.
+- **WebSocket**: transport for session events and audio chunks; authenticate every connection and bind it to the owner session.
+- **Kotlin / Android**: microphone permission, push-to-talk, playback, and owner controls.
+- **C++20 / Android NDK**: optional native audio framing, resampling and codec work where profiling justifies it.
+- **TypeScript / Node.js**: orchestration, validation, queue, event protocol and adapters.
+
+No cloud speech API, paid SDK, account key or bank card is required by the target design. Local binaries and model files are separate runtime prerequisites; their presence is not implied by this repository code.
+
+## Security and reliability
+
+- No audio bytes, transcripts, or voice biometrics are stored by the initial session manager.
+- Validate MIME type, duration, byte size and sample rate at the audio ingress boundary.
+- Do not accept arbitrary remote audio URLs. Use authenticated upload streams or bounded binary frames to prevent SSRF.
+- Do not expose audio providers or operating-system commands to model agents.
+- Agent messages are text payloads validated against the registered agent ID and bounded length.
+- A voice is a presentation identity only; it grants no additional agent permissions.
+- Owner interruption invalidates in-flight playback by incrementing a monotonic interruption version.
+- The initial manager is process-local and ephemeral. Multi-instance deployments require a shared durable event/queue store before production use.
+
+## Current implementation status
+
+Implemented in this branch:
+- shared Zod schemas and event/session contracts;
+- default distinct voice profile IDs for every registered agent;
+- bounded process-local session manager;
+- owner-only access, serialized queue, pause/resume/interrupt/stop;
+- unit tests for access control, queue ordering, interruption and capacity.
+
+Not yet implemented:
+- authenticated tRPC endpoints and WebSocket transport;
+- Piper and whisper.cpp process adapters and installation/model setup;
+- Android microphone/playback UI and owner controls;
+- actual streaming audio, echo cancellation, VAD and audio codec pipeline;
+- persistent session history and multi-instance coordination;
+- end-to-end tests on Android hardware.
+
+The existing `server/_core/voiceTranscription.ts` depends on a configured hosted speech service and is not the free local speech path. It must not be treated as evidence that local speech recognition is already operational.
