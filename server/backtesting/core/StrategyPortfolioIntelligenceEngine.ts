@@ -12,7 +12,7 @@ import type { WalkForwardRegimeBucket } from "./WalkForwardRegimeAnalytics";
 export type StrategyPortfolioConfig = Omit<WalkForwardValidationConfig, "strategy">;
 
 export type StrategyPortfolioEntry = {
-  strategy: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout";
+  strategy: "ema_crossover" | "rsi_mean_reversion" | "macd_momentum" | "breakout" | "donchian_atr";
   runId: string;
   dataDigest: string;
   folds: Array<{
@@ -103,7 +103,7 @@ export class StrategyPortfolioInputError extends Error {
   }
 }
 
-const STRATEGIES = ["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout"] as const;
+const STRATEGIES = ["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr"] as const;
 const REGIMES: CanonicalMarketRegime[] = [
   "uptrend", "downtrend", "ranging", "high_volatility", "transition",
 ];
@@ -177,6 +177,7 @@ function strategyWarmup(config: StrategyPortfolioConfig, strategy: typeof STRATE
     case "rsi_mean_reversion": return (config.rsiPeriod ?? 14) + 3;
     case "macd_momentum": return (config.macdSlowPeriod ?? 26) + (config.macdSignalPeriod ?? 9) + 1;
     case "breakout": return (config.breakoutLookbackPeriod ?? 20) + 2;
+    case "donchian_atr": return Math.max((config.donchianLookbackPeriod ?? 20) + 2, (config.donchianAtrPeriod ?? 14) + 2);
   }
 }
 
@@ -196,7 +197,7 @@ function summarize(result: WalkForwardValidationResult): StrategyPortfolioEntry[
 }
 
 /**
- * Runs all four fixed strategies on the same candles and identical rolling OOS boundaries.
+ * Runs all five fixed strategies on the same candles and identical rolling OOS boundaries.
  * This is a side-by-side research comparison, not a combined capital portfolio or a strategy selector.
  */
 export function runStrategyPortfolioIntelligence(
@@ -205,7 +206,7 @@ export function runStrategyPortfolioIntelligence(
 ): StrategyPortfolioIntelligenceResult {
   const maximumWarmup = Math.max(...STRATEGIES.map(strategy => strategyWarmup(config, strategy)));
   if (!Number.isInteger(config.trainingCandles) || config.trainingCandles < Math.max(maximumWarmup, config.regimeLookback + 1)) {
-    throw new StrategyPortfolioInputError("Training window must cover the warm-up requirements of all four strategies and the regime lookback");
+    throw new StrategyPortfolioInputError("Training window must cover the warm-up requirements of all five strategies and the regime lookback");
   }
   if (!Number.isInteger(config.feeBps) || config.feeBps < 0 || config.feeBps > 50 ||
       !Number.isInteger(config.slippageBps) || config.slippageBps < 0 || config.slippageBps > 50) {
