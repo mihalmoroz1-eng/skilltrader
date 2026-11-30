@@ -15,6 +15,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,7 +24,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.skilltrader.demo.ai.AndroidRuntimeProbe
+import com.skilltrader.demo.ai.LocalModelRuntimePolicy
+import com.skilltrader.demo.ai.LocalRuntimeStatus
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -47,6 +52,13 @@ private val agentNodes = listOf(
 
 @Composable
 fun AgentGlobeScreen() {
+    val context = LocalContext.current
+    val runtimePlan = remember(context) {
+        runCatching {
+            LocalModelRuntimePolicy.select(AndroidRuntimeProbe.read(context))
+        }.getOrNull()
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             "AI-команда SkillTrade",
@@ -57,6 +69,35 @@ fun AgentGlobeScreen() {
             "Семь специализированных ролей работают по ограниченным контрактам. Каждый результат проходит проверку доказательств и правил безопасности.",
             color = Color(0xFFB6C5D4)
         )
+
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = if (runtimePlan?.status == LocalRuntimeStatus.READY) {
+                    Color(0xFF15352F)
+                } else {
+                    Color(0xFF3A2B1C)
+                }
+            )
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Ресурсы устройства", fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        runtimePlan == null -> "Не удалось получить системные показатели устройства."
+                        runtimePlan.status == LocalRuntimeStatus.READY ->
+                            "Устройство проходит предварительные проверки для компактных локальных моделей."
+                        else -> "Локальный AI приостановлен: ${runtimePlan.reason}."
+                    },
+                    color = Color(0xFFE8D5BF),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "Проверка ресурсов не означает, что модели загружены: движок llama.cpp ещё не подключён.",
+                    color = Color(0xFFB6C5D4),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
