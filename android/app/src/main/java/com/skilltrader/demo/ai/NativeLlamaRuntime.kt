@@ -1,7 +1,6 @@
 package com.skilltrader.demo.ai
 
 import com.skilltrader.demo.BuildConfig
-
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -72,7 +71,7 @@ class NativeLlamaRuntime(
     suspend fun generate(
         prompt: String,
         maxCompletionTokens: Int = DEFAULT_COMPLETION_TOKENS
-    ): String = operationMutex.withLock {
+    ): String = PROCESS_MUTEX.withLock {
         checkEnabled()
         check(activeRuntime === this && modelLoaded) {
             "This runtime does not own a loaded local GGUF model."
