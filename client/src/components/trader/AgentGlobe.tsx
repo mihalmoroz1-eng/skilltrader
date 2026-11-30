@@ -231,7 +231,6 @@ export default function AgentGlobe() {
           <div className="agent-roster-title"><span>УЧАСТНИКИ СЕТИ</span><span>ВЫБЕРИТЕ АГЕНТА</span></div>
           <div className="agent-roster">
             {AI_AGENT_IDS.map(id => {
-              const point = AGENT_POINTS.find(item => item.id === id)!;
               const definition = AI_AGENT_REGISTRY[id];
               return <button key={id} className={selected === id ? "agent-roster-item selected" : "agent-roster-item"} onClick={() => setSelected(id)}>
                 <AgentMascot agentId={id} size="sm" /><span><strong>{definition.label}</strong><small>{definition.group.replaceAll("_", " ")}</small></span><CircleDot size={13} />
