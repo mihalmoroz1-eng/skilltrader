@@ -127,6 +127,37 @@ describe("Research Agent", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it("rejects out-of-range indicators before model access", async () => {
+    const call = invokeWith(goodOutput);
+    const market = processed();
+    market.indicators[market.indicators.length - 1].rsi14 = 140;
+    const agent = new ResearchAgent(call, () => now, async () => []);
+    await expect(agent.analyze(market, futures())).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("rejects negative order-book spread and malformed depth", async () => {
+    const call = invokeWith(goodOutput);
+    const invalidSpread = futures();
+    invalidSpread.orderBook.spreadBps = -1;
+    const agent = new ResearchAgent(call, () => now, async () => []);
+    await expect(agent.analyze(processed(), invalidSpread)).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
+
+    const invalidDepth = futures();
+    invalidDepth.depth.find(item => item.bandBps === 25)!.imbalance = 1.5;
+    await expect(agent.analyze(processed(), invalidDepth)).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("requires the candle array to match the server closed-candle count", async () => {
+    const call = invokeWith(goodOutput);
+    const market = processed();
+    market.candles.pop();
+    const agent = new ResearchAgent(call, () => now, async () => []);
+    await expect(agent.analyze(market, futures())).rejects.toBeInstanceOf(ResearchAgentTrustGateError);
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("rejects model evidence that was not derived by the server", async () => {
     const call = invokeWith({ assessment: "constructive", evidenceCodes: ["spot_trend_bearish"], riskFlags: [] });
     const agent = new ResearchAgent(call, () => now, async () => []);
