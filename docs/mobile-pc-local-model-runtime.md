@@ -104,3 +104,33 @@ These are conservative starting limits, not hardware guarantees. The controller 
 4. Add bounded model router integration to the existing agent coordinator.
 5. Add unit, instrumentation, and device benchmark suites.
 6. Enable model downloads only after model-card, weight-license, revision, and checksum review.
+
+## Repository implementation audit — 2026-11-30
+
+The current Android project was inspected before adding native inference code.
+
+### Confirmed repository state
+
+- The Android app is a native Kotlin + Jetpack Compose application (MainActivity.kt, SkillTradeApp.kt, AgentGlobeScreen.kt), not a WebView-only shell.
+- Android Gradle uses AGP 8.13.0, Kotlin 2.3.20, compile/target SDK 36, and min SDK 24.
+- No externalNativeBuild, CMake project, src/main/cpp, JNI bridge, or llama.cpp source/dependency is currently present in the Android project tree.
+- LocalModelRuntimePolicy, AndroidRuntimeProbe, and ModelArtifactVerifier are implemented, with unit tests. They provide capability gating and artifact integrity checks only.
+- AgentGlobeScreen explicitly tells the user that llama.cpp is not connected and that the globe is a visualization, not proof of active inference.
+- The current Android manifest disables cleartext traffic and backup. Do not weaken either setting for local model support.
+- The existing Android build includes Google Mobile Ads and UMP as an explicitly approved dependency exception; this does not make them part of the AI runtime.
+
+### Integration rules before the first native inference commit
+
+1. Pin a reviewed llama.cpp source revision; do not use an unpinned main branch or download native code at build time.
+2. Review the exact upstream license and all model-weight licenses separately. Keep source notices and third-party notices in the app.
+3. Build only required Android ABIs (initially arm64-v8a) with CMake and Android NDK. Keep native inference behind an explicit Gradle feature flag so DEMO remains buildable without native sources.
+4. Implement a narrow JNI boundary: load/unload, generate, cancel, progress, and typed error reporting. Do not expose raw native pointers to Kotlin.
+5. Make model loading owner-initiated and private-storage-only. Verify manifest revision, tokenizer metadata, quantization, file size, and SHA-256 before native load.
+6. Serialize generation, bound context/output, and guarantee native context/model release on cancellation and lifecycle shutdown.
+7. Add native unit/smoke tests and Android instrumentation before enabling the runtime in the agent coordinator.
+
+### Current status
+
+**Not implemented yet:** CMake/NDK configuration, llama.cpp source pin, JNI implementation, native model loading, token generation, cancellation, and native lifecycle tests.
+
+The first implementation must not report a model as READY merely because the device passes the resource policy or a GGUF file passes SHA-256 verification. Runtime readiness requires a successful native model load and a bounded inference smoke test.
