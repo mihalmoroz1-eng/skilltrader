@@ -8,6 +8,23 @@
 
 The web agent room uses eight original 8×8 pixel-art mascots inspired by retro virtual pets, with a warm orange, coral and peach visual direction reminiscent of the visual mood associated with Claude. This is an aesthetic reference only: do not reproduce the Claude logo, wordmark, exact iconography, or proprietary character artwork. Each registered agent has a distinct silhouette, accent palette and sprite so roles remain recognizable at small sizes. Supported visual states are idle, thinking, speaking, listening, reviewing, warning and offline; animations must respect reduced-motion preferences and include accessible text labels. The roster currently uses placeholder/idle state until live session events are wired to the UI.
 
+### Per-agent color identity
+
+Each agent has its own persistent primary color, used consistently by its mascot sprite, nameplate, voice activity ring, globe marker and transcript badge. Do not recolor the entire roster with one shared orange tint.
+
+| Agent | Primary identity color |
+|---|---|
+| Market | Electric cyan |
+| Strategy | Violet |
+| Risk | Emerald green |
+| Critic | Magenta |
+| Bull | Lime green |
+| Bear | Coral red |
+| Research | Warm amber |
+| Strategy Author | Ice blue |
+
+Colors are identity tokens, not status indicators. Status must also use an icon/label so meaning is never conveyed by color alone.
+
 ## Runtime design
 
 All agent speech is coordinated by one session manager. Agents do not open peer-to-peer audio channels and cannot address each other outside the coordinator. In FULL mode, every registered agent may submit a bounded text utterance to the shared queue. The coordinator serializes playback, tags each utterance with its agent identity and voice profile, and records the session event stream.
