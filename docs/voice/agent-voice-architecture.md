@@ -6,7 +6,7 @@
 
 ## Pixel agent companions
 
-The web agent room uses eight original 8×8 pixel-art mascots inspired by retro virtual pets. Each registered agent has a distinct palette and sprite, with accessible labels and optional visual states for idle, thinking, speaking and reviewing. The mascots are original role avatars; they do not copy Claude branding or another product's logo. The current roster displays idle state until live session events are wired to the UI.
+The web agent room uses eight original 8×8 pixel-art mascots inspired by retro virtual pets, with a warm orange, coral and peach visual direction reminiscent of the visual mood associated with Claude. This is an aesthetic reference only: do not reproduce the Claude logo, wordmark, exact iconography, or proprietary character artwork. Each registered agent has a distinct silhouette, accent palette and sprite so roles remain recognizable at small sizes. Supported visual states are idle, thinking, speaking, listening, reviewing, warning and offline; animations must respect reduced-motion preferences and include accessible text labels. The roster currently uses placeholder/idle state until live session events are wired to the UI.
 
 ## Runtime design
 
