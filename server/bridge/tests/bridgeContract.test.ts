@@ -50,8 +50,14 @@ describe("device bridge contract", () => {
   });
 
   it("rejects expired and future-dated messages", () => {
-    expect(() => parseBridgeEnvelope(envelope({ expiresAt: now - 1 }), now)).toThrow(/expired/i);
-    expect(() => parseBridgeEnvelope(envelope({ createdAt: now + 120_000 }), now)).toThrow(/future/i);
+    expect(() => parseBridgeEnvelope(envelope({
+      createdAt: now - 60_001,
+      expiresAt: now - 1,
+    }), now)).toThrow(/expired/i);
+    expect(() => parseBridgeEnvelope(envelope({
+      createdAt: now + 120_000,
+      expiresAt: now + 180_000,
+    }), now)).toThrow(/future/i);
   });
 
   it("rejects credential-bearing sync content", () => {
