@@ -139,7 +139,7 @@ export default function HistoricalBacktestPanel() {
       objective: strategyObjective.trim(),
       symbol: symbol.trim().toUpperCase(),
       interval,
-      allowedStrategies: ["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout"],
+      allowedStrategies: ["ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr"],
     });
   };
 
@@ -162,6 +162,12 @@ export default function HistoricalBacktestPanel() {
     } else if (spec.strategyId === "breakout") {
       if (parameters.breakoutLookbackPeriod !== null) setBreakoutLookbackPeriod(String(parameters.breakoutLookbackPeriod));
       if (parameters.breakoutBufferBps !== null) setBreakoutBufferBps(String(parameters.breakoutBufferBps));
+    } else if (spec.strategyId === "donchian_atr") {
+      if (parameters.donchianLookbackPeriod !== null) setDonchianLookbackPeriod(String(parameters.donchianLookbackPeriod));
+      if (parameters.donchianAtrPeriod !== null) setDonchianAtrPeriod(String(parameters.donchianAtrPeriod));
+      if (parameters.donchianAtrMultiplierBps !== null) setDonchianAtrMultiplierBps(String(parameters.donchianAtrMultiplierBps));
+      if (parameters.donchianMinimumStopBps !== null) setDonchianMinimumStopBps(String(parameters.donchianMinimumStopBps));
+      if (parameters.donchianBreakoutBufferBps !== null) setDonchianBreakoutBufferBps(String(parameters.donchianBreakoutBufferBps));
     }
     backtest.reset();
   };
