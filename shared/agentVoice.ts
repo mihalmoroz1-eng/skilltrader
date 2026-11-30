@@ -25,7 +25,8 @@ export const ownerVoiceCommandSchema = z.discriminatedUnion("command", [
 ]);
 
 export type AgentVoiceProfile = z.infer<typeof agentVoiceProfileSchema>;
-export type AgentVoiceUtterance = z.infer<typeof agentVoiceUtteranceSchema>;
+export type AgentVoiceUtteranceInput = z.input<typeof agentVoiceUtteranceSchema>;
+export type AgentVoiceUtterance = z.output<typeof agentVoiceUtteranceSchema>;
 export type OwnerVoiceCommand = z.infer<typeof ownerVoiceCommandSchema>;
 export type AgentVoiceSessionStatus = "active" | "paused" | "stopped";
 
