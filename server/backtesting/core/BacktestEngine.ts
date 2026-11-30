@@ -294,7 +294,7 @@ export function runBacktestWithStrategy<TConfig>(
       const entryPrice = adverseEntryPrice(Number(candle.open), side, slippageRate);
       const customStopDistance = signalProvider.stopDistanceAt?.(i - 1, entryPrice);
       const stopDistance = customStopDistance === undefined ? entryPrice * stopRate : customStopDistance;
-      if (customStopDistance !== null && Number.isFinite(stopDistance) && stopDistance > 0 && entryPrice > 0) {
+      if (stopDistance !== null && Number.isFinite(stopDistance) && stopDistance > 0 && entryPrice > 0) {
         const effectiveStopRate = stopDistance / entryPrice;
         const riskBudget = equity * riskRate;
         const notional = Math.min(equity, riskBudget / effectiveStopRate);
