@@ -116,10 +116,20 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
     throw new ResearchAgentTrustGateError("futures_data_not_trusted_or_fresh");
   }
 
-  const closed = processed.candles.filter(candle => candle.closeTime < processed.processedAt);
+  if (!Array.isArray(processed.candles) || !Array.isArray(processed.indicators)) {
+    throw new ResearchAgentTrustGateError("spot_candle_arrays_invalid");
+  }
+  const closed = processed.candles.filter(candle =>
+    Number.isSafeInteger(candle.closeTime) && candle.closeTime < processed.processedAt
+  );
+  if (closed.length !== processed.quality.closedCandleCount ||
+      processed.indicators.length !== closed.length) {
+    throw new ResearchAgentTrustGateError("closed_candle_count_mismatch");
+  }
   const candle = closed[closed.length - 1];
   const indicator = processed.indicators[processed.indicators.length - 1];
-  if (!candle || !indicator || indicator.openTime !== candle.openTime) {
+  if (!candle || !indicator || indicator.openTime !== candle.openTime ||
+      !Number.isSafeInteger(candle.openTime) || candle.closeTime <= candle.openTime) {
     throw new ResearchAgentTrustGateError("latest_closed_candle_alignment_invalid");
   }
   const close = Number(candle.close);
@@ -143,7 +153,25 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
   if (macdHistogram > 0) availableEvidenceCodes.push("macd_positive");
   if (macdHistogram < 0) availableEvidenceCodes.push("macd_negative");
   if (rsi14 >= 70 || rsi14 <= 30) availableEvidenceCodes.push("rsi_extreme");
+  if (rsi14 < 0 || rsi14 > 100 || atr14 < 0 || macdHistogram === Infinity) {
+    throw new ResearchAgentTrustGateError("spot_indicator_range_invalid");
+  }
   const atrRatio = atr14 / close * 100;
+  if (!Number.isFinite(atrRatio)) throw new ResearchAgentTrustGateError("atr_ratio_invalid");
+  const spreadBps = futures.orderBook?.spreadBps;
+  if (!Number.isFinite(spreadBps) || spreadBps < 0) {
+    throw new ResearchAgentTrustGateError("order_book_spread_invalid");
+  }
+  const depth25 = futures.depth?.find(item => item.bandBps === 25);
+  if (!depth25 || !Number.isFinite(depth25.bidNotional) || !Number.isFinite(depth25.askNotional) ||
+      !Number.isFinite(depth25.imbalance) || depth25.bidNotional < 0 || depth25.askNotional < 0 ||
+      depth25.imbalance < -1 || depth25.imbalance > 1) {
+    throw new ResearchAgentTrustGateError("order_book_depth_invalid");
+  }
+  const openInterest = Number(futures.futures.openInterest);
+  if (!Number.isFinite(openInterest) || openInterest < 0) {
+    throw new ResearchAgentTrustGateError("open_interest_invalid");
+  }
   if (atrRatio < 0.5) availableEvidenceCodes.push("atr_low");
   else if (atrRatio <= 2) availableEvidenceCodes.push("atr_normal");
   else {
@@ -151,8 +179,8 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
     availableRiskFlags.push("elevated_volatility");
   }
 
-  if (futures.orderBook.spreadBps < 2) availableEvidenceCodes.push("spread_tight");
-  else if (futures.orderBook.spreadBps <= 8) availableEvidenceCodes.push("spread_normal");
+  if (spreadBps < 2) availableEvidenceCodes.push("spread_tight");
+  else if (spreadBps <= 8) availableEvidenceCodes.push("spread_normal");
   else {
     availableEvidenceCodes.push("spread_wide");
     availableRiskFlags.push("thin_liquidity");
@@ -180,7 +208,7 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
   if (basis > 5) availableEvidenceCodes.push("basis_positive");
   else if (basis < -5) availableEvidenceCodes.push("basis_negative");
   else availableEvidenceCodes.push("basis_neutral");
-  if (Number(futures.futures.openInterest) > 0) availableEvidenceCodes.push("open_interest_present");
+  if (openInterest > 0) availableEvidenceCodes.push("open_interest_present");
 
   if ((bullish && futures.interpretation.bookBias === "ask_dominant") ||
       (bearish && futures.interpretation.bookBias === "bid_dominant")) {
@@ -200,7 +228,7 @@ function buildFacts(processed: ProcessedMarketData, futures: FuturesLiquidityRes
       bookBias: futures.interpretation.bookBias, fundingRate: futures.futures.fundingRate,
       fundingBias: futures.futures.fundingBias, markIndexBasisBps: basis,
       openInterest: futures.futures.openInterest,
-      depthAt25Bps: futures.depth.find(item => item.bandBps === 25) ?? { bidNotional: 0, askNotional: 0, imbalance: 0 },
+      depthAt25Bps: depth25,
     },
     availableEvidenceCodes, availableRiskFlags,
   };
