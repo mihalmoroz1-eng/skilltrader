@@ -1,12 +1,11 @@
 package com.skilltrader.demo.ai
 
 import com.skilltrader.demo.BuildConfig
-
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,10 +30,9 @@ class NativeLlamaRuntimeInstrumentedTest {
 
     @Test
     fun standardDemoBuildKeepsNativeRuntimeDisabled() {
-        if (!BuildConfig.LLAMA_CPP_ENABLED) {
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val runtime = NativeLlamaRuntime(File(context.filesDir, "models"))
-            assertFalse(runtime.isEnabled)
-        }
+        assumeFalse("The native runtime is enabled for this build.", BuildConfig.LLAMA_CPP_ENABLED)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val runtime = NativeLlamaRuntime(context)
+        assertFalse(runtime.isEnabled)
     }
 }
