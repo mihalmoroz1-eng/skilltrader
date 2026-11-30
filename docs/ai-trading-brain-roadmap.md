@@ -37,7 +37,7 @@ This is not an autonomous live-trading bot. AI agents never receive exchange tra
 - [x] Verify and complete optional Bull/Bear debate with evidence allow-lists and tests.
 - [x] Add an agent registry with immutable role IDs, prompt versions, permitted inputs, output schemas, timeout and budget per role.
 - [x] Add a deterministic request-scoped mission state machine with queued, running, completed, rejected, failed and cancelled states.
-- [x] Enforce one model call per mission, zero automatic retries, and a four-call base / six-call optional debate budget.
+- [x] Enforce one model call per mission, zero automatic retries, and a four-call base / eight-call optional debate budget.
 - [x] Add current-run Agent Mission Control showing role, status, timestamps, model, source/result fingerprints and call counts.
 - [ ] Add durable per-agent journals and a persistent mission queue only after database backup/restore review and explicit migration approval.
 - [ ] Add real cancellation of in-flight calls and background worker scheduling; the current cancelled state is a lifecycle contract, not a persistent job scheduler.
@@ -53,6 +53,11 @@ Code validation was completed against commit `cac954a204ff1e1fbb7296082431a30770
 - Every successful Market Intelligence model call produces a request-scoped mission record. The state machine validates legal transitions, monotonic timestamps, a one-call budget and safe failure codes.
 - Mission Control exposes the successful missions for that request only. It is not a permanent audit store; failed mission details are not durably recorded.
 - Base Market Intelligence uses four model calls; an explicitly requested Bull/Bear debate uses six. Automatic retries remain disabled.
+
+### Current branch call-budget clarification — 2026-11-30
+
+The current `feature/market-data-intelligence` implementation in `shared/agentRegistry.ts` calculates an eight-call optional debate budget: Market + Strategy + Risk (3), Bull and Bear initial/rebuttal stages (4), and Critic (1). `MarketIntelligenceOrchestrator.test.ts` asserts eight model calls. The six-call figure above records the earlier 2026-11-29 verified delivery and does not describe the current branch implementation.
+
 - CI: Node 22 and Node 24 success; 80 test files and 489 tests passed; production builds passed. Docker Image Smoke and Secret Scanning passed.
 - Android Offline Demo APK passed build and offline-manifest verification. Artifact: `skilltrader-android-offline-demo-315` (8,397,666 bytes; SHA-256 `b008bf7cccabbae139ea2a807729392482527e2779656322682454301d7e7faa`; expires 2026-12-13).
 
