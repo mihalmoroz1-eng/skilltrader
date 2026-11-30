@@ -44,6 +44,11 @@ const config = {
   macdSignalPeriod: 5,
   breakoutLookbackPeriod: 12,
   breakoutBufferBps: 10,
+  donchianLookbackPeriod: 12,
+  donchianAtrPeriod: 14,
+  donchianAtrMultiplierBps: 20_000,
+  donchianMinimumStopBps: 150,
+  donchianBreakoutBufferBps: 10,
   trainingCandles: 55,
   validationCandles: 20,
   stepCandles: 20,
@@ -55,16 +60,16 @@ const config = {
 };
 
 describe("strategy portfolio intelligence", () => {
-  it("compares all four strategies on identical independent OOS windows", () => {
+  it("compares all five strategies on identical independent OOS windows", () => {
     const result = runStrategyPortfolioIntelligence(series(115), config);
     expect(result.strategies.map(item => item.strategy)).toEqual([
-      "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout",
+      "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout", "donchian_atr",
     ]);
     expect(new Set(result.strategies.map(item => item.dataDigest)).size).toBe(1);
     expect(new Set(result.strategies.map(item => item.folds.map(fold =>
       [fold.validationStartTime, fold.validationEndTime].join(":"),
     ).join("|"))).size).toBe(1);
-    expect(new Set(result.strategies.map(item => item.runId)).size).toBe(4);
+    expect(new Set(result.strategies.map(item => item.runId)).size).toBe(5);
     expect(result.strategies.every(item => item.folds.length === 2)).toBe(true);
     expect(result.strategies.every(item =>
       item.folds.every(fold => fold.regimes.length === 5) && item.regimeSummary.length === 5,
@@ -84,7 +89,7 @@ describe("strategy portfolio intelligence", () => {
       expect(scenario.strategies.map(item => item.strategy)).toEqual([
         "ema_crossover", "rsi_mean_reversion", "macd_momentum", "breakout",
       ]);
-      expect(new Set(scenario.strategies.map(item => item.runId)).size).toBe(4);
+      expect(new Set(scenario.strategies.map(item => item.runId)).size).toBe(5);
       for (const stressed of scenario.strategies) {
         const baseline = result.strategies.find(item => item.strategy === stressed.strategy)!;
         expect(stressed.folds.map(fold => [
