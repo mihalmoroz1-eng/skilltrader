@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Activity, BrainCircuit, CircleDot, Network, Radio, ShieldCheck } from "lucide-react";
 import { AI_AGENT_REGISTRY, AI_AGENT_IDS, type AiAgentId } from "@shared/agentRegistry";
+import { AGENT_VISUAL_COLORS } from "@shared/agentVisuals";
 import "./AgentGlobe.css";
 import AgentMascot from "./AgentMascot";
 
 type AgentPoint = { id: AiAgentId; latitude: number; longitude: number; color: string; lane: number };
 const AGENT_POINTS: AgentPoint[] = [
-  { id: "market", latitude: 18, longitude: -48, color: "#57d6c5", lane: 0 },
-  { id: "strategy", latitude: 42, longitude: 8, color: "#75a8ff", lane: 1 },
-  { id: "risk", latitude: -18, longitude: 58, color: "#ffbe63", lane: 2 },
-  { id: "critic", latitude: 8, longitude: 142, color: "#b19aff", lane: 3 },
-  { id: "bull", latitude: 48, longitude: 108, color: "#a5f24c", lane: 4 },
-  { id: "bear", latitude: -42, longitude: 18, color: "#ff756f", lane: 5 },
-  { id: "research", latitude: -24, longitude: -108, color: "#66b7ff", lane: 6 },
-  { id: "strategy_author", latitude: 58, longitude: -142, color: "#e2a4ff", lane: 7 },
+  { id: "market", latitude: 18, longitude: -48, color: AGENT_VISUAL_COLORS.market, lane: 0 },
+  { id: "strategy", latitude: 42, longitude: 8, color: AGENT_VISUAL_COLORS.strategy, lane: 1 },
+  { id: "risk", latitude: -18, longitude: 58, color: AGENT_VISUAL_COLORS.risk, lane: 2 },
+  { id: "critic", latitude: 8, longitude: 142, color: AGENT_VISUAL_COLORS.critic, lane: 3 },
+  { id: "bull", latitude: 48, longitude: 108, color: AGENT_VISUAL_COLORS.bull, lane: 4 },
+  { id: "bear", latitude: -42, longitude: 18, color: AGENT_VISUAL_COLORS.bear, lane: 5 },
+  { id: "research", latitude: -24, longitude: -108, color: AGENT_VISUAL_COLORS.research, lane: 6 },
+  { id: "strategy_author", latitude: 58, longitude: -142, color: AGENT_VISUAL_COLORS.strategy_author, lane: 7 },
 ];
 const LINKS: [AiAgentId, AiAgentId][] = [
   ["market", "strategy"], ["market", "risk"], ["strategy", "critic"], ["risk", "critic"],
