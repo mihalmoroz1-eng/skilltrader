@@ -10,11 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-native-${{ github.workflow }}-${{ github.ref }}
+  group: android-emulator-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-native-demo:
+  emulator-tests:
     name: Verify Android app on emulator
     runs-on: ubuntu-latest
     timeout-minutes: 40
