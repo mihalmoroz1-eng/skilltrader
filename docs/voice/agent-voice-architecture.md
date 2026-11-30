@@ -10,7 +10,7 @@ SkillTrade is a standalone product with its own name, agent roster, visual ident
 
 ## Canonical SkillTrade agent roster
 
-The eight registered agents are exactly: Market (`market`), Strategy (`strategy`), Risk (`risk`), Critic (`critic`), Bull (`bull`), Bear (`bear`), Research (`research`) and Strategy Author (`strategy_author`). These IDs in `shared/agentRegistry.ts` are authoritative. Do not replace them with invented umbrella roles or rename them without owner approval. Each role has its own mascot, color and voice profile; role specialization does not require a separate continuously running model.
+The eight registered agents are exactly: Market (`market`), Strategy (`strategy`), Risk (`risk`), Critic (`critic`), Bull (`bull`), Bear (`bear`), Research (`research`) and Strategy Author (`strategy_author`). These IDs in `shared/agentRegistry.ts` are authoritative. Do not replace them with invented umbrella roles or rename them without owner approval. Each role has its own mascot, color and voice profile; role specialization does not require a separate continuously running model. The SkillTrade Coordinator is the orchestration component that schedules these eight agents, applies owner controls and serializes voice turns; it is not a ninth specialist agent and does not need a separate mascot or model.
 
 ## Pixel agent companions
 
