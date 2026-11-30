@@ -5,6 +5,7 @@ import {
   agentVoiceUtteranceSchema,
   type AgentVoiceSessionSnapshot,
   type AgentVoiceUtterance,
+  type AgentVoiceUtteranceInput,
   type AgentVoiceProfile,
   type AgentVoiceSessionStatus,
   type OwnerVoiceCommand,
@@ -70,7 +71,7 @@ export class AgentVoiceSessionManager {
     return this.snapshot(session);
   }
 
-  enqueue(ownerId: string, sessionId: string, input: AgentVoiceUtterance): string {
+  enqueue(ownerId: string, sessionId: string, input: AgentVoiceUtteranceInput): string {
     const session = this.getOwned(ownerId, sessionId);
     if (session.status !== "active") throw new AgentVoiceSessionError("INVALID_STATE");
     if (session.queue.length >= this.maxQueuedUtterances) throw new AgentVoiceSessionError("QUEUE_FULL");
