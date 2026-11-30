@@ -53,8 +53,11 @@ describe("shared agent wire protocol", () => {
       .toThrowError(new AgentProtocolValidationError("invalid_time_window"));
     expect(() => parseAgentProtocolMessage({ ...dispatch(), sentAtMs: NOW + 61_000 }, NOW))
       .toThrowError(new AgentProtocolValidationError("invalid_time_window"));
-    expect(() => parseAgentProtocolMessage({ ...dispatch(), expiresAtMs: NOW - 1 }, NOW))
-      .toThrowError(new AgentProtocolValidationError("invalid_time_window"));
+    expect(() => parseAgentProtocolMessage({
+      ...dispatch(),
+      sentAtMs: NOW - 2_000,
+      expiresAtMs: NOW - 1,
+    }, NOW)).toThrowError(new AgentProtocolValidationError("message_expired"));
   });
 
   it("rejects dispatch deadlines outside the envelope", () => {
