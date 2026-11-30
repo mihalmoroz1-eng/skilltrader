@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <exception>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -367,7 +368,7 @@ Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeUnloadModel(
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeVersion(
+Java_com_skilltrader_demo_ai_NativeLlamaRuntime_nativeVersionInternal(
     JNIEnv *env,
     jobject
 ) {
