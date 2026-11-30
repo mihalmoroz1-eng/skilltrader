@@ -27,7 +27,7 @@ class ModelArtifactVerifierTest {
 
     @Test
     fun rejectsHashMismatchAndInvalidHash() {
-        val root = createTempDir(prefix = "skilltrade-models-")
+        val root = createTempDirectory(prefix = "skilltrade-models-").toFile()
         try {
             val model = File(root, "candidate.gguf").apply { writeText("fixture") }
 
@@ -46,7 +46,7 @@ class ModelArtifactVerifierTest {
 
     @Test
     fun rejectsFilesOutsidePrivateDirectory() {
-        val root = createTempDir(prefix = "skilltrade-models-")
+        val root = createTempDirectory(prefix = "skilltrade-models-").toFile()
         val outside = createTempFile(prefix = "outside-model-").toFile()
         try {
             outside.writeText("fixture")
@@ -63,7 +63,7 @@ class ModelArtifactVerifierTest {
 
     @Test
     fun rejectsEmptyModelFiles() {
-        val root = createTempDir(prefix = "skilltrade-models-")
+        val root = createTempDirectory(prefix = "skilltrade-models-").toFile()
         try {
             val model = File(root, "empty.gguf").apply { createNewFile() }
             assertEquals(
