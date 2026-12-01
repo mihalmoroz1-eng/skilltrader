@@ -101,9 +101,13 @@ class PolicyEngineTests(unittest.TestCase):
         result = PolicyEngine().evaluate("research.fetch")
         self.assertEqual(result.decision, PolicyDecision.DENY)
 
-    def test_explicit_capability_is_allowed(self) -> None:
-        result = PolicyEngine().evaluate("research.fetch", frozenset({"research.fetch"}))
+    def test_explicit_safe_capability_is_allowed(self) -> None:
+        result = PolicyEngine().evaluate("research.read", frozenset({"research.read"}))
         self.assertEqual(result.decision, PolicyDecision.ALLOW)
+
+    def test_unknown_action_is_denied_even_if_caller_grants_it(self) -> None:
+        result = PolicyEngine().evaluate("arbitrary.execute", frozenset({"arbitrary.execute"}))
+        self.assertEqual(result.decision, PolicyDecision.DENY)
 
 
 class AgentOrchestrationTests(unittest.IsolatedAsyncioTestCase):
