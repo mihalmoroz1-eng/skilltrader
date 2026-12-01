@@ -10,7 +10,7 @@ import torch
 from .config import ModelConfig
 from .model import SkillTradeTransformer
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 
 
 def save_checkpoint(
@@ -21,6 +21,8 @@ def save_checkpoint(
     step: int,
     best_loss: float,
     tokenizer_path: str,
+    tokenizer_sha256: str,
+    corpus_sha256: str,
 ) -> None:
     if step < 0:
         raise ValueError("step cannot be negative")
@@ -34,6 +36,8 @@ def save_checkpoint(
         "step": step,
         "best_loss": best_loss,
         "tokenizer_path": tokenizer_path,
+        "tokenizer_sha256": tokenizer_sha256,
+        "corpus_sha256": corpus_sha256,
         "torch_rng_state": torch.get_rng_state(),
     }
     if torch.cuda.is_available():
@@ -55,6 +59,8 @@ def load_checkpoint(
     path: str | Path,
     *,
     device: torch.device,
+    tokenizer_sha256: str,
+    corpus_sha256: str,
 ) -> tuple[SkillTradeTransformer, torch.optim.Optimizer, int, float, str]:
     checkpoint_path = Path(path)
     if not checkpoint_path.is_file():
@@ -62,6 +68,10 @@ def load_checkpoint(
     payload = torch.load(checkpoint_path, map_location=device, weights_only=True)
     if not isinstance(payload, dict) or payload.get("format_version") != CHECKPOINT_VERSION:
         raise ValueError("unsupported or invalid checkpoint format")
+    if payload.get("tokenizer_sha256") != tokenizer_sha256:
+        raise ValueError("checkpoint tokenizer fingerprint does not match the selected tokenizer")
+    if payload.get("corpus_sha256") != corpus_sha256:
+        raise ValueError("checkpoint corpus fingerprint does not match the selected corpus")
 
     config = ModelConfig.from_dict(payload["model_config"])
     model = SkillTradeTransformer(config).to(device)
