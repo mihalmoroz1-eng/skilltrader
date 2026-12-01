@@ -79,6 +79,14 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["source_type"], "owner_note")
 
+    def test_agent_memory_requires_owner_approval(self) -> None:
+        memory = MemoryEngine(self.store)
+        memory_id = memory.propose("A candidate fact from an agent.")
+        self.assertTrue(memory.approve(memory_id))
+        self.assertEqual(len(memory.retrieve("candidate fact")), 1)
+        self.assertTrue(memory.archive(memory_id))
+        self.assertEqual(memory.retrieve("candidate fact"), [])
+
 
 class PolicyEngineTests(unittest.TestCase):
     def test_forbidden_actions_are_denied(self) -> None:
