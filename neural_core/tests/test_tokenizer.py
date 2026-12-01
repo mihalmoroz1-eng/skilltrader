@@ -47,6 +47,12 @@ class ByteBPETokenizerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ByteBPETokenizer.load(path)
 
+    def test_decode_can_replace_invalid_generated_utf8(self) -> None:
+        tokenizer = ByteBPETokenizer(merges=[])
+        self.assertEqual(tokenizer.decode([0xFF], errors="replace"), "\uFFFD")
+        with self.assertRaises(ValueError):
+            tokenizer.decode([0xFF], errors="unsupported")
+
     def test_unknown_token_rejected(self) -> None:
         tokenizer = ByteBPETokenizer.train(["hello"] * 3, vocab_size=270)
         with self.assertRaises(ValueError):
