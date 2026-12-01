@@ -87,6 +87,11 @@ class TaskStoreTests(unittest.TestCase):
         self.assertTrue(memory.archive(memory_id))
         self.assertEqual(memory.retrieve("candidate fact"), [])
 
+    def test_memory_search_supports_cyrillic_casefold(self) -> None:
+        memory = MemoryEngine(self.store)
+        memory.save_owner_note("Архитектура должна работать автономно без интернета.")
+        self.assertEqual(len(memory.retrieve("АРХИТЕКТУРА")), 1)
+
 
 class PolicyEngineTests(unittest.TestCase):
     def test_forbidden_actions_are_denied(self) -> None:
