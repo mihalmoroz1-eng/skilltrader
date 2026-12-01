@@ -21,7 +21,8 @@ class RAGAgentWorker:
         self._limit = limit
 
     async def run(self, objective: str, context: dict[str, Any]) -> AgentReport:
-        memories = self._memory.retrieve(objective, limit=self._limit)
+        # The memory index accepts a bounded query; the full objective still reaches the worker.
+        memories = self._memory.retrieve(objective[:120], limit=self._limit)
         remaining = MAX_RETRIEVED_CHARS
         selected: list[dict[str, str]] = []
         for item in memories:
