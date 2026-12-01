@@ -189,7 +189,7 @@ class TaskStore:
         objective = objective.strip() if isinstance(objective, str) else ""
         if not objective or len(objective) > MAX_OBJECTIVE_CHARS:
             raise ValueError(f"objective must contain 1..{MAX_OBJECTIVE_CHARS} characters")
-        if isinstance(max_attempts, bool) or not 1 <= max_attempts <= MAX_TASK_ATTEMPTS:
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= MAX_TASK_ATTEMPTS:
             raise ValueError(f"max_attempts must be between 1 and {MAX_TASK_ATTEMPTS}")
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str) or not 8 <= len(idempotency_key) <= 128
@@ -391,9 +391,9 @@ class AgentRuntime:
     """Runs workers with bounded concurrency, timeout and validated report sizes."""
 
     def __init__(self, workers: list[AgentWorker], *, max_concurrency: int = 1, timeout_seconds: float = 90) -> None:
-        if not 1 <= max_concurrency <= 2:
+        if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or not 1 <= max_concurrency <= 2:
             raise ValueError("max_concurrency must be 1 or 2 on the initial resource profile")
-        if not 1 <= timeout_seconds <= 300:
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 300:
             raise ValueError("timeout_seconds must be between 1 and 300")
         self._workers = {worker.agent_id: worker for worker in workers}
         if len(self._workers) != len(workers):
