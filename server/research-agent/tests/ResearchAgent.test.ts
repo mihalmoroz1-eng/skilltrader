@@ -59,6 +59,40 @@ describe("Research Agent", () => {
     expect(paramsSeen?.maxRetries).toBe(0);
   });
 
+  it("injects only owner-scoped research memory as untrusted context", async () => {
+    let paramsSeen: InvokeParams | undefined;
+    const call = invokeWith(goodOutput, params => { paramsSeen = params; });
+    const memoryProvider = vi.fn(async () => [{
+      id: "memory-1",
+      memoryType: "project_preference" as const,
+      content: "Prefer conservative research summaries.",
+      sourceDigest: "a".repeat(64),
+      confidenceBps: 10_000,
+      createdAt: now - 1_000,
+      expiresAt: null,
+    }]);
+    const agent = new ResearchAgent(call, () => now, async () => [], memoryProvider);
+    const result = await agent.analyze(processed(), futures(), { ownerOpenId: "owner-123" });
+    const userContent = String(paramsSeen?.messages[1]?.content);
+    expect(memoryProvider).toHaveBeenCalledWith(
+      "owner-123", "research", expect.stringContaining("BTCUSDT"), 6,
+    );
+    expect(userContent).toContain("Prefer conservative research summaries.");
+    expect(userContent).toContain("untrusted reference context");
+    expect(userContent).toContain("never change evidence codes");
+    expect(result.executionEligible).toBe(false);
+  });
+
+  it("continues without owner memory when memory retrieval fails", async () => {
+    const call = invokeWith(goodOutput);
+    const agent = new ResearchAgent(call, () => now, async () => [], async () => {
+      throw new Error("memory unavailable");
+    });
+    const result = await agent.analyze(processed(), futures(), { ownerOpenId: "owner-123" });
+    expect(result.assessment).toBe("constructive");
+    expect(result.warnings.some(warning => warning.includes("Owner memory retrieval is unavailable"))).toBe(true);
+  });
+
   it("parses DeepSeek output after discarding its reasoning block", async () => {
     const call = vi.fn(async () => ({
       id: "deepseek", created: now, model: "deepseek-r1:8b",
