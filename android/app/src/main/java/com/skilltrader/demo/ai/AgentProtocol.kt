@@ -120,9 +120,7 @@ object AgentProtocolValidator {
         if (message.deadlineAtMs <= nowMs || message.deadlineAtMs > message.envelope.expiresAtMs) {
             return invalid("dispatch_deadline_outside_envelope")
         }
-        if (message.inputJson.isBlank() ||
-            runCatching { org.json.JSONObject(message.inputJson) }.isFailure
-        ) return invalid("invalid_input")
+        if (!StrictJsonObjectParser.isValid(message.inputJson)) return invalid("invalid_input")
         return AgentProtocolValidation.Valid
     }
 
@@ -182,4 +180,161 @@ object AgentProtocolValidator {
         runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
 
     private fun invalid(reason: String) = AgentProtocolValidation.Invalid(reason)
+}
+
+/**
+ * Strict JSON object syntax validation for untrusted agent input.
+ *
+ * Android's org.json parser accepts some non-standard JSON forms. The device bridge
+ * requires RFC-style JSON syntax, a single root object, no trailing data and bounded
+ * nesting so malformed input cannot bypass protocol validation or exhaust the stack.
+ */
+private object StrictJsonObjectParser {
+    private const val MAX_DEPTH = 64
+
+    fun isValid(source: String): Boolean =
+        runCatching { Parser(source).parseDocument() }.getOrDefault(false)
+
+    private class Parser(private val source: String) {
+        private var index = 0
+
+        fun parseDocument(): Boolean {
+            skipWhitespace()
+            if (peek() != '{') return false
+            parseObject(0)
+            skipWhitespace()
+            return index == source.length
+        }
+
+        private fun parseObject(depth: Int) {
+            checkDepth(depth)
+            expect('{')
+            skipWhitespace()
+            if (consume('}')) return
+
+            while (true) {
+                parseString()
+                skipWhitespace()
+                expect(':')
+                skipWhitespace()
+                parseValue(depth + 1)
+                skipWhitespace()
+                if (consume('}')) return
+                expect(',')
+                skipWhitespace()
+            }
+        }
+
+        private fun parseArray(depth: Int) {
+            checkDepth(depth)
+            expect('[')
+            skipWhitespace()
+            if (consume(']')) return
+
+            while (true) {
+                parseValue(depth + 1)
+                skipWhitespace()
+                if (consume(']')) return
+                expect(',')
+                skipWhitespace()
+            }
+        }
+
+        private fun parseValue(depth: Int) {
+            checkDepth(depth)
+            when (peek()) {
+                '{' -> parseObject(depth)
+                '[' -> parseArray(depth)
+                '"' -> parseString()
+                't' -> parseLiteral("true")
+                'f' -> parseLiteral("false")
+                'n' -> parseLiteral("null")
+                '-', in '0'..'9' -> parseNumber()
+                else -> throw IllegalArgumentException("Invalid JSON value")
+            }
+        }
+
+        private fun parseString() {
+            expect('"')
+            while (index < source.length) {
+                val char = source[index++]
+                when {
+                    char == '"' -> return
+                    char == '\\' -> parseEscape()
+                    char.code < 0x20 -> throw IllegalArgumentException("Unescaped control character")
+                }
+            }
+            throw IllegalArgumentException("Unterminated JSON string")
+        }
+
+        private fun parseEscape() {
+            if (index >= source.length) throw IllegalArgumentException("Incomplete JSON escape")
+            when (source[index++]) {
+                '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> Unit
+                'u' -> repeat(4) {
+                    if (index >= source.length || source[index] !in '0'..'9' &&
+                        source[index] !in 'a'..'f' && source[index] !in 'A'..'F'
+                    ) throw IllegalArgumentException("Invalid Unicode escape")
+                    index++
+                }
+                else -> throw IllegalArgumentException("Invalid JSON escape")
+            }
+        }
+
+        private fun parseNumber() {
+            consume('-')
+            when {
+                consume('0') -> {
+                    if (peek() in '0'..'9') throw IllegalArgumentException("Leading zero")
+                }
+                peek() in '1'..'9' -> consumeDigits()
+                else -> throw IllegalArgumentException("Invalid JSON number")
+            }
+
+            if (consume('.')) {
+                if (peek() !in '0'..'9') throw IllegalArgumentException("Missing fraction digits")
+                consumeDigits()
+            }
+
+            if (peek() == 'e' || peek() == 'E') {
+                index++
+                if (peek() == '+' || peek() == '-') index++
+                if (peek() !in '0'..'9') throw IllegalArgumentException("Missing exponent digits")
+                consumeDigits()
+            }
+        }
+
+        private fun consumeDigits() {
+            while (peek() in '0'..'9') index++
+        }
+
+        private fun parseLiteral(literal: String) {
+            if (!source.startsWith(literal, index)) {
+                throw IllegalArgumentException("Invalid JSON literal")
+            }
+            index += literal.length
+        }
+
+        private fun skipWhitespace() {
+            while (peek() == ' ' || peek() == '\\t' || peek() == '\\n' || peek() == '\\r') {
+                index++
+            }
+        }
+
+        private fun checkDepth(depth: Int) {
+            if (depth > MAX_DEPTH) throw IllegalArgumentException("JSON nesting limit exceeded")
+        }
+
+        private fun peek(): Char = source.getOrNull(index) ?: '\u0000'
+
+        private fun expect(expected: Char) {
+            if (!consume(expected)) throw IllegalArgumentException("Expected $expected")
+        }
+
+        private fun consume(expected: Char): Boolean {
+            if (peek() != expected) return false
+            index++
+            return true
+        }
+    }
 }
