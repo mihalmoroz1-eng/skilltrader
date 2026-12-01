@@ -316,7 +316,7 @@ private object StrictJsonObjectParser {
         }
 
         private fun skipWhitespace() {
-            while (peek() == ' ' || peek() == '\\t' || peek() == '\\n' || peek() == '\\r') {
+            while (peek() == ' ' || peek() == 0x09.toChar() || peek() == 0x0A.toChar() || peek() == 0x0D.toChar()) {
                 index++
             }
         }
