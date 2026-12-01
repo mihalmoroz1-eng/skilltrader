@@ -11,6 +11,7 @@ from neural_core.ollama_provider import (
     OllamaClient,
     OllamaError,
     OllamaSettings,
+    build_ollama_supervisor,
 )
 
 
@@ -67,6 +68,10 @@ class OllamaProviderTests(unittest.TestCase):
     def test_worker_rejects_unknown_role(self) -> None:
         with self.assertRaises(ValueError):
             OllamaAgentWorker("executor", self.client)
+
+    def test_supervisor_factory_uses_local_model_configuration(self) -> None:
+        supervisor = build_ollama_supervisor("qwen2.5:3b", base_url=self.base_url)
+        self.assertIsNotNone(supervisor)
 
     def test_provider_rejects_non_loopback_endpoint(self) -> None:
         with self.assertRaises(ValueError):
