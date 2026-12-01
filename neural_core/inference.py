@@ -71,14 +71,14 @@ def validate_generation_options(
     threads: int,
     vocab_size: int,
 ) -> None:
-    if isinstance(max_new_tokens, bool) or not 0 <= max_new_tokens <= MAX_GENERATION_TOKENS:
-        raise ValueError(f"max_new_tokens must be between 0 and {MAX_GENERATION_TOKENS}")
-    if not math.isfinite(temperature) or not 0.05 <= temperature <= 2.0:
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 0 <= max_new_tokens <= MAX_GENERATION_TOKENS:
+        raise ValueError(f"max_new_tokens must be an integer between 0 and {MAX_GENERATION_TOKENS}")
+    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not math.isfinite(temperature) or not 0.05 <= temperature <= 2.0:
         raise ValueError("temperature must be finite and between 0.05 and 2.0")
-    if isinstance(top_k, bool) or not 1 <= top_k <= min(MAX_TOP_K, vocab_size):
-        raise ValueError(f"top_k must be between 1 and {min(MAX_TOP_K, vocab_size)}")
-    if isinstance(threads, bool) or not 1 <= threads <= 4:
-        raise ValueError("threads must be between 1 and 4")
+    if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= min(MAX_TOP_K, vocab_size):
+        raise ValueError(f"top_k must be an integer between 1 and {min(MAX_TOP_K, vocab_size)}")
+    if isinstance(threads, bool) or not isinstance(threads, int) or not 1 <= threads <= 4:
+        raise ValueError("threads must be an integer between 1 and 4")
 
 
 def generate_text(
@@ -128,18 +128,18 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     try:
-        device = select_device(args.device)
-        torch.set_num_threads(args.threads)
-        torch.manual_seed(args.seed)
-        model, tokenizer = load_inference_runtime(
-            args.checkpoint, args.tokenizer, device=device
-        )
         validate_generation_options(
             max_new_tokens=args.max_new_tokens,
             temperature=args.temperature,
             top_k=args.top_k,
             threads=args.threads,
-            vocab_size=tokenizer.vocab_size,
+            vocab_size=ByteBPETokenizer.BASE_VOCAB_SIZE,
+        )
+        device = select_device(args.device)
+        torch.set_num_threads(args.threads)
+        torch.manual_seed(args.seed)
+        model, tokenizer = load_inference_runtime(
+            args.checkpoint, args.tokenizer, device=device
         )
         output = generate_text(
             model,
