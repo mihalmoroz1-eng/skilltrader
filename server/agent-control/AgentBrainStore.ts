@@ -173,7 +173,7 @@ export class AgentBrainStore {
       or(isNull(agentMemoryEntries.expiresAt), gt(agentMemoryEntries.expiresAt, now))!,
       or(isNull(agentMemoryEntries.agentId), eq(agentMemoryEntries.agentId, agentId))!,
     ];
-    const queryTerms = [...new Set(query.trim().split(/\\s+/u)
+    const queryTerms = [...new Set(query.trim().split(/\s+/u)
       .map(term => term.trim())
       .filter(term => term.length >= 2)
       .slice(0, 8))];
