@@ -110,7 +110,9 @@ class ByteBPETokenizer:
             tokens = output
         return tokens
 
-    def decode(self, token_ids: Iterable[int]) -> str:
+    def decode(self, token_ids: Iterable[int], *, errors: str = "strict") -> str:
+        if errors not in {"strict", "replace", "ignore"}:
+            raise ValueError("errors must be strict, replace or ignore")
         token_bytes = [bytes([value]) for value in range(self.BASE_VOCAB_SIZE)]
         for left, right in self.merges:
             token_bytes.append(token_bytes[left] + token_bytes[right])
@@ -122,7 +124,7 @@ class ByteBPETokenizer:
             if not 0 <= token_id < len(token_bytes):
                 raise ValueError(f"unknown token ID: {token_id}")
             output.extend(token_bytes[token_id])
-        return output.decode("utf-8", errors="strict")
+        return output.decode("utf-8", errors=errors)
 
     def save(self, path: str | Path) -> None:
         destination = Path(path)
