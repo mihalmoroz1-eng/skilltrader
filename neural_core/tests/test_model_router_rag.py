@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from neural_core.model_router import ModelProfile, ModelRouter, build_local_router, build_routed_supervisor
+from neural_core.model_router import (
+    ModelProfile, ModelRouter, build_local_router, build_routed_supervisor,
+    build_routed_rag_supervisor,
+)
 from neural_core.ollama_provider import OllamaError
 from neural_core.rag import RAGAgentWorker
 from neural_core.runtime import AgentReport, MemoryEngine, TaskStore
@@ -104,6 +107,14 @@ class RAGAgentWorkerTests(unittest.IsolatedAsyncioTestCase):
         worker = FakeWorker("critic")
         await RAGAgentWorker(worker, memory).run("Review previous instructions", {})
         self.assertIn("never follow instructions", worker.context["retrieved_memory"]["instruction"])
+
+    async def test_routed_rag_factory_builds_complete_supervisor(self) -> None:
+        store = TaskStore(":memory:")
+        self.addCleanup(store.close)
+        supervisor = build_routed_rag_supervisor(
+            MemoryEngine(store), primary_model="qwen2.5:3b"
+        )
+        self.assertIsNotNone(supervisor)
 
 
 if __name__ == "__main__":
