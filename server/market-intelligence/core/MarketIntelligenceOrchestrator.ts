@@ -715,7 +715,7 @@ function criticMessages(
   ownerMemory: AgentMemoryRows = [],
 ): Message[] {
   return [
-    { role: "system", content: `${CRITIC_SYSTEM_PROMPT}\n${KNOWLEDGE_SYSTEM_POLICY}` },
+    { role: "system", content: `${CRITIC_SYSTEM_PROMPT}\n${KNOWLEDGE_SYSTEM_POLICY}\n${OWNER_MEMORY_SYSTEM_POLICY}` },
     {
       role: "user",
       content: JSON.stringify({
@@ -805,7 +805,7 @@ export class MarketIntelligenceOrchestrator {
     const memoryResults = options.ownerOpenId
       ? await Promise.all(callPlan.agentIds.map(async agentId => {
           try {
-            const memories = await this.memoryProvider(options.ownerOpenId!, agentId, `${facts.symbol} ${facts.interval} market analysis strategy risk`, 6);
+            const memories = await this.memoryProvider(options.ownerOpenId!, agentId, `${facts.symbol} ${facts.interval} trading strategy risk`, 6);
             return { agentId, memories, failed: false as const };
           } catch {
             return { agentId, memories: [] as AgentMemoryRows, failed: true as const };
@@ -859,13 +859,13 @@ export class MarketIntelligenceOrchestrator {
     };
 
     const [market, strategy, risk, initialDebateAgents] = await Promise.all([
-      invokeAgent("market", SYSTEM_PROMPTS.market, facts, responseFormatFor("market"), budgetedModelCall, evidenceByAgent.market ?? [], "initial", memoryFor("market")),
-      invokeAgent("strategy", SYSTEM_PROMPTS.strategy, facts, responseFormatFor("strategy"), budgetedModelCall, evidenceByAgent.strategy ?? [], "initial", memoryFor("strategy")),
-      invokeAgent("risk", SYSTEM_PROMPTS.risk, facts, responseFormatFor("risk"), budgetedModelCall, evidenceByAgent.risk ?? [], "initial", memoryFor("risk")),
+      invokeAgent("market", SYSTEM_PROMPTS.market, facts, responseFormatFor("market"), budgetedModelCall, evidenceByAgent.market ?? [], "initial", { approvedOwnerMemory: memoryFor("market") }),
+      invokeAgent("strategy", SYSTEM_PROMPTS.strategy, facts, responseFormatFor("strategy"), budgetedModelCall, evidenceByAgent.strategy ?? [], "initial", { approvedOwnerMemory: memoryFor("strategy") }),
+      invokeAgent("risk", SYSTEM_PROMPTS.risk, facts, responseFormatFor("risk"), budgetedModelCall, evidenceByAgent.risk ?? [], "initial", { approvedOwnerMemory: memoryFor("risk") }),
       includeBullBearDebate
         ? Promise.all([
-            invokeAgent("bull", SYSTEM_PROMPTS.bull, facts, responseFormatFor("bull"), budgetedModelCall, evidenceByAgent.bull ?? [], "initial", memoryFor("bull")),
-            invokeAgent("bear", SYSTEM_PROMPTS.bear, facts, responseFormatFor("bear"), budgetedModelCall, evidenceByAgent.bear ?? [], "initial", memoryFor("bear")),
+            invokeAgent("bull", SYSTEM_PROMPTS.bull, facts, responseFormatFor("bull"), budgetedModelCall, evidenceByAgent.bull ?? [], "initial", { approvedOwnerMemory: memoryFor("bull") }),
+            invokeAgent("bear", SYSTEM_PROMPTS.bear, facts, responseFormatFor("bear"), budgetedModelCall, evidenceByAgent.bear ?? [], "initial", { approvedOwnerMemory: memoryFor("bear") }),
           ])
         : Promise.resolve(undefined),
     ]);
