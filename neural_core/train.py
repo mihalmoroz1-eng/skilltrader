@@ -20,8 +20,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("artifacts/neural-core.pt"))
-    parser.add_argument("--steps", type=int, default=1000)
-    parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--steps", type=int, default=1000, help="Number of optimizer updates.")
+    parser.add_argument("--batch-size", type=int, default=1, help="Micro-batch size.")
+    parser.add_argument(
+        "--gradient-accumulation-steps",
+        type=int,
+        default=8,
+        help="Micro-batches per optimizer update; effective batch = batch-size × this value.",
+    )
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--threads", type=int, default=2)
@@ -39,6 +45,12 @@ def parse_args() -> argparse.Namespace:
 def validate_args(args: argparse.Namespace) -> None:
     if args.steps < 1 or args.batch_size < 1 or args.threads < 1:
         raise ValueError("steps, batch-size and threads must be positive")
+    if (
+        isinstance(args.gradient_accumulation_steps, bool)
+        or not isinstance(args.gradient_accumulation_steps, int)
+        or not 1 <= args.gradient_accumulation_steps <= 64
+    ):
+        raise ValueError("gradient-accumulation-steps must be between 1 and 64")
     if args.eval_interval < 1 or args.eval_batches < 1:
         raise ValueError("eval-interval and eval-batches must be positive")
     if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
@@ -59,6 +71,48 @@ def make_batch(
     inputs = torch.stack([tokens[start:start + context_length] for start in starts])
     targets = torch.stack([tokens[start + 1:start + context_length + 1] for start in starts])
     return inputs.to(device), targets.to(device)
+
+
+def train_optimizer_step(
+    model: SkillTradeTransformer,
+    optimizer: torch.optim.Optimizer,
+    tokens: torch.Tensor,
+    *,
+    batch_size: int,
+    context_length: int,
+    gradient_accumulation_steps: int,
+    device: torch.device,
+) -> float:
+    if isinstance(gradient_accumulation_steps, bool) or not isinstance(gradient_accumulation_steps, int):
+        raise ValueError("gradient_accumulation_steps must be an integer")
+    if not 1 <= gradient_accumulation_steps <= 64:
+        raise ValueError("gradient_accumulation_steps must be between 1 and 64")
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+
+    model.train()
+    optimizer.zero_grad(set_to_none=True)
+    micro_batch_losses: list[float] = []
+
+    for _ in range(gradient_accumulation_steps):
+        inputs, targets = make_batch(tokens, batch_size, context_length, device)
+        logits = model(inputs)
+        loss = F.cross_entropy(
+            logits.reshape(-1, model.config.vocab_size),
+            targets.reshape(-1),
+        )
+        if not torch.isfinite(loss):
+            optimizer.zero_grad(set_to_none=True)
+            raise RuntimeError("non-finite loss during gradient accumulation")
+        (loss / gradient_accumulation_steps).backward()
+        micro_batch_losses.append(float(loss.detach().cpu()))
+
+    gradient_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+    if not torch.isfinite(gradient_norm):
+        optimizer.zero_grad(set_to_none=True)
+        raise RuntimeError("non-finite gradient norm during training")
+    optimizer.step()
+    return sum(micro_batch_losses) / len(micro_batch_losses)
 
 
 @torch.no_grad()
@@ -138,22 +192,24 @@ def main() -> int:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
         start_step, best_loss = 0, float("inf")
 
-    model.train()
+    effective_batch_size = args.batch_size * args.gradient_accumulation_steps
+    print(
+        f"device={device} micro_batch={args.batch_size} "
+        f"gradient_accumulation={args.gradient_accumulation_steps} "
+        f"effective_batch={effective_batch_size}"
+    )
+
     final_step = start_step + args.steps
     for step in range(start_step, final_step):
-        inputs, targets = make_batch(
-            training_tokens, args.batch_size, config.context_length, device
+        loss_value = train_optimizer_step(
+            model,
+            optimizer,
+            training_tokens,
+            batch_size=args.batch_size,
+            context_length=config.context_length,
+            gradient_accumulation_steps=args.gradient_accumulation_steps,
+            device=device,
         )
-        optimizer.zero_grad(set_to_none=True)
-        logits = model(inputs)
-        loss = F.cross_entropy(logits.reshape(-1, config.vocab_size), targets.reshape(-1))
-        if not torch.isfinite(loss):
-            raise RuntimeError(f"non-finite loss at training step {step + 1}")
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        optimizer.step()
-
-        loss_value = float(loss.detach().cpu())
         if (step + 1) % 10 == 0 or step == start_step:
             print(f"step={step + 1} train_loss={loss_value:.4f}")
 
@@ -181,7 +237,6 @@ def main() -> int:
                 tokenizer_sha256=tokenizer_sha256,
                 corpus_sha256=corpus_sha256,
             )
-            model.train()
 
     print(f"Training complete on {device}. Checkpoint: {args.output}")
     return 0
