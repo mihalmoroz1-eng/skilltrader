@@ -183,7 +183,7 @@ describe("trust-gated market intelligence orchestrator", () => {
     const now = Date.UTC(2026, 10, 30, 12, 0, 0);
     const memoryProvider = vi.fn(async (_owner: string, agentId: string) => [{
       id: `memory-${agentId}`,
-      memoryType: "preference" as const,
+      memoryType: "project_preference" as const,
       content: `Owner context for ${agentId}`,
       sourceDigest: "a".repeat(64),
       confidenceBps: 10_000,
@@ -204,7 +204,7 @@ describe("trust-gated market intelligence orchestrator", () => {
       String(params.messages[0]?.content).includes("Market Agent"),
     )?.[0].messages[1]?.content);
     expect(marketPrompt).toContain("Owner context for market");
-    expect(marketPrompt).toContain("OWNER MEMORY");
+    expect(marketPrompt).toContain("approvedOwnerMemory");
     expect(String(call.mock.calls[0][0].messages[0]?.content)).toContain("недоверенный справочный контекст");
   });
 
