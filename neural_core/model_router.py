@@ -97,12 +97,29 @@ def build_local_router(
     *,
     primary_model: str,
     fallback_model: str | None = None,
+    critic_model: str | None = None,
     base_url: str = "http://127.0.0.1:11434",
     context_length: int = 2_048,
     output_tokens: int = 512,
     timeout_seconds: float = 120,
 ) -> ModelRouter:
-    """Create a conservative local model pool; all profiles use the loopback Ollama service."""
+    """Build a loopback-only model pool with an optional independent CRITIC model.
+
+    When critic_model is configured, BULL and BEAR use the primary/fallback pool,
+    while CRITIC uses only its dedicated local model. This preserves independent
+    model review instead of silently routing CRITIC through the same model.
+    """
+    if not isinstance(primary_model, str) or not primary_model.strip():
+        raise ValueError("primary_model cannot be empty")
+    if critic_model is not None:
+        if not isinstance(critic_model, str) or not critic_model.strip():
+            raise ValueError("critic_model cannot be empty")
+        if critic_model == primary_model:
+            raise ValueError("critic_model must differ from primary_model")
+        if fallback_model == critic_model:
+            raise ValueError("fallback_model must differ from critic_model")
+
+    primary_roles = frozenset({"bull", "bear"} if critic_model else {"bull", "bear", "critic"})
     profiles = [
         ModelProfile(
             name=f"primary:{primary_model}",
@@ -114,7 +131,7 @@ def build_local_router(
                 timeout_seconds=timeout_seconds,
                 temperature=0.2,
             )),
-            roles=frozenset({"bull", "bear", "critic"}),
+            roles=primary_roles,
             priority=10,
         )
     ]
@@ -130,12 +147,27 @@ def build_local_router(
                     timeout_seconds=timeout_seconds,
                     temperature=0.2,
                 )),
-                roles=frozenset({"bull", "bear", "critic"}),
+                roles=primary_roles,
                 priority=20,
             )
         )
+    if critic_model:
+        profiles.append(
+            ModelProfile(
+                name=f"critic:{critic_model}",
+                client=OllamaClient(OllamaSettings(
+                    model=critic_model,
+                    base_url=base_url,
+                    context_length=min(context_length, 2_048),
+                    output_tokens=min(output_tokens, 384),
+                    timeout_seconds=timeout_seconds,
+                    temperature=0.1,
+                )),
+                roles=frozenset({"critic"}),
+                priority=10,
+            )
+        )
     return ModelRouter(profiles, max_concurrency=1)
-
 
 
 class RoutedAgentWorker:
@@ -190,6 +222,7 @@ def build_routed_supervisor(
     *,
     primary_model: str,
     fallback_model: str | None = None,
+    critic_model: str | None = None,
     base_url: str = "http://127.0.0.1:11434",
     context_length: int = 2_048,
     output_tokens: int = 512,
@@ -198,6 +231,7 @@ def build_routed_supervisor(
     router = build_local_router(
         primary_model=primary_model,
         fallback_model=fallback_model,
+        critic_model=critic_model,
         base_url=base_url,
         context_length=context_length,
         output_tokens=output_tokens,
@@ -207,23 +241,24 @@ def build_routed_supervisor(
     return Supervisor(AgentRuntime(workers, max_concurrency=1, timeout_seconds=timeout_seconds))
 
 
-
 def build_routed_rag_supervisor(
     memory,
     *,
     primary_model: str,
     fallback_model: str | None = None,
+    critic_model: str | None = None,
     base_url: str = "http://127.0.0.1:11434",
     context_length: int = 2_048,
     output_tokens: int = 512,
     timeout_seconds: float = 120,
 ) -> Supervisor:
-    """Build one shared local model router with approved-memory retrieval for all agents."""
+    """Build one shared local router with approved-memory retrieval for all agents."""
     from .rag import build_rag_supervisor
 
     router = build_local_router(
         primary_model=primary_model,
         fallback_model=fallback_model,
+        critic_model=critic_model,
         base_url=base_url,
         context_length=context_length,
         output_tokens=output_tokens,
