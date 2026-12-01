@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+from pathlib import Path
 from dataclasses import asdict, dataclass
 
 
@@ -60,11 +61,12 @@ def _windows_memory_mb() -> tuple[int, int] | None:
 
 def _linux_memory_mb() -> tuple[int, int] | None:
     meminfo = "/proc/meminfo"
-    if not os.path.isfile(meminfo):
+    meminfo_path = Path(meminfo)
+    if not meminfo_path.is_file():
         return None
 
     values: dict[str, int] = {}
-    with open(meminfo, encoding="ascii") as file:
+    with meminfo_path.open(encoding="ascii") as file:
         for line in file:
             key, separator, value = line.partition(":")
             if separator and key in {"MemTotal", "MemAvailable"}:
@@ -91,7 +93,7 @@ def build_hardware_profile(
     logical_cpus: int | None = None,
     memory_mb: tuple[int, int] | None = None,
 ) -> HardwareProfile:
-    cpu_count = logical_cpus or os.cpu_count() or 2
+    cpu_count = logical_cpus if logical_cpus is not None else (os.cpu_count() or 2)
     if cpu_count < 1:
         raise ValueError("logical_cpus must be positive")
 
