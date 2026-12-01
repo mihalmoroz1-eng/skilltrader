@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from .runtime import AgentReport
+from .runtime import AgentReport, AgentRuntime, Supervisor
 
 MAX_PROMPT_CHARS = 24_000
 MAX_RESPONSE_BYTES = 256 * 1024
@@ -172,3 +172,32 @@ class OllamaAgentWorker:
             claims=(),
             limitations=("Local model output is unverified and must be checked by CRITIC.",),
         )
+
+
+
+def build_ollama_supervisor(
+    model: str,
+    *,
+    base_url: str = "http://127.0.0.1:11434",
+    context_length: int = 2_048,
+    output_tokens: int = 512,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+) -> Supervisor:
+    """Create the initial single-model BULL/BEAR/CRITIC pipeline for a 16 GB PC."""
+    client = OllamaClient(
+        OllamaSettings(
+            model=model,
+            base_url=base_url,
+            context_length=context_length,
+            output_tokens=output_tokens,
+            timeout_seconds=timeout_seconds,
+            temperature=0.2,
+        )
+    )
+    workers = [
+        OllamaAgentWorker("bull", client),
+        OllamaAgentWorker("bear", client),
+        OllamaAgentWorker("critic", client),
+    ]
+    # One active generation keeps RAM use predictable on integrated graphics.
+    return Supervisor(AgentRuntime(workers, max_concurrency=1, timeout_seconds=timeout_seconds))
