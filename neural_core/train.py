@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from .checkpoint import load_checkpoint, save_checkpoint
 from .config import ModelConfig
 from .model import SkillTradeTransformer
+from .manifest import build_training_manifest, save_training_manifest, verify_training_manifest
 from .tokenizer import ByteBPETokenizer
 
 
@@ -148,11 +149,9 @@ def main() -> int:
     torch.set_num_threads(args.threads)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    corpus_bytes = args.corpus.read_bytes()
-    tokenizer_bytes = args.tokenizer.read_bytes()
-    corpus_sha256 = hashlib.sha256(corpus_bytes).hexdigest()
-    tokenizer_sha256 = hashlib.sha256(tokenizer_bytes).hexdigest()
-    text = corpus_bytes.decode("utf-8")
+    corpus_sha256 = hashlib.sha256(args.corpus.read_bytes()).hexdigest()
+    tokenizer_sha256 = __import__("hashlib").sha256(args.tokenizer.read_bytes()).hexdigest()
+    text = args.corpus.read_text(encoding="utf-8")
     tokenizer = ByteBPETokenizer.load(args.tokenizer)
     encoded = tokenizer.encode(text)
     if len(encoded) > 8_000_000:
@@ -176,7 +175,23 @@ def main() -> int:
     training_tokens = torch.tensor(encoded[:training_size], dtype=torch.long)
     validation_tokens = torch.tensor(encoded[training_size:], dtype=torch.long)
 
+    manifest_path = args.output.with_suffix(args.output.suffix + ".manifest.json")
+    training_manifest = build_training_manifest(
+        corpus_path=args.corpus,
+        tokenizer_path=args.tokenizer,
+        model_config=config.to_dict(),
+        seed=args.seed,
+        learning_rate=args.learning_rate,
+        batch_size=args.batch_size,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
+        threads=args.threads,
+        validation_fraction=args.validation_fraction,
+        torch_version=torch.__version__,
+        device=str(device),
+    )
+
     if args.resume:
+        verify_training_manifest(manifest_path, training_manifest)
         model, optimizer, start_step, best_loss, saved_tokenizer = load_checkpoint(
             args.output,
             device=device,
@@ -191,6 +206,7 @@ def main() -> int:
         model = SkillTradeTransformer(config).to(device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
         start_step, best_loss = 0, float("inf")
+        save_training_manifest(manifest_path, training_manifest)
 
     effective_batch_size = args.batch_size * args.gradient_accumulation_steps
     print(
