@@ -34,7 +34,9 @@ The service binds only to `127.0.0.1:9000`. Health check: `http://127.0.0.1:9000
 - No LAN or public network listener; no CORS; no cloud relay.
 - Authenticated worker endpoint, constant-time token comparison, strict shared Zod contract and SHA-256 input/output digests.
 - Fixed Ollama URL on loopback; no user-controlled endpoint or SSRF path.
-- One active inference at a time; bounded input, output, timeout and generation.
+- One active inference at a time with a FIFO in-memory queue for up to three waiting tasks; expired and disconnected requests are removed before inference.
+- Queue state is volatile by design: a PC worker restart drops waiting tasks; durable mission storage remains a separate coordinator responsibility.
+- Bounded input, output, timeout and generation.
 - No tools, external network access, exchange credentials, account access, trade execution or persistent queue.
 - `strategy_backtest` requests can only review supplied backtest results; the model does not execute or fabricate a backtest.
 - Model downloads are owner-initiated. This host does not install Ollama or download model weights.
