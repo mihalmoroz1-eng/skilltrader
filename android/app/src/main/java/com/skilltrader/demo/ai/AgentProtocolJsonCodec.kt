@@ -1,5 +1,6 @@
 package com.skilltrader.demo.ai
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -37,7 +38,7 @@ object AgentProtocolJsonCodec {
                 .put("missionId", message.missionId)
                 .put("reason", message.reason)
             is DeviceHeartbeatMessage -> JSONObject()
-                .put("capabilities", message.capabilities.sorted())
+                .put("capabilities", JSONArray(message.capabilities.sorted()))
                 .putOptional("activeModelId", message.activeModelId)
                 .putOptional("availableMemoryMb", message.availableMemoryMb)
                 .putOptional("batteryPercent", message.batteryPercent)
