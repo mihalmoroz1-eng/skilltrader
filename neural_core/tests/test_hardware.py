@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+
 from unittest.mock import patch
 
 from neural_core.hardware import build_hardware_profile
@@ -39,14 +40,15 @@ class HardwareProfileTests(unittest.TestCase):
         self.assertEqual(profile.layers, 2)
 
     def test_unknown_memory_keeps_safe_defaults(self) -> None:
-        profile = build_hardware_profile(logical_cpus=4, memory_mb=None)
+        with patch("neural_core.hardware.detect_memory_mb", return_value=None):
+            profile = build_hardware_profile(logical_cpus=4)
         self.assertFalse(profile.memory_detected)
         self.assertEqual(profile.context_length, 256)
         self.assertEqual(profile.training_threads, 3)
 
     def test_invalid_cpu_count_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            build_hardware_profile(logical_cpus=0, memory_mb=None)
+            build_hardware_profile(logical_cpus=0, memory_mb=(16 * 1024, 8 * 1024))
 
 
 if __name__ == "__main__":
