@@ -351,20 +351,27 @@ class TaskStore:
         if isinstance(limit, bool) or not 1 <= limit <= 20:
             raise ValueError("memory limit must be between 1 and 20")
         now = int(time.time() * 1000)
-        # Deliberately simple lexical retrieval; unapproved memories are never surfaced.
+        # Python casefold provides Unicode-aware matching, including Cyrillic.
         terms = [term for term in query.casefold().split() if len(term) >= 2][:8]
         if not terms:
             return []
-        clauses = " OR ".join("instr(lower(content), ?) > 0" for _ in terms)
         with self._lock:
             rows = self._connection.execute(
-                f"""SELECT id, content, source_type, source_digest, created_at
+                """SELECT id, content, source_type, source_digest, created_at
                 FROM memories WHERE approved = 1 AND archived_at IS NULL
-                AND (expires_at IS NULL OR expires_at > ?) AND ({clauses})
-                ORDER BY created_at DESC LIMIT ?""",
-                (now, *terms, limit),
+                AND (expires_at IS NULL OR expires_at > ?)
+                ORDER BY created_at DESC LIMIT 2000""",
+                (now,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        ranked: list[tuple[int, int, dict[str, Any]]] = []
+        for row in rows:
+            item = dict(row)
+            content_folded = item["content"].casefold()
+            score = sum(content_folded.count(term) for term in terms)
+            if score:
+                ranked.append((score, item["created_at"], item))
+        ranked.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+        return [entry[2] for entry in ranked[:limit]]
 
     def _append_event_locked(self, task_id: str, event_type: str, payload: dict[str, Any], now: int) -> None:
         self._connection.execute(
