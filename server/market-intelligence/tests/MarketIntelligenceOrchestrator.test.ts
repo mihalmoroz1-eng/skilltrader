@@ -179,6 +179,35 @@ describe("trust-gated market intelligence orchestrator", () => {
     }
   });
 
+  it("injects only owner-approved scoped memory as untrusted context for each agent", async () => {
+    const now = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const memoryProvider = vi.fn(async (_owner: string, agentId: string) => [{
+      id: `memory-${agentId}`,
+      memoryType: "preference" as const,
+      content: `Owner context for ${agentId}`,
+      sourceDigest: "a".repeat(64),
+      confidenceBps: 10_000,
+      createdAt: now,
+      expiresAt: null,
+    }]);
+    const call = fakeModelCall();
+    const orchestrator = new MarketIntelligenceOrchestrator(
+      call, () => now, () => "memory-run", async () => [], memoryProvider,
+    );
+
+    const output = await orchestrator.analyze(createProcessed(now), { ownerOpenId: "owner-123" });
+
+    expect(output.status).toBe("reviewable");
+    expect(memoryProvider).toHaveBeenCalledTimes(4);
+    expect(memoryProvider).toHaveBeenCalledWith("owner-123", "market", expect.any(String), 6);
+    const marketPrompt = String(call.mock.calls.find(([params]) =>
+      String(params.messages[0]?.content).includes("Market Agent"),
+    )?.[0].messages[1]?.content);
+    expect(marketPrompt).toContain("Owner context for market");
+    expect(marketPrompt).toContain("OWNER MEMORY");
+    expect(String(call.mock.calls[0][0].messages[0]?.content)).toContain("недоверенный справочный контекст");
+  });
+
   it("runs the Critic on Qwen and strips Qwen reasoning before validating the verdict", async () => {
     const now = Date.UTC(2026, 10, 29, 12, 0, 0);
     const baseCall = fakeModelCall();
