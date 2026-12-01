@@ -18,7 +18,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements-neural-core.txt
 ```
 
-## 1. Prepare a corpus
+## Hardware profile\n\nInspect the machine and print a conservative local-training profile before starting a run:\n\n```powershell\npython -m neural_core.hardware\n```\n\nOn Windows, physical and currently available RAM are detected through the operating system. The profile reserves CPU capacity for the desktop, keeps batch size at 1, and reduces model width/context when memory is constrained. It is advisory; it does not silently change an existing checkpoint configuration. For the TECNO MEGABOOK T1 class of hardware (Core i5-1155G7, 16 GiB RAM, integrated Iris Xe), start with CPU training, 2–4 threads, batch size 1 and context 256. Integrated graphics shares system RAM and is not treated as dedicated VRAM.\n\n## 1. Prepare a corpus
 
 Create a UTF-8 text file with licensed, permitted training material. Do not include passwords, personal data, API keys, exchange credentials, private messages, or confidential account/trading records.
 
