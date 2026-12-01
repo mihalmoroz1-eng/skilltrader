@@ -51,6 +51,14 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
 
+      - name: Set up Python for neural-core tests
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Test SkillTrade neural-core tokenizer
+        run: python -m unittest discover -s neural_core/tests -v
+
       - name: Validate administrator credential generator syntax
         run: node --check scripts/generate-admin-credentials.mjs
 
