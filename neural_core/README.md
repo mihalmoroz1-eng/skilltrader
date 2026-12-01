@@ -1,35 +1,69 @@
-# SkillTrade Neural Core — tokenizer prototype
+# SkillTrade Neural Core
 
-This directory contains the first independent building block for the experimental, locally trained SkillTrade model: a deterministic byte-level BPE tokenizer.
+Experimental, locally trainable decoder-only Transformer. This is the foundation for SkillTrade's own model runtime; it is not yet a GPT-class assistant and is not connected to trading execution.
 
-## Requirements
+## Supported environment
 
 - Python 3.12+
-- Python standard library only; no external package or paid API
+- CPU-only PyTorch from the official CPU wheel index
+- No paid API, cloud inference, CUDA, or exchange credentials required
+- Designed to start on a PC with 8 GiB RAM using the small default configuration
 
-## Train
+Install the optional training runtime:
 
-Prepare a UTF-8 text corpus, one or more lines, then run from the repository root:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements-neural-core.txt
+```
+
+## 1. Prepare a corpus
+
+Create a UTF-8 text file with licensed, permitted training material. Do not include passwords, personal data, API keys, exchange credentials, private messages, or confidential account/trading records.
+
+The initial tokenizer trainer reads at most 64 MiB:
 
 ```powershell
 python -m neural_core.train_tokenizer --input .\data\corpus.txt --output .\artifacts\skilltrade-tokenizer.json --vocab-size 8192 --min-frequency 2
 ```
 
-The trainer reads at most 64 MiB, writes a versioned JSON merge table, and does not download data or model weights.
+## 2. Train the model
 
-## Test
+```powershell
+python -m neural_core.train --corpus .\data\corpus.txt --tokenizer .\artifacts\skilltrade-tokenizer.json --output .\artifacts\skilltrade-neural-core.pt --steps 1000 --batch-size 1 --threads 2
+```
+
+Defaults are deliberately conservative: 4 Transformer blocks, 4 attention heads, 128-dimensional embeddings, context 256, batch size 1 and CPU execution. Reduce context or dimensions if the machine approaches its memory limit. Training starts from random weights; it does not inherit knowledge from GPT, Claude, or any other model.
+
+The trainer clips gradients, checks for non-finite loss, and writes atomic checkpoints every 100 steps. Resume from the last checkpoint with the same model configuration and tokenizer:
+
+```powershell
+python -m neural_core.train --corpus .\data\corpus.txt --tokenizer .\artifacts\skilltrade-tokenizer.json --output .\artifacts\skilltrade-neural-core.pt --steps 1000 --batch-size 1 --threads 2 --resume
+```
+
+## 3. Run tests
 
 ```powershell
 python -m unittest discover -s neural_core/tests -v
 ```
 
-## Scope and limitations
+The GitHub CI workflow installs CPU-only PyTorch and runs tokenizer, configuration and Transformer tests on Python 3.12.
 
-- IDs 0–255 represent raw UTF-8 bytes; learned merge tokens follow them.
-- Training is deterministic for the same ordered corpus and settings.
-- The tokenizer round-trips valid UTF-8 text and supports non-English text.
-- This is an educational tokenizer prototype, not a GPT model and not yet integrated with the existing Ollama/Android runtimes.
-- The initial trainer uses a straightforward in-memory pair-counting algorithm. It is intended for small curated corpora, not web-scale training.
-- Do not place secrets, personal account data, exchange credentials, or private trading records in the corpus.
+## Current capabilities and boundaries
 
-Next implementation stage: a resumable CPU-first Transformer training engine with checkpoint validation, bounded memory use, deterministic seeds, and tests. The training engine must remain separate from inference and from all trading execution paths.
+- Deterministic byte-level BPE tokenizer with versioned JSON serialization.
+- Decoder-only Transformer with causal self-attention, tied input/output embeddings and autoregressive top-k sampling.
+- AdamW optimization, gradient clipping, CPU thread control and atomic resumable checkpoints.
+- Tests cover tensor shapes, generation length and prevention of future-token leakage.
+- The model is an experimental small language model. Useful language ability requires a substantial, clean, legally usable corpus and many training steps; a successful build does not imply useful intelligence.
+- No autonomous agent orchestration, Android runtime, voice, device bridge, retrieval memory, or trading execution is included in this module yet.
+- The initial trainer uses random windows from one text corpus and is a prototype. It does not yet provide a held-out validation set, learning-rate scheduler, tokenizer fingerprinting, or dataset deduplication. These are required before serious training runs.
+- Never enable LIVE trading through this model. Trading signals must be independently validated and remain subject to explicit owner approval and risk controls.
+
+## Next engineering gates
+
+1. Add held-out validation, dataset integrity checks and reproducible training manifests.
+2. Add tokenizer fingerprint checks and checkpoint compatibility tests.
+3. Benchmark peak RAM, tokens/second and checkpoint recovery on the actual Windows PC.
+4. Only then design the independent Android inference runtime and authenticated PC/mobile bridge.
