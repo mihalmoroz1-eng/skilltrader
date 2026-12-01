@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { InferenceQueueFullError, InferenceTaskQueue } from "./InferenceTaskQueue";
 import { z } from "zod";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
@@ -234,7 +235,7 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
     throw new Error("Ollama model name is invalid.");
   }
 
-  let modelBusy = false;
+  const inferenceQueue = new InferenceTaskQueue(3, now);
 
   const server = createServer(async (request, response) => {
     if (request.method === "GET" && request.url === "/health") {
@@ -264,17 +265,12 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
       return;
     }
 
-    let ownsModelSlot = false;
     const callerController = new AbortController();
     request.once("aborted", () => callerController.abort());
     response.once("close", () => {
       if (!response.writableEnded) callerController.abort();
     });
     try {
-      if (modelBusy) {
-        writeJson(response, 429, { error: "local_model_busy" });
-        return;
-      }
       const body = await readBoundedBody(request);
       let input: unknown;
       try {
@@ -299,22 +295,20 @@ export function createWorkerServer(options: WorkerServerOptions): Server {
         throw new WorkerRequestError(400, "input_digest_mismatch");
       }
 
-      if (modelBusy) {
-        writeJson(response, 429, { error: "local_model_busy" });
-        return;
-      }
-      modelBusy = true;
-      ownsModelSlot = true;
-      const result = await executeLocalModel(workerRequest, options.model, fetchImpl, now, callerController.signal);
+      const result = await inferenceQueue.run(
+        () => executeLocalModel(workerRequest, options.model, fetchImpl, now, callerController.signal),
+        workerRequest.deadlineAt,
+        callerController.signal,
+      );
       writeJson(response, 200, result);
     } catch (error) {
-      if (error instanceof WorkerRequestError) {
+      if (error instanceof InferenceQueueFullError) {
+        writeJson(response, 429, { error: "local_model_queue_full" });
+      } else if (error instanceof WorkerRequestError) {
         writeJson(response, error.status, { error: error.code });
       } else {
         writeJson(response, 500, { error: "worker_internal_error" });
       }
-    } finally {
-      if (ownsModelSlot) modelBusy = false;
     }
   });
 
