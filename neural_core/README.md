@@ -83,7 +83,9 @@ The GitHub CI workflow installs CPU-only PyTorch and runs the Neural Core unit t
 - Tests cover tokenizer round trips, tensor shapes, generation length, prevention of future-token leakage, checkpoint integrity and inference loading.
 - This is an experimental small language model. Useful language ability requires a substantial, clean, legally usable corpus and many training steps; a successful build does not imply useful intelligence.
 - A first local orchestration slice exists in `neural_core/runtime.py`: SQLite task persistence, crash recovery, policy gating, bounded worker runtime, BULL/BEAR→CRITIC orchestration, and owner-approved lexical memory.
-- A real local Ollama adapter exists in `neural_core/ollama_provider.py`, including a single-model Supervisor factory. See `docs/NEURAL_CORE_RUNTIME.md` for Windows setup.
+- A real local Ollama adapter exists in `neural_core/ollama_provider.py`.
+- Role-based local model routing with deterministic fallback and health counters exists in `neural_core/model_router.py`.
+- Bounded retrieval-augmented agent context over owner-approved SQLite memories exists in `neural_core/rag.py`; retrieved content is always treated as untrusted data. See `docs/NEURAL_CORE_ROUTER_RAG.md`.
 - The initial trainer uses random windows from one text corpus and is still a prototype. It has a held-out validation tail and input fingerprints, but does not yet provide dataset deduplication, a learning-rate scheduler, or a robust large-corpus streaming pipeline. These are required before serious training runs.
 - Never enable LIVE trading through this model. Trading signals must be independently validated and remain subject to explicit owner approval and risk controls.
 
@@ -91,5 +93,6 @@ The GitHub CI workflow installs CPU-only PyTorch and runs the Neural Core unit t
 
 1. Benchmark peak RAM, tokens/second and checkpoint recovery on the actual Windows PC.
 2. Add corpus deduplication, streaming data loading and a reproducible training manifest.
-3. Build the task-queue agent orchestrator with strict model-call and memory budgets.
-4. Only then integrate the independent Android inference runtime and authenticated PC/mobile bridge.
+3. Add licensed document ingestion, deduplication, chunk provenance and optional local embeddings after measuring memory use.
+4. Benchmark model latency, fallback behavior and peak RAM on the actual Windows PC.
+5. Integrate the independent Android inference runtime and authenticated PC/mobile bridge.
