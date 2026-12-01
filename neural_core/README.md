@@ -36,7 +36,7 @@ python -m neural_core.train --corpus .\data\corpus.txt --tokenizer .\artifacts\s
 
 Defaults are deliberately conservative: 4 Transformer blocks, 4 attention heads, 128-dimensional embeddings, context 256, batch size 1 and CPU execution. Reduce context or dimensions if the machine approaches its memory limit. Training starts from random weights; it does not inherit knowledge from GPT, Claude, or any other model.
 
-The trainer clips gradients, checks for non-finite loss, and writes atomic checkpoints every 100 steps. Resume from the last checkpoint with the same model configuration and tokenizer:
+The trainer holds out a deterministic tail segment for validation, reports validation loss, clips gradients, checks for non-finite loss, and writes atomic checkpoints every 100 steps. Each checkpoint stores SHA-256 fingerprints of the corpus and tokenizer; resume is refused if either changes. Resume from the last checkpoint with the same model configuration and inputs:
 
 ```powershell
 python -m neural_core.train --corpus .\data\corpus.txt --tokenizer .\artifacts\skilltrade-tokenizer.json --output .\artifacts\skilltrade-neural-core.pt --steps 1000 --batch-size 1 --threads 2 --resume
@@ -58,7 +58,7 @@ The GitHub CI workflow installs CPU-only PyTorch and runs tokenizer, configurati
 - Tests cover tensor shapes, generation length and prevention of future-token leakage.
 - The model is an experimental small language model. Useful language ability requires a substantial, clean, legally usable corpus and many training steps; a successful build does not imply useful intelligence.
 - No autonomous agent orchestration, Android runtime, voice, device bridge, retrieval memory, or trading execution is included in this module yet.
-- The initial trainer uses random windows from one text corpus and is a prototype. It does not yet provide a held-out validation set, learning-rate scheduler, tokenizer fingerprinting, or dataset deduplication. These are required before serious training runs.
+- The initial trainer uses random windows from one text corpus and is still a prototype. It has a held-out validation tail and input fingerprints, but does not yet provide dataset deduplication, a learning-rate scheduler, or a robust large-corpus streaming pipeline. These are required before serious training runs.
 - Never enable LIVE trading through this model. Trading signals must be independently validated and remain subject to explicit owner approval and risk controls.
 
 ## Next engineering gates
