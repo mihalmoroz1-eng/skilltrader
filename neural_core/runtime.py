@@ -317,6 +317,23 @@ class TaskStore:
             )
         return memory_id
 
+    def approve_memory(self, memory_id: str) -> bool:
+        with self._lock:
+            cursor = self._connection.execute(
+                "UPDATE memories SET approved = 1 WHERE id = ? AND archived_at IS NULL",
+                (memory_id,),
+            )
+            return cursor.rowcount == 1
+
+    def archive_memory(self, memory_id: str) -> bool:
+        now = int(time.time() * 1000)
+        with self._lock:
+            cursor = self._connection.execute(
+                "UPDATE memories SET archived_at = ? WHERE id = ? AND archived_at IS NULL",
+                (now, memory_id),
+            )
+            return cursor.rowcount == 1
+
     def search_memories(self, query: str, *, limit: int = 8) -> list[dict[str, Any]]:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
             raise ValueError("memory query must contain 1..120 characters")
@@ -430,8 +447,8 @@ class TaskEngine:
         if task.status != TaskStatus.QUEUED:
             raise RuntimeError("task_not_queued")
         self._store.transition(task_id, TaskStatus.QUEUED, TaskStatus.RUNNING)
-        self._store.increment_attempt(task_id)
         try:
+            self._store.increment_attempt(task_id)
             result = await self._supervisor.deliberate(task.objective, evidence)
             return self._store.transition(task_id, TaskStatus.RUNNING, TaskStatus.COMPLETED, result=result)
         except asyncio.CancelledError:
@@ -456,6 +473,12 @@ class MemoryEngine:
 
     def save_owner_note(self, content: str) -> str:
         return self._store.add_memory(content, source_type="owner_note", approved=True)
+
+    def approve(self, memory_id: str) -> bool:
+        return self._store.approve_memory(memory_id)
+
+    def archive(self, memory_id: str) -> bool:
+        return self._store.archive_memory(memory_id)
 
     def retrieve(self, query: str, *, limit: int = 8) -> list[dict[str, Any]]:
         return self._store.search_memories(query, limit=limit)
