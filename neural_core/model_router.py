@@ -205,3 +205,34 @@ def build_routed_supervisor(
     )
     workers = [RoutedAgentWorker(role, router) for role in ("bull", "bear", "critic")]
     return Supervisor(AgentRuntime(workers, max_concurrency=1, timeout_seconds=timeout_seconds))
+
+
+
+def build_routed_rag_supervisor(
+    memory,
+    *,
+    primary_model: str,
+    fallback_model: str | None = None,
+    base_url: str = "http://127.0.0.1:11434",
+    context_length: int = 2_048,
+    output_tokens: int = 512,
+    timeout_seconds: float = 120,
+) -> Supervisor:
+    """Build one shared local model router with approved-memory retrieval for all agents."""
+    from .rag import build_rag_supervisor
+
+    router = build_local_router(
+        primary_model=primary_model,
+        fallback_model=fallback_model,
+        base_url=base_url,
+        context_length=context_length,
+        output_tokens=output_tokens,
+        timeout_seconds=timeout_seconds,
+    )
+    workers = [RoutedAgentWorker(role, router) for role in ("bull", "bear", "critic")]
+    return build_rag_supervisor(
+        workers,
+        memory,
+        max_concurrency=1,
+        timeout_seconds=timeout_seconds,
+    )
