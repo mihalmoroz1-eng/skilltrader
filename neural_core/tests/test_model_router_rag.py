@@ -116,6 +116,16 @@ class RAGAgentWorkerTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNotNone(supervisor)
 
+    async def test_long_objective_is_bounded_for_memory_search(self) -> None:
+        store = TaskStore(":memory:")
+        self.addCleanup(store.close)
+        memory = MemoryEngine(store)
+        memory.save_owner_note("The project uses offline-first architecture.")
+        worker = FakeWorker("bear")
+        await RAGAgentWorker(worker, memory).run("architecture " + "details " * 300, {})
+        self.assertEqual(worker.context["retrieved_memory"]["items"][0]["content"],
+                         "The project uses offline-first architecture.")
+
 
 if __name__ == "__main__":
     unittest.main()
