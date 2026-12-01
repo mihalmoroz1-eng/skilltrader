@@ -1204,6 +1204,7 @@ export const appRouter = router({
           const processed = processMarketData(snapshot);
           const analysis = await marketIntelligenceOrchestrator.analyze(processed, {
             includeBullBearDebate: input.includeBullBearDebate,
+            ownerOpenId: ctx.user.openId,
           });
           let agentMissionLogStored = false;
           try {
