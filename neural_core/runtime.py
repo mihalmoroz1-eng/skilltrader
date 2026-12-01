@@ -87,6 +87,15 @@ class PolicyEngine:
         "device.pair",
         "task.expensive_compute",
     })
+    ALLOWED_ACTIONS = frozenset({
+        "task.create",
+        "market_data.read",
+        "research.read",
+        "memory.read",
+        "memory.propose",
+        "local_model.infer",
+        "filesystem.read",
+    })
 
     def evaluate(self, action: str, granted_capabilities: frozenset[str] = frozenset()) -> PolicyResult:
         if not isinstance(action, str) or not action.strip():
@@ -95,6 +104,8 @@ class PolicyEngine:
             return PolicyResult(PolicyDecision.DENY, "action_forbidden_by_product_policy")
         if action in self.APPROVAL_ACTIONS:
             return PolicyResult(PolicyDecision.REQUIRE_APPROVAL, "owner_approval_required")
+        if action not in self.ALLOWED_ACTIONS:
+            return PolicyResult(PolicyDecision.DENY, "action_not_in_safe_allowlist")
         if action not in granted_capabilities:
             return PolicyResult(PolicyDecision.DENY, "capability_not_granted")
         return PolicyResult(PolicyDecision.ALLOW, "explicit_capability_granted")
