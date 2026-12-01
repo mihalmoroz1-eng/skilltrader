@@ -701,7 +701,7 @@ export const appRouter = router({
         }
 
         try {
-          return await strategyFactoryAgent.propose(input);
+          return await strategyFactoryAgent.propose(input, { ownerOpenId: ctx.user.openId });
         } catch (error) {
           if (error instanceof StrategyFactoryAgentOutputError) {
             throw new TRPCError({
@@ -740,7 +740,7 @@ export const appRouter = router({
           const snapshot = await marketDataService.getCandles(input.symbol, input.interval, input.limit);
           const processed = processMarketData(snapshot);
           const futures = await futuresLiquidityService.analyze(input.symbol, 100);
-          return await researchAgent.analyze(processed, futures);
+          return await researchAgent.analyze(processed, futures, { ownerOpenId: ctx.user.openId });
         } catch (error) {
           if (error instanceof ResearchAgentTrustGateError || error instanceof MarketIntelligenceTrustGateError) {
             throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Источники данных не прошли проверку свежести или качества. Исследование остановлено." });
