@@ -51,7 +51,40 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Workers above are deterministic examples of the interface, not language models. Connect Ollama / llama.cpp through explicit adapters in a later stage. On the 16 GB PC profile, keep local generation concurrency at one; the BULL/BEAR orchestration remains logically independent and CRITIC runs after both reports.
+The deterministic workers above are interface examples. A real local Ollama adapter is now available in `neural_core/ollama_provider.py`. It uses only Python's standard library, restricts the endpoint to loopback, disables streaming, bounds request/response sizes and treats model output as untrusted analysis.
+
+### Connect a real local model (Windows)
+
+1. Install Ollama from [ollama.com](https://ollama.com/) and keep its local service running.
+2. In PowerShell, download a compact model:
+
+```powershell
+ollama pull qwen2.5:3b
+ollama list
+```
+
+3. Run the provider pipeline from the project root:
+
+```python
+import asyncio
+from neural_core.ollama_provider import build_ollama_supervisor
+
+async def main() -> None:
+    supervisor = build_ollama_supervisor(
+        "qwen2.5:3b",
+        context_length=2048,
+        output_tokens=512,
+    )
+    result = await supervisor.deliberate(
+        "Review the proposed application architecture",
+        {"constraints": ["offline-first", "16 GB RAM", "open-source dependencies"]},
+    )
+    print(result["reports"]["critic"]["summary"])
+
+asyncio.run(main())
+```
+
+On the 16 GB Intel Iris Xe PC profile, begin with one active generation, a 2,048-token context and a compact 3B-class quantized model. The Ollama service owns model loading; BULL and BEAR are independent calls and CRITIC runs after both. This is intentionally sequential at the inference layer to avoid two model generations competing for system RAM. Reduce context/output if memory pressure appears.
 
 ## Tests
 
@@ -69,4 +102,6 @@ The existing CI workflow already runs this unittest discovery command on Python 
 - Agent memory is not trusted by default. Owner approval is required before retrieval.
 - SQLite is local to one device. This module does not implement cross-device synchronization or Android Room persistence.
 - The outbox schema is created with task submission; a dedicated delivery/acknowledgement worker is a subsequent implementation step.
+- The Ollama adapter requires Ollama and a model installed locally; it does not download models automatically.
+- The adapter intentionally accepts only loopback HTTP endpoints; remote Ollama servers and cloud providers are not enabled.
 - This module does not provide a pretrained GPT-class model. The in-house Transformer remains an experimental training project.
