@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  createAdminAccountLoginLimiter,
+  createScopedAdminLoginAttemptLimiter,
   type AdminLoginAttemptStore,
 } from "./adminLoginAttempts";
 
@@ -23,35 +23,48 @@ function createSharedTestStore(): AdminLoginAttemptStore {
   };
 }
 
-describe("shared administrator account login limiter", () => {
-  it("shares one attempt budget across independent application instances", async () => {
-    let now = 1_000;
-    const sharedStore = createSharedTestStore();
-    const instanceA = createAdminAccountLoginLimiter(sharedStore, {
-      maxAttempts: 3,
-      windowMs: 60_000,
-      now: () => now,
+describe("scoped administrator login throttling", () => {
+  it("isolates network-source buckets and hashes identifiers before persistence", async () => {
+    const entries = new Map<string, Entry>();
+    const store = createSharedTestStore();
+    const sourceA = createScopedAdminLoginAttemptLimiter(store, "admin-login-source", "203.0.113.10", {
+      maxAttempts: 2,
+      now: () => 1_000,
     });
-    const instanceB = createAdminAccountLoginLimiter(sharedStore, {
-      maxAttempts: 3,
-      windowMs: 60_000,
-      now: () => now,
+    const sourceB = createScopedAdminLoginAttemptLimiter(store, "admin-login-source", "203.0.113.11", {
+      maxAttempts: 2,
+      now: () => 1_000,
     });
 
-    await expect(instanceA.consume()).resolves.toBe(true);
-    await expect(instanceB.consume()).resolves.toBe(true);
-    await expect(instanceA.consume()).resolves.toBe(true);
-    await expect(instanceB.consume()).resolves.toBe(false);
-    await expect(instanceA.consume()).resolves.toBe(false);
+    await expect(sourceA.consume()).resolves.toBe(true);
+    await expect(sourceA.consume()).resolves.toBe(true);
+    await expect(sourceA.consume()).resolves.toBe(false);
+    await expect(sourceB.consume()).resolves.toBe(true);
+
+    // The in-memory store only receives fixed-length digests, never raw IPs.
+    const recordingStore: AdminLoginAttemptStore = {
+      async consume(key) {
+        entries.set(key, { count: 1, expiresAt: 10_000 });
+        return true;
+      },
+      async reset(key) {
+        entries.delete(key);
+      },
+    };
+    await createScopedAdminLoginAttemptLimiter(
+      recordingStore, "admin-login-source", "203.0.113.10", { maxAttempts: 1 },
+    ).consume();
+    expect([...entries.keys()]).toHaveLength(1);
+    expect([...entries.keys()][0]).toMatch(/^[a-f0-9]{64}$/u);
+    expect([...entries.keys()][0]).not.toContain("203.0.113");
   });
 
   it("starts a fresh window after expiry", async () => {
     let now = 1_000;
-    const limiter = createAdminAccountLoginLimiter(createSharedTestStore(), {
-      maxAttempts: 1,
-      windowMs: 100,
-      now: () => now,
-    });
+    const limiter = createScopedAdminLoginAttemptLimiter(
+      createSharedTestStore(), "admin-login-source", "198.51.100.5",
+      { maxAttempts: 1, windowMs: 100, now: () => now },
+    );
 
     await expect(limiter.consume()).resolves.toBe(true);
     await expect(limiter.consume()).resolves.toBe(false);
@@ -59,60 +72,57 @@ describe("shared administrator account login limiter", () => {
     await expect(limiter.consume()).resolves.toBe(true);
   });
 
-  it("clears the shared account bucket after successful authentication", async () => {
-    const limiter = createAdminAccountLoginLimiter(createSharedTestStore(), {
+  it("resets only the matching source bucket", async () => {
+    const store = createSharedTestStore();
+    const sourceA = createScopedAdminLoginAttemptLimiter(store, "admin-login-source", "198.51.100.7", {
+      maxAttempts: 1,
+    });
+    const sourceB = createScopedAdminLoginAttemptLimiter(store, "admin-login-source", "198.51.100.8", {
       maxAttempts: 1,
     });
 
-    await expect(limiter.consume()).resolves.toBe(true);
-    await expect(limiter.consume()).resolves.toBe(false);
-    await limiter.reset();
-    await expect(limiter.consume()).resolves.toBe(true);
+    await sourceA.consume();
+    await sourceB.consume();
+    await sourceA.reset();
+    await expect(sourceA.consume()).resolves.toBe(true);
+    await expect(sourceB.consume()).resolves.toBe(false);
   });
 
-  it("propagates store failures so the login route can fail closed", async () => {
+  it("isolates MFA attempts by opaque challenge identifier", async () => {
+    const store = createSharedTestStore();
+    const challengeA = createScopedAdminLoginAttemptLimiter(store, "admin-mfa-challenge", "challenge-a", {
+      maxAttempts: 2,
+    });
+    const challengeB = createScopedAdminLoginAttemptLimiter(store, "admin-mfa-challenge", "challenge-b", {
+      maxAttempts: 2,
+    });
+
+    await expect(challengeA.consume()).resolves.toBe(true);
+    await expect(challengeA.consume()).resolves.toBe(true);
+    await expect(challengeA.consume()).resolves.toBe(false);
+    await expect(challengeB.consume()).resolves.toBe(true);
+  });
+
+  it("propagates store failures so the route can fail closed", async () => {
     const unavailableStore: AdminLoginAttemptStore = {
       async consume() { throw new Error("database unavailable"); },
       async reset() { throw new Error("database unavailable"); },
     };
-    const limiter = createAdminAccountLoginLimiter(unavailableStore);
+    const limiter = createScopedAdminLoginAttemptLimiter(
+      unavailableStore, "admin-login-source", "192.0.2.1", { maxAttempts: 1 },
+    );
 
     await expect(limiter.consume()).rejects.toThrow("database unavailable");
     await expect(limiter.reset()).rejects.toThrow("database unavailable");
   });
-  it("isolates MFA verification attempts from the password-login bucket", async () => {
-    let now = 5_000;
-    const sharedStore = createSharedTestStore();
-    const accountLimiter = createAdminAccountLoginLimiter(sharedStore, {
-      maxAttempts: 2,
-      now: () => now,
-    });
-    const mfaLimiter = createAdminAccountLoginLimiter(sharedStore, {
-      bucketKey: "administrator-mfa",
-      maxAttempts: 2,
-      now: () => now,
-    });
 
-    await expect(accountLimiter.consume()).resolves.toBe(true);
-    await expect(accountLimiter.consume()).resolves.toBe(true);
-    await expect(accountLimiter.consume()).resolves.toBe(false);
-
-    await expect(mfaLimiter.consume()).resolves.toBe(true);
-    await expect(mfaLimiter.consume()).resolves.toBe(true);
-    await expect(mfaLimiter.consume()).resolves.toBe(false);
-
-    await mfaLimiter.reset();
-    await expect(mfaLimiter.consume()).resolves.toBe(true);
-    await expect(accountLimiter.consume()).resolves.toBe(false);
-  });
-
-  it("rejects invalid bucket identifiers before touching the store", () => {
-    expect(() => createAdminAccountLoginLimiter(createSharedTestStore(), {
-      bucketKey: "administrator:mfa",
+  it("rejects invalid limiter configuration", () => {
+    const store = createSharedTestStore();
+    expect(() => createScopedAdminLoginAttemptLimiter(store, "Invalid Scope", "source", {
+      maxAttempts: 1,
     })).toThrow("Invalid administrator attempt limiter configuration");
-    expect(() => createAdminAccountLoginLimiter(createSharedTestStore(), {
-      bucketKey: "x".repeat(65),
+    expect(() => createScopedAdminLoginAttemptLimiter(store, "scope", " ", {
+      maxAttempts: 1,
     })).toThrow("Invalid administrator attempt limiter configuration");
   });
-
 });

@@ -43,12 +43,14 @@ python -m neural_core.train_tokenizer --input .\\data\\corpus.txt --output .\\ar
 ## 2. Train the model
 
 ```powershell
-python -m neural_core.train --corpus .\\data\\corpus.txt --tokenizer .\\artifacts\\skilltrade-tokenizer.json --output .\\artifacts\\skilltrade-neural-core.pt --steps 1000 --batch-size 1 --threads 2
+python -m neural_core.train --corpus .\\data\\corpus.txt --tokenizer .\\artifacts\\skilltrade-tokenizer.json --output .\\artifacts\\skilltrade-neural-core.pt --steps 1000 --batch-size 1 --gradient-accumulation-steps 8 --threads 2
 ```
 
 Defaults are deliberately conservative: 4 Transformer blocks, 4 attention heads, 128-dimensional embeddings, context 256, batch size 1 and CPU execution. Reduce context or dimensions if the machine approaches its memory limit. Training starts from random weights; it does not inherit knowledge from GPT, Claude, or any other model.
 
-The trainer holds out a deterministic tail segment for validation, reports validation loss, clips gradients, checks for non-finite loss, and writes atomic checkpoints every 100 steps. Each checkpoint stores SHA-256 fingerprints of the corpus and tokenizer; resume is refused if either changes.
+The trainer holds out a deterministic tail segment for validation, reports validation loss, accumulates gradients across 8 micro-batches by default (effective batch size 8 with micro-batch size 1), clips gradients, checks for non-finite loss and gradient norms, and writes atomic checkpoints every 100 optimizer updates. Gradient accumulation increases the effective batch size without retaining multiple forward graphs in memory; it does not make training faster.
+
+Each run writes an atomic `.manifest.json` sidecar next to the checkpoint. It records SHA-256 fingerprints of the corpus and tokenizer, model configuration, seed, optimizer learning rate, micro/effective batch sizes, CPU thread count, validation split, PyTorch version and compute device. Resume requires an exact manifest match as well as matching checkpoint fingerprints; changing the input data, model or training settings requires a new run instead of silently continuing incompatible weights. The manifest is a reproducibility record, not a guarantee of bit-for-bit determinism across hardware or PyTorch builds.
 
 Resume from the last checkpoint with the same model configuration and inputs:
 
