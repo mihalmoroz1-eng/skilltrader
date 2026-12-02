@@ -101,8 +101,8 @@ export function validateDevelopmentWritePath(
   }
   if (
     candidatePath.startsWith("/") ||
-    candidatePath.startsWith("\\\\") ||
-    candidatePath.includes("\\\\") ||
+    candidatePath.startsWith("\\") ||
+    candidatePath.includes("\\") ||
     /^[A-Za-z]:/u.test(candidatePath) ||
     /[\u0000-\u001f\u007f]/u.test(candidatePath)
   ) {
@@ -120,7 +120,7 @@ export function validateDevelopmentWritePath(
 
   const normalized = segments.join("/");
   const isApproved = approvedPaths.some(scope => {
-    if (typeof scope !== "string" || scope.length === 0 || scope.startsWith("/") || scope.includes("\\\\")) {
+    if (typeof scope !== "string" || scope.length === 0 || scope.startsWith("/") || scope.includes("\\")) {
       return false;
     }
     const scopeSegments = scope.replace(/\/$/u, "").split("/");
