@@ -19,6 +19,14 @@ class SecurityCoreTests(unittest.TestCase):
             (root / "app.py").write_text('API_KEY = "your-key-placeholder"\n', encoding="utf-8")
             self.assertNotIn("ST-03", {item.rule_id for item in scan(root)})
 
+    def test_ignores_common_placeholder_secret_values(self) -> None:
+        placeholders = ("your-key-placeholder", "change-me-now-123456", "example-token-value", "test-secret-value")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, value in enumerate(placeholders):
+                (root / f"app_{index}.py").write_text(f'API_KEY = "{value}"\\n', encoding="utf-8")
+            self.assertNotIn("ST-03", {item.rule_id for item in scan(root)})
+
     def test_detects_payment_and_xss_patterns(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
