@@ -1,0 +1,4 @@
+# Exact historical fingerprints for synthetic scanner test fixtures in commit c92d41e39bacea7c1f6bfc9e5e5951a959d2e10c.
+# The fixtures are not production credentials; their source patterns were replaced in a later commit.
+c92d41e39bacea7c1f6bfc9e5e5951a959d2e10c:tests/test_security_core.py:stripe-access-token:13
+c92d41e39bacea7c1f6bfc9e5e5951a959d2e10c:tests/test_security_core.py:stripe-access-token:35

@@ -196,7 +196,7 @@ export class DrizzlePaperExecutionStore {
         if (!expired && !superseded) continue;
 
         const nextStatus = expired ? "expired" as const : "superseded" as const;
-        await tx.update(paperSignalReviews).set({ status: nextStatus }).where(eq(paperSignalReviews.id, row.id));
+        await tx.update(paperSignalReviews).set({ status: nextStatus }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, scan.userOpenId)));
         await tx.insert(paperEvents).values({
           userOpenId: scan.userOpenId,
           eventType: expired ? "signal_expired" : "signal_superseded",
@@ -264,7 +264,7 @@ export class DrizzlePaperExecutionStore {
       const expiresAt = row.expiresAtMs;
       if (!Number.isSafeInteger(createdAt) || createdAt < 0 ||
           !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt) {
-        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
         await tx.insert(paperEvents).values({
           userOpenId, eventType: "signal_expired", entityId: signalId,
           eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "invalid_stored_expiry" }),
@@ -276,7 +276,7 @@ export class DrizzlePaperExecutionStore {
         throw new PaperStateConflictError("Server clock precedes signal creation time");
       }
       if (now >= expiresAt) {
-        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
         await tx.insert(paperEvents).values({
           userOpenId, eventType: "signal_expired", entityId: signalId,
           eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "review_ttl_elapsed" }),
@@ -285,7 +285,7 @@ export class DrizzlePaperExecutionStore {
         return { expired: true as const };
       }
 
-      await tx.update(paperSignalReviews).set({ status }).where(eq(paperSignalReviews.id, row.id));
+      await tx.update(paperSignalReviews).set({ status }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
       await tx.insert(paperEvents).values({
         userOpenId, eventType: status === "accepted" ? "signal_accepted" : "signal_dismissed",
         entityId: signalId,
@@ -324,7 +324,7 @@ export class DrizzlePaperExecutionStore {
       if (!Number.isSafeInteger(createdAt) || createdAt < 0 ||
           !Number.isSafeInteger(expiresAt) || expiresAt <= createdAt ||
           now < createdAt || now >= expiresAt) {
-        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
         await tx.insert(paperEvents).values({
           userOpenId,
           eventType: "signal_expired",
@@ -340,7 +340,7 @@ export class DrizzlePaperExecutionStore {
         return false;
       }
 
-      await tx.update(paperSignalReviews).set({ status: "superseded" }).where(eq(paperSignalReviews.id, row.id));
+      await tx.update(paperSignalReviews).set({ status: "superseded" }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
       await tx.insert(paperEvents).values({
         userOpenId,
         eventType: "signal_superseded",
@@ -374,7 +374,7 @@ export class DrizzlePaperExecutionStore {
       if (Number.isSafeInteger(createdAt) && createdAt >= 0 &&
           Number.isSafeInteger(expiresAt) && expiresAt > createdAt &&
           (now < createdAt || now < expiresAt)) return;
-      await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+      await tx.update(paperSignalReviews).set({ status: "expired" }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
       await tx.insert(paperEvents).values({
         userOpenId, eventType: "signal_expired", entityId: signalId,
         eventPayload: JSON.stringify({
@@ -462,7 +462,9 @@ export class DrizzlePaperExecutionStore {
       await tx.update(paperAccounts).set({
         cashBalance: input.newCashBalance, realizedDailyLoss: input.newDailyLoss, dailyLossDate: input.dailyLossDate,
       }).where(eq(paperAccounts.userOpenId, input.userOpenId));
-      await tx.update(paperSignalReviews).set({ status: "consumed" }).where(eq(paperSignalReviews.id, signal.id));
+      await tx.update(paperSignalReviews).set({ status: "consumed" }).where(and(
+        eq(paperSignalReviews.id, signal.id), eq(paperSignalReviews.userOpenId, input.userOpenId),
+      ));
       await tx.insert(paperEvents).values({
         userOpenId: input.userOpenId,
         eventType: "signal_consumed",
@@ -537,13 +539,17 @@ export class DrizzlePaperExecutionStore {
         exitPrice: input.closedPosition.exitPrice!, grossPnl: input.closedPosition.grossPnl!,
         netPnl: input.closedPosition.netPnl!, feesPaid: input.closedPosition.feesPaid,
         exitReason: input.closedPosition.exitReason!,
-      }).where(eq(paperPositions.id, input.positionId));
+      }).where(and(
+        eq(paperPositions.id, input.positionId), eq(paperPositions.userOpenId, input.userOpenId),
+      ));
       await tx.insert(paperEvents).values({
         userOpenId: input.userOpenId, eventType: "position_closed", entityId: String(input.positionId),
         eventPayload: JSON.stringify({ exitPrice: input.closedPosition.exitPrice, netPnl: input.closedPosition.netPnl, reason: input.closedPosition.exitReason }),
         occurredAt: input.now,
       });
-      const rows = await tx.select().from(paperPositions).where(eq(paperPositions.id, input.positionId)).limit(1);
+      const rows = await tx.select().from(paperPositions).where(and(
+        eq(paperPositions.id, input.positionId), eq(paperPositions.userOpenId, input.userOpenId),
+      )).limit(1);
       if (!rows[0]) throw new Error("Closed PAPER position could not be reloaded");
       return mapPosition(rows[0]);
     });
@@ -565,7 +571,7 @@ export class DrizzlePaperExecutionStore {
         const validExpiry = Number.isSafeInteger(createdAt) && createdAt >= 0 &&
           Number.isSafeInteger(expiresAt) && expiresAt > createdAt;
         if (validExpiry && (now < createdAt || now < expiresAt)) continue;
-        await tx.update(paperSignalReviews).set({ status: "expired" }).where(eq(paperSignalReviews.id, row.id));
+        await tx.update(paperSignalReviews).set({ status: "expired" }).where(and(eq(paperSignalReviews.id, row.id), eq(paperSignalReviews.userOpenId, userOpenId)));
         await tx.insert(paperEvents).values({
           userOpenId, eventType: "signal_expired", entityId: row.signalId,
           eventPayload: JSON.stringify({ previousStatus: row.status, expiresAt, reason: "review_ttl_elapsed" }),
