@@ -134,24 +134,29 @@ export const appRouter = router({
         password: z.string().min(1).max(256),
       }))
       .mutation(async ({ ctx, input }) => {
-        // One owner identity means a shared account-wide bucket is stronger
-        // and more predictable than per-process IP buckets.
-        let withinAccountLimit: boolean;
+        const loginSourceAddress = ctx.req.ip ?? ctx.req.socket.remoteAddress ?? "unknown";
+        let withinSourceLimit: boolean;
         try {
-          withinAccountLimit = await consumeAdminAccountLoginAttempt();
+          withinSourceLimit = await consumeAdminAccountLoginAttempt(loginSourceAddress);
         } catch {
           console.error(JSON.stringify({ event: "admin_login_limiter_unavailable", timestamp: new Date().toISOString() }));
           throw new TRPCError({
             code: "SERVICE_UNAVAILABLE",
-            message: "Вход временно недоступен: общий ограничитель попыток не отвечает.",
+            message: "Вход временно недоступен: ограничитель попыток не отвечает.",
           });
         }
-        if (!withinAccountLimit) {
-          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток входа. Повторите через 15 минут." });
+        if (!withinSourceLimit) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток с этого сетевого адреса. Повторите через 15 минут." });
         }
         const valid = await verifyAdminCredentials(input.email, input.password);
         if (!valid) {
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Неверный email или пароль." });
+        }
+        try {
+          await resetAdminAccountLoginAttempts(loginSourceAddress);
+        } catch {
+          console.error(JSON.stringify({ event: "admin_login_limiter_reset_failed", timestamp: new Date().toISOString() }));
+          throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Вход временно недоступен: не удалось обновить состояние ограничителя." });
         }
         const email = input.email.trim().toLowerCase();
         let mfaStatus: { configured: boolean; enabled: boolean };
@@ -187,15 +192,6 @@ export const appRouter = router({
             message: "Вход временно недоступен: хранилище сессий не отвечает.",
           });
         }
-        try {
-          await resetAdminAccountLoginAttempts();
-        } catch {
-          console.error(JSON.stringify({ event: "admin_login_limiter_reset_failed", timestamp: new Date().toISOString() }));
-          throw new TRPCError({
-            code: "SERVICE_UNAVAILABLE",
-            message: "Вход временно недоступен: не удалось обновить состояние ограничителя.",
-          });
-        }
         ctx.res.cookie(COOKIE_NAME, token, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: ADMIN_SESSION_TTL_MS,
@@ -211,7 +207,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminMfaVerificationAttempt();
+          withinLimit = await consumeAdminMfaVerificationAttempt(input.challengeToken);
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Проверка второго фактора временно недоступна." });
         }
@@ -233,8 +229,7 @@ export const appRouter = router({
         let token: string;
         try {
           token = await sdk.createAdminSessionToken(ENV.adminEmail, { mfaVerified: true });
-          await resetAdminMfaVerificationAttempts();
-          await resetAdminAccountLoginAttempts();
+          await resetAdminMfaVerificationAttempts(input.challengeToken);
         } catch {
           console.error(JSON.stringify({ event: "admin_mfa_session_create_failed", timestamp: new Date().toISOString() }));
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Не удалось создать защищённую сессию. Повторите вход." });
@@ -279,9 +274,10 @@ export const appRouter = router({
     beginEnrollment: adminProcedure
       .input(z.object({ password: z.string().min(1).max(256) }))
       .mutation(async ({ ctx, input }) => {
+        const mfaSetupSource = ctx.user.openId + ":" + (ctx.req.socket.remoteAddress ?? "unknown");
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminAccountLoginAttempt();
+          withinLimit = await consumeAdminAccountLoginAttempt(mfaSetupSource);
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
         }
@@ -294,7 +290,7 @@ export const appRouter = router({
         }
         try {
           const enrollment = await adminMfaStore.beginEnrollment(ctx.user.email ?? ENV.adminEmail);
-          await resetAdminAccountLoginAttempts();
+          await resetAdminAccountLoginAttempts(mfaSetupSource);
           return enrollment;
         } catch (error) {
           if (error instanceof AdminMfaAlreadyEnabledError) {
@@ -309,9 +305,10 @@ export const appRouter = router({
         code: z.string().regex(/^\d{6}$/u),
       }))
       .mutation(async ({ ctx, input }) => {
+        const mfaRecoverySource = ctx.user.openId + ":" + (ctx.req.socket.remoteAddress ?? "unknown");
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminMfaVerificationAttempt();
+          withinLimit = await consumeAdminMfaVerificationAttempt(mfaRecoverySource);
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
         }
@@ -328,7 +325,7 @@ export const appRouter = router({
             throw new TRPCError({ code: "UNAUTHORIZED", message: "Повторная проверка владельца не пройдена." });
           }
           const codes = await adminMfaStore.generateRecoveryCodes();
-          await resetAdminMfaVerificationAttempts();
+          await resetAdminMfaVerificationAttempts(mfaRecoverySource);
           return { codes };
         } catch (error) {
           if (error instanceof TRPCError) throw error;
@@ -337,10 +334,11 @@ export const appRouter = router({
       }),
     confirmEnrollment: adminProcedure
       .input(z.object({ code: z.string().regex(/^\d{6}$/u) }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ ctx, input }) => {
+        const mfaConfirmSource = ctx.user.openId + ":" + (ctx.req.socket.remoteAddress ?? "unknown");
         let withinLimit: boolean;
         try {
-          withinLimit = await consumeAdminMfaVerificationAttempt();
+          withinLimit = await consumeAdminMfaVerificationAttempt(mfaConfirmSource);
         } catch {
           throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Ограничитель попыток MFA временно недоступен." });
         }
@@ -350,7 +348,7 @@ export const appRouter = router({
         try {
           const codes = await adminMfaStore.confirmEnrollment(input.code);
           if (!codes) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Код неверен или настройка MFA уже изменилась." });
-          await resetAdminMfaVerificationAttempts();
+          await resetAdminMfaVerificationAttempts(mfaConfirmSource);
           return { success: true as const, codes };
         } catch (error) {
           if (error instanceof TRPCError) throw error;
