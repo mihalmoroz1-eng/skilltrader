@@ -15,7 +15,6 @@ SUPPORTED_EXTENSIONS = {
     ".sh", ".bash", ".zsh", ".ps1", ".tf", ".dockerfile",
 }
 SUPPORTED_NAMES = {"dockerfile", "containerfile"}
-ENV_NAMES = {".env", ".env.local", ".env.development", ".env.production", ".env.test"}
 EXCLUDED = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".next",
     "dist", "build", "coverage", ".pytest_cache", ".gradle",
@@ -79,7 +78,7 @@ class Finding:
 
 def _is_supported(path: Path) -> bool:
     name = path.name.lower()
-    return path.suffix.lower() in SUPPORTED_EXTENSIONS or name in SUPPORTED_NAMES or name in ENV_NAMES
+    return path.suffix.lower() in SUPPORTED_EXTENSIONS or name in SUPPORTED_NAMES or name == ".env" or name.startswith(".env.")
 
 def _is_placeholder_secret(value: str) -> bool:
     return bool(re.search(
@@ -113,9 +112,10 @@ def scan(root: Path) -> list[Finding]:
         if path.relative_to(root).as_posix() == "security_core/scanner.py":
             continue
         try:
-            if path.stat().st_size > MAX_FILE_BYTES:
-                continue
-            content = path.read_bytes()
+            # Read at most one byte beyond the limit so a growing file cannot
+            # bypass the size check and consume unbounded memory.
+            with path.open("rb") as source:
+                content = source.read(MAX_FILE_BYTES + 1)
         except OSError:
             continue
         if len(content) > MAX_FILE_BYTES or b"\x00" in content:
