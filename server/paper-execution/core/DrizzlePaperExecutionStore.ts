@@ -462,7 +462,9 @@ export class DrizzlePaperExecutionStore {
       await tx.update(paperAccounts).set({
         cashBalance: input.newCashBalance, realizedDailyLoss: input.newDailyLoss, dailyLossDate: input.dailyLossDate,
       }).where(eq(paperAccounts.userOpenId, input.userOpenId));
-      await tx.update(paperSignalReviews).set({ status: "consumed" }).where(eq(paperSignalReviews.id, signal.id));
+      await tx.update(paperSignalReviews).set({ status: "consumed" }).where(and(
+        eq(paperSignalReviews.id, signal.id), eq(paperSignalReviews.userOpenId, input.userOpenId),
+      ));
       await tx.insert(paperEvents).values({
         userOpenId: input.userOpenId,
         eventType: "signal_consumed",
@@ -537,13 +539,17 @@ export class DrizzlePaperExecutionStore {
         exitPrice: input.closedPosition.exitPrice!, grossPnl: input.closedPosition.grossPnl!,
         netPnl: input.closedPosition.netPnl!, feesPaid: input.closedPosition.feesPaid,
         exitReason: input.closedPosition.exitReason!,
-      }).where(eq(paperPositions.id, input.positionId));
+      }).where(and(
+        eq(paperPositions.id, input.positionId), eq(paperPositions.userOpenId, input.userOpenId),
+      ));
       await tx.insert(paperEvents).values({
         userOpenId: input.userOpenId, eventType: "position_closed", entityId: String(input.positionId),
         eventPayload: JSON.stringify({ exitPrice: input.closedPosition.exitPrice, netPnl: input.closedPosition.netPnl, reason: input.closedPosition.exitReason }),
         occurredAt: input.now,
       });
-      const rows = await tx.select().from(paperPositions).where(eq(paperPositions.id, input.positionId)).limit(1);
+      const rows = await tx.select().from(paperPositions).where(and(
+        eq(paperPositions.id, input.positionId), eq(paperPositions.userOpenId, input.userOpenId),
+      )).limit(1);
       if (!rows[0]) throw new Error("Closed PAPER position could not be reloaded");
       return mapPosition(rows[0]);
     });
