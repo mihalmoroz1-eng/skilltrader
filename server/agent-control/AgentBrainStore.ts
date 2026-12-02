@@ -173,9 +173,14 @@ export class AgentBrainStore {
       or(isNull(agentMemoryEntries.expiresAt), gt(agentMemoryEntries.expiresAt, now))!,
       or(isNull(agentMemoryEntries.agentId), eq(agentMemoryEntries.agentId, agentId))!,
     ];
-    const normalizedQuery = query.trim();
-    if (normalizedQuery.length >= 2) {
-      filters.push(like(agentMemoryEntries.content, `%${escapeLike(normalizedQuery.slice(0, 120))}%`));
+    const queryTerms = [...new Set(query.trim().split(/\s+/u)
+      .map(term => term.trim())
+      .filter(term => term.length >= 2)
+      .slice(0, 8))];
+    if (queryTerms.length > 0) {
+      filters.push(or(...queryTerms.map(term =>
+        like(agentMemoryEntries.content, `%${escapeLike(term.slice(0, 48))}%`),
+      ))!);
     }
     const db = await this.databaseProvider();
     return db.select({
