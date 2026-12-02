@@ -1,0 +1,70 @@
+name: Docker Image Smoke
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-smoke:
+    name: Build and smoke-test production container
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build production image
+        run: docker build --pull --tag skilltrader:smoke .
+
+      - name: Start production container
+        run: |
+          docker run --detach \
+            --name skilltrader-docker-smoke \
+            --publish 127.0.0.1:3100:3000 \
+            --env PORT=3000 \
+            skilltrader:smoke
+
+      - name: Wait for health endpoint and capture diagnostics
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            state="$(docker inspect --format '{{.State.Status}}' skilltrader-docker-smoke 2>/dev/null || echo missing)"
+            if [ "$state" != "running" ]; then
+              echo "Container stopped before becoming healthy (state=$state)"
+              docker inspect skilltrader-docker-smoke --format '{{json .State}}' || true
+              docker logs skilltrader-docker-smoke || true
+              exit 1
+            fi
+
+            if response="$(curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3100/api/health 2>&1)"; then
+              printf '%s\n' "$response"
+              RESPONSE="$response" node --input-type=module -e '
+                const body = JSON.parse(process.env.RESPONSE ?? "");
+                if (body.status !== "ok") {
+                  throw new Error("Unexpected health response");
+                }
+              '
+              exit 0
+            fi
+
+            echo "Health probe $attempt/30 not ready: $response"
+            sleep 2
+          done
+
+          echo "Container stayed running but did not become healthy."
+          docker inspect skilltrader-docker-smoke --format '{{json .State}}' || true
+          docker logs skilltrader-docker-smoke || true
+          exit 1
+
+      - name: Stop production container
+        if: always()
+        run: docker rm --force skilltrader-docker-smoke || true

@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicPlatformConfig, publicPlatformScript } from "./_core/publicConfig";
 import { getSessionCookieOptions } from "./_core/cookies";
-import { sdk } from "./_core/sdk";
+import { SDKServer, sdk } from "./_core/sdk";
+import type { AdminSessionRecord, AdminSessionStore } from "./adminSessions";
 import { invokeLLM, listLLMModels, LlmInvocationError } from "./_core/llm";
 import { generateImage } from "./_core/imageGeneration";
 import { COOKIE_NAME } from "../shared/const";
 
+beforeEach(() => { vi.stubEnv("LLM_PROVIDER", "manus"); });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe("current platform integration", () => {
   it("exposes only named public runtime configuration", () => {
@@ -36,6 +38,75 @@ describe("current platform integration", () => {
     await expect(invokeLLM({ model: "gpt-6-luna", messages: [{ role: "user", content: "test" }] }))
       .rejects.toMatchObject({ name: "LlmConfigurationError", missingSetting });
     expect(request).not.toHaveBeenCalled();
+  });
+  it("requires a local Ollama model without requesting a paid provider", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_MODEL", "");
+    const request = vi.fn(); vi.stubGlobal("fetch", request);
+    await expect(invokeLLM({ messages: [{ role: "user", content: "test" }] }))
+      .rejects.toMatchObject({ name: "LlmConfigurationError", missingSetting: "OLLAMA_MODEL" });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("uses DeepSeek R1 8B for every local agent call even when a caller names another model", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("OLLAMA_MODEL", "deepseek-r1:8b");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "deepseek-test", created: 1, model: "deepseek-r1:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", request);
+    await invokeLLM({
+      model: "legacy-hosted-model",
+      messages: [{ role: "user", content: "test" }],
+      maxRetries: 0,
+    });
+    const payload = JSON.parse(request.mock.calls[0][1].body as string);
+    expect(payload.model).toBe("deepseek-r1:8b");
+    expect(request.mock.calls[0][1].headers).toEqual({ "content-type": "application/json" });
+  });
+
+  it("routes only the explicitly configured critic model to Qwen", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("OLLAMA_MODEL", "deepseek-r1:8b");
+    vi.stubEnv("OLLAMA_CRITIC_MODEL", "qwen3:8b");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "qwen-critic-test", created: 1, model: "qwen3:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", request);
+    await invokeLLM({
+      model: "qwen3:8b",
+      messages: [{ role: "user", content: "critic test" }],
+      maxRetries: 0,
+    });
+    const payload = JSON.parse(request.mock.calls[0][1].body as string);
+    expect(payload.model).toBe("qwen3:8b");
+  });
+
+  it("uses the local Ollama OpenAI-compatible endpoint without an API key", async () => {
+    vi.stubEnv("LLM_PROVIDER", "ollama");
+    vi.stubEnv("OLLAMA_API_URL", "http://127.0.0.1:11434/v1");
+    vi.stubEnv("OLLAMA_MODEL", "qwen3:8b");
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "ollama-test", created: 1, model: "qwen3:8b",
+      choices: [{ index: 0, message: { role: "assistant", content: "local response" }, finish_reason: "stop" }],
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", request);
+    await invokeLLM({
+      messages: [{ role: "user", content: "test" }],
+      maxCompletionTokens: 256,
+      reasoning: { effort: "low" },
+      maxRetries: 0,
+    });
+    expect(request.mock.calls[0][0]).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(request.mock.calls[0][1].headers).toEqual({ "content-type": "application/json" });
+    const payload = JSON.parse(request.mock.calls[0][1].body as string);
+    expect(payload).toMatchObject({ model: "qwen3:8b", max_tokens: 256 });
+    expect(payload).not.toHaveProperty("tool_choice");
+    expect(payload).not.toHaveProperty("max_completion_tokens");
+    expect(payload).not.toHaveProperty("reasoning");
   });
   it("forwards GPT completion-token caps and reasoning in the documented payload", async () => {
     vi.stubEnv("MANUS_API_URL", "https://api.example"); vi.stubEnv("MANUS_API_KEY", "test-only");
@@ -176,16 +247,39 @@ describe("current platform integration", () => {
     vi.stubEnv("MANUS_PROJECT_ID", "different-project");
     expect(await sdk.verifySession(token)).toBeNull();
   });
-  it("authenticates a valid signed session without a database", async () => {
+  it("rejects a valid signed non-admin session", async () => {
+    vi.stubEnv("MANUS_PROJECT_ID", "project-test");
+    vi.stubEnv("MANUS_JWT_SECRET", "unit-test-signing-key-never-deployed");
+    vi.stubEnv("SKILL_TRADER_ADMIN_EMAIL", "admin@example.com");
+    const token = await sdk.signSession({ openId: "user-test", appId: "project-test", name: "Demo user" });
+    await expect(sdk.authenticateRequest({
+      headers: { cookie: `${COOKIE_NAME}=${token}` },
+      path: "/api/trpc/traderAssistant.chat",
+    } as never)).rejects.toThrow("Administrator session required");
+  });
+
+  it("authenticates the configured administrator with an isolated session store", async () => {
     vi.stubEnv("MANUS_PROJECT_ID", "project-test");
     vi.stubEnv("MANUS_JWT_SECRET", "unit-test-signing-key-never-deployed");
     vi.stubEnv("DATABASE_URL", "");
-    vi.stubEnv("OWNER_OPEN_ID", "owner-test");
-    const token = await sdk.signSession({ openId: "user-test", appId: "project-test", name: "Demo user" });
-    const user = await sdk.authenticateRequest({
+    vi.stubEnv("SKILL_TRADER_ADMIN_EMAIL", "admin@example.com");
+    const sessions = new Map<string, AdminSessionRecord>();
+    const store: AdminSessionStore = {
+      async create(session) { sessions.set(session.id, session); },
+      async isActive(id, now) {
+        const session = sessions.get(id);
+        return Boolean(session && session.expiresAt > now);
+      },
+      async revoke() {},
+    };
+    const testSdk = new SDKServer(undefined, store);
+    const token = await testSdk.createAdminSessionToken("admin@example.com");
+    const user = await testSdk.authenticateRequest({
       headers: { cookie: `${COOKIE_NAME}=${token}` },
       path: "/api/trpc/traderAssistant.chat",
     } as never);
-    expect(user).toMatchObject({ openId: "user-test", name: "Demo user", role: "user", id: -1 });
+    expect(user).toMatchObject({
+      name: "Administrator", email: "admin@example.com", role: "admin", id: -1,
+    });
   });
 });

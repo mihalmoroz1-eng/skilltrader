@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "dataMode": "synthetic-demo",
+  "quoteCurrency": "USD",
+  "instruments": [
+    {
+      "symbol": "BTCUSDT",
+      "name": "Bitcoin",
+      "price": "67250.00",
+      "changePercent": "1.42"
+    },
+    {
+      "symbol": "ETHUSDT",
+      "name": "Ethereum",
+      "price": "3520.00",
+      "changePercent": "-0.38"
+    },
+    {
+      "symbol": "SOLUSDT",
+      "name": "Solana",
+      "price": "148.50",
+      "changePercent": "2.16"
+    }
+  ]
+}

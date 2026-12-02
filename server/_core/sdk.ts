@@ -1,11 +1,12 @@
-import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@shared/const";
+import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, ADMIN_SESSION_TTL_MS, decodeOAuthState } from "@shared/const";
+import { createHash, randomUUID } from "node:crypto";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/schema";
-import * as db from "../db";
+import { databaseAdminSessionStore, type AdminSessionStore } from "../adminSessions";
 import { ENV } from "./env";
 import type {
   ExchangeTokenRequest,
@@ -22,6 +23,9 @@ export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  email?: string;
+  role?: "admin";
+  jti?: string;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -81,11 +85,14 @@ const createOAuthHttpClient = (): AxiosInstance =>
     timeout: AXIOS_TIMEOUT_MS,
   });
 
-class SDKServer {
+export class SDKServer {
   private readonly client: AxiosInstance;
   private readonly oauthService: OAuthService;
 
-  constructor(client: AxiosInstance = createOAuthHttpClient()) {
+  constructor(
+    client: AxiosInstance = createOAuthHttpClient(),
+    private readonly adminSessionStore: AdminSessionStore = databaseAdminSessionStore,
+  ) {
     this.client = client;
     this.oauthService = new OAuthService(this.client);
   }
@@ -155,7 +162,13 @@ class SDKServer {
 
   private getSessionSecret() {
     const secret = ENV.cookieSecret;
-    if (!secret) throw new Error("MANUS_JWT_SECRET is unavailable");
+    if (!secret || secret.length < 32) throw new Error("Session signing secret must contain at least 32 characters");
+    return new TextEncoder().encode(secret);
+  }
+
+  private getAdminSessionSecret() {
+    const secret = ENV.adminSessionSecret;
+    if (!secret || secret.length < 32) throw new Error("AUTH_SESSION_SECRET must contain at least 32 characters");
     return new TextEncoder().encode(secret);
   }
 
@@ -178,58 +191,169 @@ class SDKServer {
     );
   }
 
+  async createAdminSessionToken(
+    email: string,
+    options: { mfaVerified?: boolean } = {},
+  ): Promise<string> {
+    const normalizedEmail = email.trim().toLowerCase();
+    const openId = `admin_${createHash("sha256").update(normalizedEmail).digest("hex").slice(0, 48)}`;
+    const now = Date.now();
+    const jti = randomUUID();
+    const expiresAt = Math.floor((now + ADMIN_SESSION_TTL_MS) / 1000);
+    const token = await this.signSessionWithSecret(
+      { openId, appId: ENV.appId, name: "Administrator", email: normalizedEmail, role: "admin", jti },
+      { expiresInMs: ADMIN_SESSION_TTL_MS },
+      this.getAdminSessionSecret(),
+    );
+    // Persist before returning the token. If storage is unavailable, login fails
+    // closed and no usable session is issued.
+    await this.adminSessionStore.create({
+      id: jti,
+      email: normalizedEmail,
+      expiresAt,
+      createdAt: Math.floor(now / 1000),
+      mfaVerified: options.mfaVerified === true,
+    });
+    return token;
+  }
+
+  async revokeAdminSessionFromRequest(req: Request): Promise<boolean> {
+    const token = this.parseCookies(req.headers.cookie).get(COOKIE_NAME);
+    if (!token) return false;
+
+    let payload: Record<string, unknown>;
+    try {
+      const verified = await jwtVerify(token, this.getAdminSessionSecret(), {
+        algorithms: ["HS256"],
+      });
+      payload = verified.payload as Record<string, unknown>;
+    } catch {
+      return false;
+    }
+
+    const jti = payload.jti;
+    const email = payload.email;
+    if (
+      payload.role !== "admin" ||
+      !isNonEmptyString(jti) ||
+      !isNonEmptyString(email) ||
+      email.trim().toLowerCase() !== ENV.adminEmail.trim().toLowerCase() ||
+      !isNonEmptyString(payload.openId) ||
+      !payload.openId.startsWith("admin_") ||
+      payload.appId !== ENV.appId
+    ) {
+      return false;
+    }
+
+    // Storage errors intentionally propagate so logout cannot claim that a
+    // server-side revocation succeeded when it did not.
+    await this.adminSessionStore.revoke(jti, Math.floor(Date.now() / 1000));
+    return true;
+  }
+
   async signSession(
     payload: SessionPayload,
     options: { expiresInMs?: number } = {}
   ): Promise<string> {
+    return this.signSessionWithSecret(payload, options, this.getSessionSecret());
+  }
+
+  private async signSessionWithSecret(
+    payload: SessionPayload,
+    options: { expiresInMs?: number },
+    secretKey: Uint8Array,
+  ): Promise<string> {
     const issuedAt = Date.now();
+    const issuedAtSeconds = Math.floor(issuedAt / 1000);
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
-    const secretKey = this.getSessionSecret();
 
     return new SignJWT({
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
+      ...(payload.email ? { email: payload.email } : {}),
+      ...(payload.role ? { role: payload.role } : {}),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setJti(payload.jti ?? randomUUID())
+      .setIssuedAt(issuedAtSeconds)
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
 
   async verifySession(
-    cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
-    if (!cookieValue) {
-      console.warn("[Auth] Missing session cookie");
-      return null;
+    cookieValue: string | undefined | null,
+    options: { allowLegacySecret?: boolean } = {},
+  ): Promise<SessionPayload | null> {
+    if (!cookieValue) return null;
+
+    const candidates: Array<{ secret: string; kind: "admin" | "legacy" }> = [];
+    if (ENV.adminSessionSecret.length >= 32) {
+      candidates.push({ secret: ENV.adminSessionSecret, kind: "admin" });
+    }
+    if (
+      options.allowLegacySecret &&
+      ENV.legacySessionSecret.length >= 32 &&
+      ENV.legacySessionSecret !== ENV.adminSessionSecret
+    ) {
+      candidates.push({ secret: ENV.legacySessionSecret, kind: "legacy" });
     }
 
-    try {
-      const secretKey = this.getSessionSecret();
-      const { payload } = await jwtVerify(cookieValue, secretKey, {
-        algorithms: ["HS256"],
-      });
-      const { openId, appId, name } = payload as Record<string, unknown>;
+    for (const candidate of candidates) {
+      try {
+        const { payload } = await jwtVerify(cookieValue, new TextEncoder().encode(candidate.secret), {
+          algorithms: ["HS256"],
+        });
+        const { openId, appId, name, email, role, iat, exp, jti } = payload as Record<string, unknown>;
 
-      if (
-        !isNonEmptyString(openId) ||
-        (!isNonEmptyString(appId) || appId !== ENV.appId) ||
-        typeof name !== "string"
-      ) {
-        console.warn("[Auth] Session payload missing required fields");
-        return null;
+        if (
+          !isNonEmptyString(openId) ||
+          !isNonEmptyString(appId) ||
+          appId !== ENV.appId ||
+          typeof name !== "string"
+        ) {
+          return null;
+        }
+        if (role !== undefined && role !== "admin") return null;
+        if (email !== undefined && typeof email !== "string") return null;
+
+        if (role === "admin") {
+          // Administrator privileges can only be authenticated by the dedicated
+          // application secret and a fresh, explicitly issued short-lived token.
+          if (
+            candidate.kind !== "admin" ||
+            !openId.startsWith("admin_") ||
+            !isNonEmptyString(email) ||
+            !isNonEmptyString(jti) ||
+            !Number.isSafeInteger(iat) ||
+            !Number.isSafeInteger(exp) ||
+            (exp as number) <= (iat as number) ||
+            ((exp as number) - (iat as number)) * 1000 > ADMIN_SESSION_TTL_MS
+          ) {
+            return null;
+          }
+          // Database lookup on every admin request makes logout revocation
+          // effective across server instances. Any storage error fails closed.
+          if (!(await this.adminSessionStore.isActive(jti as string, Math.floor(Date.now() / 1000)))) {
+            return null;
+          }
+        }
+
+        return {
+          openId,
+          appId,
+          name,
+          ...(typeof email === "string" ? { email } : {}),
+          ...(role === "admin" ? { role } : {}),
+        };
+      } catch {
+        // Try the explicitly permitted next key. Secrets and JWT contents are
+        // never written to logs.
       }
-
-      return {
-        openId,
-        appId,
-        name,
-      };
-    } catch (error) {
-      console.warn("[Auth] Session verification failed", String(error));
-      return null;
     }
+
+    return null;
   }
 
   async getUserInfoWithJwt(
@@ -257,32 +381,30 @@ class SDKServer {
   }
 
   async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
-    // 1. Prefer the session cookie (regular OAuth login).
     const cookies = this.parseCookies(req.headers.cookie);
     let sessionToken = cookies.get(COOKIE_NAME);
-    if (!sessionToken && req.path.startsWith("/api/scheduled/")) {
+
+    const isScheduledCallback = req.path.startsWith("/api/scheduled/");
+
+    // Legacy platform tickets are accepted only on the dedicated scheduler
+    // path. They can never authenticate an administrator or a normal API call.
+    if (isScheduledCallback && !sessionToken) {
       const ticket = cookies.get("app_session_id");
-      const identity = await this.verifySession(ticket);
+      const identity = await this.verifySession(ticket, { allowLegacySecret: true });
       if (identity?.openId.startsWith(CRON_OPEN_ID_PREFIX)) sessionToken = ticket;
     }
 
-    // 2. Fallback to the Authorization header (Preview auto-login via
-    //    sessionStorage), used when the browser blocks iframe cookies such as
-    //    Safari ITP, private browsing, or iOS/Android WebView.
-    if (!sessionToken) {
-      const authHeader = req.headers.authorization;
-      if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
-        sessionToken = authHeader.slice(7);
-      }
-    }
-
-    const session = await this.verifySession(sessionToken);
-
+    const session = await this.verifySession(sessionToken, {
+      allowLegacySecret: isScheduledCallback,
+    });
     if (!session) {
       throw ForbiddenError("Invalid session cookie");
     }
 
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
+      if (!req.path.startsWith("/api/scheduled/")) {
+        throw ForbiddenError("Scheduled session cannot access application routes");
+      }
       const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
       const taskUid = userInfo.taskUid ?? null;
       if (!taskUid) {
@@ -291,47 +413,16 @@ class SDKServer {
       return buildCronUser(userInfo);
     }
 
-    const sessionUserId = session.openId;
-    const signedInAt = new Date();
-
-    // Database-free projects still need real, project-bound application
-    // sessions for protected endpoints such as Skill Trader AI. The signed
-    // session is already verified above; use the configured owner identity
-    // only for the owner role and never invent a Preview user.
-    if (!ENV.databaseUrl) {
-      return buildSessionUser(session, signedInAt);
+    const configuredAdminEmail = ENV.adminEmail.trim().toLowerCase();
+    if (
+      session.role !== "admin" ||
+      !configuredAdminEmail ||
+      session.email?.trim().toLowerCase() !== configuredAdminEmail
+    ) {
+      throw ForbiddenError("Administrator session required");
     }
 
-    let user = await db.getUserByOpenId(sessionUserId);
-
-    // If user not in DB, sync from OAuth server automatically
-    if (!user) {
-      try {
-        const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
-        await db.upsertUser({
-          openId: userInfo.openId,
-          name: userInfo.name || null,
-          email: userInfo.email ?? null,
-          loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
-          lastSignedIn: signedInAt,
-        });
-        user = await db.getUserByOpenId(userInfo.openId);
-      } catch (error) {
-        console.error("[Auth] Failed to sync user from OAuth:", error);
-        throw ForbiddenError("Failed to sync user info");
-      }
-    }
-
-    if (!user) {
-      throw ForbiddenError("User not found");
-    }
-
-    await db.upsertUser({
-      openId: user.openId,
-      lastSignedIn: signedInAt,
-    });
-
-    return user;
+    return buildSessionUser(session, new Date());
   }
 }
 
@@ -370,9 +461,9 @@ function buildSessionUser(
     id: -1,
     openId: session.openId,
     name: session.name || "Пользователь Skill Trader",
-    email: null,
-    loginMethod: null,
-    role: ENV.ownerOpenId && session.openId === ENV.ownerOpenId ? "admin" : "user",
+    email: session.email ?? null,
+    loginMethod: "email",
+    role: session.role === "admin" || (ENV.ownerOpenId && session.openId === ENV.ownerOpenId) ? "admin" : "user",
     createdAt: now,
     updatedAt: now,
     lastSignedIn: now,

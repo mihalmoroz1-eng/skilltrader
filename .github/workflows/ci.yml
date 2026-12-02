@@ -15,7 +15,22 @@ jobs:
   verify:
     name: Verify (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: skilltrader_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/skilltrader_test
     strategy:
       fail-fast: false
       matrix:
@@ -23,27 +38,280 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6.1.0
         with:
           version: 10.18.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
 
+      - name: Set up Python for neural-core tests
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU-only PyTorch for neural-core tests
+        run: python -m pip install --disable-pip-version-check -r requirements-neural-core.txt
+
+      - name: Test SkillTrade neural-core
+        run: python -m unittest discover -s neural_core/tests -v
+
+      - name: Validate administrator credential generator syntax
+        run: node --check scripts/generate-admin-credentials.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Audit production dependencies
+        if: matrix.node-version == 24
+        run: pnpm audit --prod --audit-level high
+
+      - name: Enforce production license policy
+        if: matrix.node-version == 24
+        run: >
+          pnpm dlx license-checker-rseidelsohn@5.0.1
+          --production
+          --failOn
+          "GPL-1.0;GPL-1.0-only;GPL-1.0-or-later;GPL-2.0;GPL-2.0-only;GPL-2.0-or-later;GPL-3.0;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0;AGPL-1.0-only;AGPL-1.0-or-later;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later"
+          --summary
+
+      - name: Generate production license review reports
+        id: license-report
+        if: matrix.node-version == 24
+        run: |
+          report_dir="$RUNNER_TEMP/skilltrader-license-review"
+          mkdir -p "$report_dir"
+
+          pnpm dlx license-checker-rseidelsohn@5.0.1 \
+            --production \
+            --limitAttributes licenses \
+            --files "$report_dir/THIRD-PARTY-NOTICES" \
+            --out "$report_dir/production-licenses.json" \
+            --json
+
+          REPORT_DIR="$report_dir" node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+
+          const dir = process.env.REPORT_DIR;
+          const full = JSON.parse(fs.readFileSync(path.join(dir, "production-licenses.json"), "utf8"));
+          const toLicenseValues = (info) => {
+            const source = Array.isArray(info?.licenses) ? info.licenses : [info?.licenses];
+            const values = source.filter((value) => value !== undefined && value !== null).map(String);
+            return values.length ? values : ["UNKNOWN"];
+          };
+
+          const rows = Object.entries(full)
+            .map(([packageVersion, info]) => ({ packageVersion, licenses: toLicenseValues(info) }))
+            .sort((a, b) => a.packageVersion.localeCompare(b.packageVersion));
+
+          if (rows.length === 0) {
+            throw new Error("No production dependency license data was returned; refusing to publish an empty report.");
+          }
+
+          const reasonsFor = (licenses) => {
+            const reasons = new Set();
+            for (const license of licenses) {
+              const normalized = license.trim().toUpperCase();
+              if (["UNKNOWN", "UNLICENSED", "NOASSERTION"].includes(normalized)) {
+                reasons.add("Unknown or unlicensed declaration");
+              }
+              if (license.trim().endsWith("*")) {
+                reasons.add("License inferred from a LICENSE/README file");
+              }
+              if (["AGPL-", "GPL-", "LGPL-", "MPL-", "EPL-", "CDDL-", "SSPL-", "BUSL-"].some((prefix) => normalized.includes(prefix))) {
+                reasons.add("Reciprocal/source-available identifier requires legal review");
+              }
+              if (normalized === "UNLICENSE") {
+                reasons.add("Unlicense: confirm dedication and notice handling");
+              }
+              if (normalized.includes(" AND ")) {
+                reasons.add("Combined license expression: verify both sets of obligations");
+              }
+            }
+            return [...reasons];
+          };
+
+          const classifierProbes = [
+            ["(MPL-2.0 OR Apache-2.0)", "Reciprocal/source-available identifier requires legal review"],
+            ["MIT AND ISC", "Combined license expression: verify both sets of obligations"],
+            ["MIT*", "License inferred from a LICENSE/README file"],
+            ["Unlicense", "Unlicense: confirm dedication and notice handling"],
+            ["UNKNOWN", "Unknown or unlicensed declaration"]
+          ];
+          for (const [license, expectedReason] of classifierProbes) {
+            if (!reasonsFor([license]).includes(expectedReason)) {
+              throw new Error("License classifier regression for: " + license);
+            }
+          }
+
+          const candidates = rows
+            .map((row) => ({ ...row, reasons: reasonsFor(row.licenses) }))
+            .filter((row) => row.reasons.length > 0);
+
+          const unknownOrInferred = candidates.filter((row) =>
+            row.reasons.some((reason) =>
+              reason === "Unknown or unlicensed declaration" ||
+              reason === "License inferred from a LICENSE/README file"
+            )
+          );
+          const unknownSet = new Set(unknownOrInferred.map((row) => row.packageVersion));
+          const additionalManualReview = candidates.filter((row) => !unknownSet.has(row.packageVersion));
+
+          const asJsonMap = (items) => Object.fromEntries(items.map((row) => [
+            row.packageVersion,
+            { licenses: row.licenses, reviewReasons: row.reasons }
+          ]));
+          fs.writeFileSync(
+            path.join(dir, "unknown-or-inferred-licenses.json"),
+            JSON.stringify(asJsonMap(unknownOrInferred), null, 2) + String.fromCharCode(10)
+          );
+          fs.writeFileSync(
+            path.join(dir, "manual-review-licenses.json"),
+            JSON.stringify(asJsonMap(candidates), null, 2) + String.fromCharCode(10)
+          );
+
+          const csvCell = (value) => '"' + String(value).replaceAll('"', '""') + '"';
+          const csv = [
+            "package_version,license_expression,review_reasons",
+            ...candidates.map((row) => [
+              row.packageVersion,
+              row.licenses.join(" OR "),
+              row.reasons.join("; ")
+            ].map(csvCell).join(","))
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
+          fs.writeFileSync(path.join(dir, "license-review.csv"), csv);
+
+          const markdown = [
+            "# Production dependency license review",
+            "",
+            "- Full production dependency records: " + rows.length,
+            "- Unknown/unlicensed/NOASSERTION declarations: " + candidates.filter((row) => row.reasons.includes("Unknown or unlicensed declaration")).length,
+            "- Inferred license declarations (marked with *): " + candidates.filter((row) => row.reasons.includes("License inferred from a LICENSE/README file")).length,
+            "- Additional policy/manual-review entries: " + additionalManualReview.length,
+            "- Total package/version entries flagged for review: " + candidates.length,
+            "- Entries represent package/version occurrences, not unique package names.",
+            "- The review queue is derived from the full JSON inventory; it does not rely on the scanner's CLI-onlyunknown/unknown switches.",
+            "- A review flag is not an automatic prohibition. Confirm the upstream license text, exact expression, distribution model and notice obligations.",
+            "",
+            "| Package/version | License expression | Review reason |",
+            "| --- | --- | --- |",
+            ...(candidates.length
+              ? candidates.map((row) => `| ${row.packageVersion.replaceAll("|", "\\|")} | ${row.licenses.join(" OR ").replaceAll("|", "\\|")} | ${row.reasons.join("; ").replaceAll("|", "\\|")} |`)
+              : ["| (none) | — | No packages were flagged by the review rules |"]),
+            "",
+            "Files: full inventory JSON, unknown-or-inferred JSON, manual-review JSON and CSV."
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
+          fs.writeFileSync(path.join(dir, "README.md"), markdown);
+
+          console.log(
+            `License inventory: ${rows.length}; unknown/inferred: ${unknownOrInferred.length}; additional manual review: ${additionalManualReview.length}; total flagged: ${candidates.length}`
+          );
+          NODE
+
+      - name: Upload production license review artifact
+        if: always() && matrix.node-version == 24 && steps.license-report.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-license-review
+          path: ${{ runner.temp }}/skilltrader-license-review/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Type check
         run: pnpm check
 
       - name: Run tests
+        if: matrix.node-version == 22
         run: pnpm test
+
+      - name: Install isolated Vitest V8 coverage provider
+        if: matrix.node-version == 24
+        run: |
+          provider_dir="$RUNNER_TEMP/skilltrader-vitest-coverage"
+          mkdir -p "$provider_dir"
+          cat > "$provider_dir/package.json" <<'JSON'
+          {
+            "private": true,
+            "version": "1.0.0",
+            "devDependencies": {
+              "@vitest/coverage-v8": "2.1.9",
+              "vitest": "2.1.9"
+            }
+          }
+          JSON
+          pnpm --dir "$provider_dir" install --no-frozen-lockfile
+          mkdir -p node_modules/@vitest
+          ln -s "$provider_dir/node_modules/@vitest/coverage-v8" node_modules/@vitest/coverage-v8
+
+      - name: Run tests with Vitest V8 coverage
+        if: matrix.node-version == 24
+        run: pnpm exec vitest run --coverage
 
       - name: Build production artifacts
         run: pnpm build
+
+      - name: Assemble third-party notices into production distribution
+        if: matrix.node-version == 24
+        shell: bash
+        run: |
+          set -euo pipefail
+          notices_dir="dist/THIRD-PARTY-NOTICES"
+          generated_notices="$RUNNER_TEMP/skilltrader-license-review/THIRD-PARTY-NOTICES"
+          test -d "$generated_notices"
+          mkdir -p "$notices_dir"
+          cp -R "$generated_notices/." "$notices_dir/"
+          mkdir -p "$notices_dir/victory-vendor"
+          cp third-party-licenses/victory-vendor-MIT-LICENSE.txt "$notices_dir/victory-vendor/MIT-LICENSE.txt"
+
+          vendor_root="$(find node_modules/.pnpm -type d -path '*/node_modules/victory-vendor/lib-vendor' -print -quit)"
+          if [ -z "$vendor_root" ]; then
+            echo "Could not locate victory-vendor/lib-vendor; refusing to publish an incomplete notice bundle."
+            exit 1
+          fi
+
+          vendor_notice_count=0
+          while IFS= read -r -d '' license_file; do
+            relative_path="${license_file#"$vendor_root"/}"
+            target_dir="$notices_dir/victory-vendor/$(dirname "$relative_path")"
+            mkdir -p "$target_dir"
+            cp "$license_file" "$target_dir/$(basename "$license_file")"
+            vendor_notice_count=$((vendor_notice_count + 1))
+          done < <(find "$vendor_root" -type f -name LICENSE -print0)
+
+          if [ "$vendor_notice_count" -eq 0 ]; then
+            echo "No vendored victory-vendor license files were found; refusing to publish an incomplete notice bundle."
+            exit 1
+          fi
+
+          cat > "$notices_dir/README.md" <<'EOF'
+          # Third-party notices
+
+          This directory contains license texts detected for the installed production dependency tree.
+          It also contains the individual license files shipped with victory-vendor under
+          `victory-vendor/`. Preserve this directory when redistributing the production build.
+
+          The accompanying CI artifact includes the package/license inventory and manual-review report.
+          EOF
+
+          license_file_count="$(find "$notices_dir" -type f | wc -l | tr -d ' ')"
+          if [ "$license_file_count" -le 1 ]; then
+            echo "The third-party notice bundle is unexpectedly empty."
+            exit 1
+          fi
+          echo "Assembled $license_file_count notice files, including $vendor_notice_count victory-vendor vendor licenses."
+
+      - name: Upload production build with third-party notices
+        if: matrix.node-version == 24
+        uses: actions/upload-artifact@v4
+        with:
+          name: skilltrader-production-build-with-notices
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

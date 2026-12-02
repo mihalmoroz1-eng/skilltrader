@@ -1,0 +1,22 @@
+.agent-mascot { position:relative; display:inline-grid; flex:0 0 auto; place-items:center; vertical-align:middle; image-rendering:pixelated; }
+.agent-mascot--sm { width:28px; height:28px; }
+.agent-mascot--md { width:42px; height:42px; }
+.agent-mascot--lg { width:64px; height:64px; }
+.agent-mascot-pixels { display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr); width:88%; height:88%; gap:0; filter:drop-shadow(0 2px 0 rgba(0,0,0,.35)); }
+.agent-mascot-pixels i { display:block; min-width:0; min-height:0; }
+.agent-mascot-pixels .is-main { background:var(--mascot-main); }
+.agent-mascot-pixels .is-accent { background:var(--mascot-accent); }
+.agent-mascot-pixels .is-empty { background:transparent; }
+.agent-mascot-status { position:absolute; right:0; bottom:1px; width:7px; height:7px; border:1.5px solid #101820; border-radius:50%; background:#82909b; }
+.agent-mascot--thinking .agent-mascot-status { background:#ffbe63; animation:agent-mascot-pulse 1s steps(2,end) infinite; }
+.agent-mascot--speaking .agent-mascot-status { background:#a5f24c; box-shadow:0 0 8px #a5f24c; animation:agent-mascot-pulse .55s steps(2,end) infinite; }
+.agent-mascot--reviewing .agent-mascot-status { background:#b19aff; }
+.agent-mascot--speaking .agent-mascot-pixels { animation:agent-mascot-bob .3s steps(2,end) infinite alternate; }
+@keyframes agent-mascot-pulse { to { opacity:.35; } }
+@keyframes agent-mascot-bob { to { transform:translateY(-2px); } }
+@media (prefers-reduced-motion:reduce) { .agent-mascot--thinking .agent-mascot-status,.agent-mascot--speaking .agent-mascot-status,.agent-mascot--speaking .agent-mascot-pixels { animation:none; } }
+
+.agent-mascot--listening .agent-mascot-status { background:#55c8ff; box-shadow:0 0 7px rgba(85,200,255,.7); }
+.agent-mascot--warning .agent-mascot-status { background:#ff665c; box-shadow:0 0 7px rgba(255,102,92,.75); }
+.agent-mascot--offline { opacity:.48; filter:grayscale(.85); }
+.agent-mascot--offline .agent-mascot-status { background:#71808b; box-shadow:none; }

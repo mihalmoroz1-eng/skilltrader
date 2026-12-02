@@ -1,0 +1,41 @@
+CREATE TABLE IF NOT EXISTS `agent_memory_entries` (
+  `id` varchar(36) NOT NULL,
+  `ownerOpenId` varchar(64) NOT NULL,
+  `agentId` varchar(32),
+  `memoryType` enum('fact','decision','lesson','project_preference') NOT NULL,
+  `content` mediumtext NOT NULL,
+  `sourceType` enum('owner_note','agent_mission','code_review','market_analysis') NOT NULL,
+  `sourceDigest` varchar(64) NOT NULL,
+  `confidenceBps` int unsigned NOT NULL,
+  `ownerApproved` int unsigned NOT NULL DEFAULT 1,
+  `createdAt` bigint unsigned NOT NULL,
+  `expiresAt` bigint unsigned,
+  `archivedAt` bigint unsigned,
+  CONSTRAINT `agent_memory_entries_id` PRIMARY KEY(`id`),
+  INDEX `agent_memory_owner_created_idx` (`ownerOpenId`, `createdAt`),
+  INDEX `agent_memory_owner_agent_idx` (`ownerOpenId`, `agentId`),
+  INDEX `agent_memory_source_digest_idx` (`sourceDigest`)
+);
+
+CREATE TABLE IF NOT EXISTS `agent_missions` (
+  `missionId` varchar(36) NOT NULL,
+  `runId` varchar(36) NOT NULL,
+  `ownerOpenId` varchar(64) NOT NULL,
+  `agentId` varchar(32) NOT NULL,
+  `status` enum('queued','running','completed','rejected','failed','cancelled') NOT NULL,
+  `attemptCount` int unsigned NOT NULL,
+  `attemptBudget` int unsigned NOT NULL,
+  `createdAt` bigint unsigned NOT NULL,
+  `updatedAt` bigint unsigned NOT NULL,
+  `startedAt` bigint unsigned,
+  `finishedAt` bigint unsigned,
+  `promptVersion` varchar(80) NOT NULL,
+  `sourceDigest` varchar(64) NOT NULL,
+  `model` varchar(120),
+  `resultDigest` varchar(64),
+  `failureCode` enum('input_rejected','model_call_failed','invalid_model_output','call_budget_exhausted','deadline_exceeded','cancelled_by_owner'),
+  CONSTRAINT `agent_missions_mission_id` PRIMARY KEY(`missionId`),
+  INDEX `agent_missions_owner_created_idx` (`ownerOpenId`, `createdAt`),
+  INDEX `agent_missions_run_idx` (`runId`),
+  INDEX `agent_missions_agent_status_idx` (`agentId`, `status`)
+);

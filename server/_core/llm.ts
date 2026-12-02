@@ -1,4 +1,5 @@
 import { ENV } from "./env";
+import { resolveLocalModelRole } from "./modelRuntimePolicy";
 
 export type Role = "system" | "user" | "assistant" | "tool" | "function";
 
@@ -219,7 +220,7 @@ const normalizeToolChoice = (
 };
 
 export class LlmConfigurationError extends Error {
-  constructor(readonly missingSetting: "MANUS_API_URL" | "MANUS_API_KEY") {
+  constructor(readonly missingSetting: "MANUS_API_URL" | "MANUS_API_KEY" | "OLLAMA_MODEL") {
     super(`${missingSetting} is not configured`);
     this.name = "LlmConfigurationError";
   }
@@ -229,7 +230,9 @@ const platformApiBase = () => {
   if (!ENV.forgeApiUrl.trim()) throw new LlmConfigurationError("MANUS_API_URL");
   return ENV.forgeApiUrl.replace(/\/$/, "");
 };
-const resolveApiUrl = () => `${platformApiBase()}/v1/chat/completions`;
+const resolveApiUrl = () => ENV.llmProvider === "ollama"
+  ? `${ENV.ollamaApiUrl.replace(/\/+$/, "")}/chat/completions`
+  : `${platformApiBase()}/v1/chat/completions`;
 
 const assertApiKey = () => {
   if (!ENV.forgeApiKey) {
@@ -238,6 +241,15 @@ const assertApiKey = () => {
 };
 
 export function assertLLMConfigured() {
+  assertChatLLMConfigured();
+}
+
+function assertChatLLMConfigured(): void {
+  if (ENV.llmProvider === "ollama") {
+    if (!ENV.ollamaModel.trim()) throw new LlmConfigurationError("OLLAMA_MODEL");
+    if (!ENV.ollamaCriticModel.trim()) throw new LlmConfigurationError("OLLAMA_MODEL");
+    return;
+  }
   platformApiBase();
   assertApiKey();
 }
@@ -426,7 +438,7 @@ const fetchWithBackoff = async (
 };
 
 export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
-  assertLLMConfigured();
+  assertChatLLMConfigured();
 
   const {
     messages,
@@ -457,8 +469,11 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     messages: messages.map(normalizeMessage),
   };
 
-  if (model) {
-    payload.model = model;
+  const resolvedModel = ENV.llmProvider === "ollama"
+    ? resolveLocalModelRole(model, ENV.ollamaModel, ENV.ollamaCriticModel).model
+    : model;
+  if (resolvedModel) {
+    payload.model = resolvedModel;
   }
 
   if (tools && tools.length > 0) {
@@ -469,25 +484,22 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     toolChoice || tool_choice,
     tools
   );
-  if (normalizedToolChoice) {
+  // Ollama OpenAI-compatible chat completions do not support tool_choice.
+  // SkillTrade agents intentionally have no tools, so omit this field locally.
+  if (normalizedToolChoice && ENV.llmProvider !== "ollama") {
     payload.tool_choice = normalizedToolChoice;
   }
 
   const resolvedMaxTokens = max_tokens ?? maxTokens;
-  if (typeof resolvedMaxTokens === "number") {
-    payload.max_tokens = resolvedMaxTokens;
-  }
-
   const resolvedMaxCompletionTokens = max_completion_tokens ?? maxCompletionTokens;
-  if (typeof resolvedMaxCompletionTokens === "number") {
-    payload.max_completion_tokens = resolvedMaxCompletionTokens;
-  }
-
-  if (thinking) {
-    payload.thinking = thinking;
-  }
-  if (reasoning) {
-    payload.reasoning = reasoning;
+  if (ENV.llmProvider === "ollama") {
+    const tokenLimit = resolvedMaxTokens ?? resolvedMaxCompletionTokens;
+    if (typeof tokenLimit === "number") payload.max_tokens = tokenLimit;
+  } else {
+    if (typeof resolvedMaxTokens === "number") payload.max_tokens = resolvedMaxTokens;
+    if (typeof resolvedMaxCompletionTokens === "number") payload.max_completion_tokens = resolvedMaxCompletionTokens;
+    if (thinking) payload.thinking = thinking;
+    if (reasoning) payload.reasoning = reasoning;
   }
 
   const normalizedResponseFormat = normalizeResponseFormat({
@@ -507,7 +519,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${ENV.forgeApiKey}`,
+        ...(ENV.llmProvider === "ollama" ? {} : { authorization: `Bearer ${ENV.forgeApiKey}` }),
       },
       body: JSON.stringify(payload),
     }, timeoutMs, resolvedMaxRetries);
@@ -549,12 +561,14 @@ export type ModelsResponse = {
 };
 
 export async function listLLMModels(): Promise<ModelsResponse> {
-  assertLLMConfigured();
+  assertChatLLMConfigured();
 
-  const url = `${platformApiBase()}/v1/models`;
+  const url = ENV.llmProvider === "ollama"
+    ? `${ENV.ollamaApiUrl.replace(/\/+$/, "")}/models`
+    : `${platformApiBase()}/v1/models`;
 
   const response = await fetchWithBackoff(url, {
-    headers: { authorization: `Bearer ${ENV.forgeApiKey}` },
+    headers: ENV.llmProvider === "ollama" ? {} : { authorization: `Bearer ${ENV.forgeApiKey}` },
   });
 
   if (!response.ok) {
