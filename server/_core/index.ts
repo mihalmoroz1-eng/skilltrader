@@ -68,6 +68,17 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
+  // Baseline browser security headers. A strict CSP is intentionally deferred
+  // until script/style/connect origins (including market WebSockets) are inventoried.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    next();
+  });
+
   // Emit structured request latency/traffic/error records without logging
   // request bodies, query strings, cookies, authorization headers or IPs.
   app.use(requestTelemetry);
