@@ -1,0 +1,35 @@
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MARIADB_DATABASE: skilltrader
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD:-root}@db:3306/skilltrader
+      SKILL_TRADER_ADMIN_EMAIL: ${SKILL_TRADER_ADMIN_EMAIL:?set SKILL_TRADER_ADMIN_EMAIL}
+      SKILL_TRADER_ADMIN_PASSWORD_HASH: ${SKILL_TRADER_ADMIN_PASSWORD_HASH:?set SKILL_TRADER_ADMIN_PASSWORD_HASH}
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?set AUTH_SESSION_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+volumes:
+  db-data:
