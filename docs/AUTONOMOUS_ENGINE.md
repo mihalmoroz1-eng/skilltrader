@@ -1,5 +1,18 @@
 # SKILLTRADE Autonomous Engine
 
+## Product integration: optional add-on
+
+The Autonomous Engine is an **additional, optional feature module** within the existing SKILLTRADE product. It does not replace, disable, or redesign existing trading, analytics, market-data, account, or Neural Core capabilities.
+
+- Existing SKILLTRADE features remain available and continue to operate independently.
+- The module is exposed as a separate workspace/menu entry, such as **AI Agents / Autonomous Development**.
+- The module can be enabled or disabled by the owner without removing other product features.
+- Its task queue, agent runs, and permissions are isolated from trading workflows.
+- It may use existing Neural Core components and model routing where appropriate; it must not create a competing duplicate model runtime or persistence layer.
+- Development agents work on the software project only. They do not control trading strategies, exchange accounts, or order execution.
+
+The feature must be integrated incrementally through existing application architecture and design conventions. No existing feature should be removed merely to accommodate this add-on.
+
 ## Purpose
 
 Add an in-product autonomous engineering workspace that can inspect the SkillTrade repository, discover engineering work, create actionable tasks, delegate bounded work to specialist agents, run checks, and prepare reviewable pull requests.
