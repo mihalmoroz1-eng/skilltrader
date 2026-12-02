@@ -8,7 +8,7 @@ import { installRequestBodyParsers } from "./bodyParser";
 import { sameOriginMutationGuard } from "./requestSecurity";
 import { createRequestMetricsRegistry } from "./telemetry";
 import { sdk, type AuthenticatedUser } from "./sdk";
-import { serveStatic, setupVite } from "./vite";
+import { serveStatic } from "./static";
 import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
 import { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";
 import { BybitSpotWebSocketProvider } from "../market-data/stream/BybitSpotWebSocketProvider";
@@ -129,6 +129,7 @@ async function startServer() {
 
   // development mode uses Vite, production mode uses static files
   if (process.env.NODE_ENV === "development") {
+    const { setupVite } = await import("./vite");
     await setupVite(app, server);
   } else {
     serveStatic(app);
