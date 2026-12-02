@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createConnection, type Connection } from "mysql2/promise";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -84,11 +84,6 @@ describe.skipIf(!mysqlUrl)("PAPER Drizzle store MySQL owner isolation", () => {
     await applyMigration("0005_paper_market_provenance.sql");
     await applyMigration("0008_paper_signal_lifecycle.sql");
     store = new DrizzlePaperExecutionStore();
-    await seedFixtures();
-  });
-
-  beforeEach(async () => {
-    await seedFixtures();
   });
 
   afterAll(async () => {
