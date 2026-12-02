@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, BrainCircuit, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, BrainCircuit, RefreshCw, ShieldCheck } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { MARKET_DATA_INTERVALS } from "@shared/marketData";
 import "./FuturesResearchPanel.css";

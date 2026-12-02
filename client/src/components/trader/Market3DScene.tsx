@@ -140,7 +140,6 @@ export default function Market3DScene({ candles, symbol, timeframe, formatPrice 
               const up = candle.close >= candle.open;
               const top = scaleY(Math.max(candle.open, candle.close));
               const bottom = scaleY(Math.min(candle.open, candle.close));
-              const height = Math.max(3, bottom - top);
               const high = scaleY(candle.high);
               const low = scaleY(candle.low);
               const color = up ? "#a5f24c" : "#ff756f";

@@ -151,12 +151,16 @@ export class SDKServer {
     const data = await this.oauthService.getUserInfoByToken({
       accessToken,
     } as ExchangeTokenResponse);
+    const profile = data as GetUserInfoResponse & {
+      platforms?: unknown;
+      platform?: string | null;
+    };
     const loginMethod = this.deriveLoginMethod(
-      (data as any)?.platforms,
-      (data as any)?.platform ?? data.platform ?? null
+      profile.platforms,
+      profile.platform ?? data.platform ?? null
     );
     return {
-      ...(data as any),
+      ...profile,
       platform: loginMethod,
       loginMethod,
     } as GetUserInfoResponse;
@@ -380,12 +384,16 @@ export class SDKServer {
       payload
     );
 
+    const profile = data as GetUserInfoWithJwtResponse & {
+      platforms?: unknown;
+      platform?: string | null;
+    };
     const loginMethod = this.deriveLoginMethod(
-      (data as any)?.platforms,
-      (data as any)?.platform ?? data.platform ?? null
+      profile.platforms,
+      profile.platform ?? data.platform ?? null
     );
     return {
-      ...(data as any),
+      ...profile,
       platform: loginMethod,
       loginMethod,
     } as GetUserInfoWithJwtResponse;

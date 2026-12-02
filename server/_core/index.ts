@@ -8,7 +8,7 @@ import { installRequestBodyParsers } from "./bodyParser";
 import { sameOriginMutationGuard } from "./requestSecurity";
 import { isAdminAuthDemoMode } from "./adminAuthMode";
 import { createRequestMetricsRegistry } from "./telemetry";
-import { sdk, type AuthenticatedUser } from "./sdk";
+import { sdk } from "./sdk";
 import { serveStatic } from "./static";
 import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
 import { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";

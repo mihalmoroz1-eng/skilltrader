@@ -35,11 +35,6 @@ function decode(data: unknown): string | null {
   if (ArrayBuffer.isView(data)) return new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
   return null;
 }
-function timestamp(value: unknown): number | null {
-  if (typeof value !== "string" || !/^[0-9]+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
-}
 function nextOpen(openTime: number, interval: string): number | null {
   const match = /^(\d+)([mhdwM])$/.exec(interval);
   if (!match) return null;

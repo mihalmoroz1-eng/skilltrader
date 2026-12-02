@@ -77,7 +77,7 @@ describe("Binance Spot WebSocket provider", () => {
   it("reports a gap when an expected candle is missing", async () => {
     const sockets: FakeSocket[] = [];
     const provider = new BinanceSpotWebSocketProvider({
-      socketFactory: url => {
+      socketFactory: () => {
         const socket = new FakeSocket();
         sockets.push(socket);
         return socket;

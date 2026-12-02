@@ -1,5 +1,8 @@
 import { useRef } from "react";
 
+// The wrapper has to accept and return whatever the caller's callback declares,
+// so its parameter list stays unconstrained by design.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type noop = (...args: any[]) => any;
 
 /**

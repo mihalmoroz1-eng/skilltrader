@@ -144,7 +144,7 @@ export function MapView({
   });
 
   useEffect(() => {
-    init();
+    void init();
   }, [init]);
 
   return (

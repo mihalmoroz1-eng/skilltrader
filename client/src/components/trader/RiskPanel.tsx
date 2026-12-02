@@ -15,7 +15,7 @@ type Props = {
   formatMoney: (value: number) => string;
 };
 
-export default function RiskPanel({ entry, stop, target, side, size, sizeUnit, formatSize, balance, maxRiskPercent, valid, formatMoney }: Props) {
+export default function RiskPanel({ entry, stop, target, side: _side, size, sizeUnit, formatSize, balance, maxRiskPercent, valid, formatMoney }: Props) {
   const risk = Math.abs(entry - stop) * size;
   const reward = Math.abs(target - entry) * size;
   const riskPercent = balance > 0 ? (risk / balance) * 100 : 0;

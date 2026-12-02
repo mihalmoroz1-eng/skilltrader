@@ -43,7 +43,10 @@ export function useAuth(options?: UseAuthOptions) {
       // backend cookie is cleared by the logout mutation.
       try {
         sessionStorage.removeItem("manus-cookie");
-      } catch {}
+      } catch {
+        // Storage can be unavailable (private mode, blocked cookies); the
+        // session is still cleared server-side by the logout mutation.
+      }
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();
     }

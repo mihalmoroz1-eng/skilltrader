@@ -2,8 +2,6 @@ import { backtestRequestSchema, type BacktestRequest } from "@shared/backtest";
 import {
   strategyFactoryExecutionSchema,
   strategySpecSchema,
-  type StrategyFactoryExecution,
-  type StrategySpec,
 } from "@shared/strategyFactory";
 
 /**
