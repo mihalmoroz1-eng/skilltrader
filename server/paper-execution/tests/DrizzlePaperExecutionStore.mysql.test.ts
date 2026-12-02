@@ -49,7 +49,7 @@ describe.skipIf(!mysqlUrl)("PAPER Drizzle store MySQL owner isolation", () => {
     await connection.execute(
       `INSERT INTO paper_signal_reviews
         (userOpenId, signalId, marketRunId, validationDigest, marketEvidenceDigest,
-         symbol, `interval`, marketDataSource, direction, thesisCodes, status,
+         symbol, \`interval\`, marketDataSource, direction, thesisCodes, status,
          createdAt, createdAtMs, expiresAtMs)
        VALUES ('owner-b', ?, ?, ?, ?, 'BTCUSDT', '15m', 'binance-spot', 'LONG', ?, ?, ?, ?, ?)`,
       [
@@ -61,7 +61,7 @@ describe.skipIf(!mysqlUrl)("PAPER Drizzle store MySQL owner isolation", () => {
 
     const [insertResult] = await connection.execute(
       `INSERT INTO paper_positions
-        (userOpenId, signalId, marketRunId, symbol, `interval`, marketDataSource,
+        (userOpenId, signalId, marketRunId, symbol, \`interval\`, marketDataSource,
          executionPriceSource, instrumentRulesSource, side, quantity, notional,
          entryPrice, stopPrice, targetPrice, contractMultiplier, tickSize, entryFee,
          status, openedAt, feesPaid)
