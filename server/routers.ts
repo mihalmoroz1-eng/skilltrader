@@ -134,7 +134,7 @@ export const appRouter = router({
         password: z.string().min(1).max(256),
       }))
       .mutation(async ({ ctx, input }) => {
-        const loginSourceAddress = ctx.req.socket.remoteAddress ?? "unknown";
+        const loginSourceAddress = ctx.req.ip ?? ctx.req.socket.remoteAddress ?? "unknown";
         let withinSourceLimit: boolean;
         try {
           withinSourceLimit = await consumeAdminAccountLoginAttempt(loginSourceAddress);
