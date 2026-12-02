@@ -6,11 +6,20 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
 
+function getAllowedViteHosts(): string[] {
+  const configuredHosts = process.env.VITE_ALLOWED_HOSTS ?? "localhost,127.0.0.1";
+  const hosts = configuredHosts.split(",").map(host => host.trim()).filter(Boolean);
+  if (hosts.length === 0 || hosts.some(host => host === "*" || /[\\s/]/u.test(host))) {
+    throw new Error("VITE_ALLOWED_HOSTS must contain explicit hostnames; wildcards are not allowed");
+  }
+  return [...new Set(hosts)];
+}
+
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
     middlewareMode: true,
     hmr: { server },
-    allowedHosts: true as const,
+    allowedHosts: getAllowedViteHosts(),
   };
 
   const vite = await createViteServer({
