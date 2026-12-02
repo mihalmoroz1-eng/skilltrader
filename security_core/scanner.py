@@ -88,7 +88,12 @@ def scan(root: Path) -> list[Finding]:
                     continue
                 if rule.rule_id == "ST-03":
                     value = match.group(1).strip().lower()
-                    if value in {"changeme", "change-me", "your-key", "example", "placeholder", "xxx", "test"}:
+                    placeholder = re.search(
+                        r"(?:^|[^a-z0-9])(?:change[-_ ]?me|example|placeholder|xxx|test|dummy|sample)(?:$|[^a-z0-9])"
+                        r"|your[-_ ]?(?:key|token|secret|password)",
+                        value,
+                    )
+                    if placeholder:
                         continue
                 findings.append(Finding(rule.rule_id, rule.title, rule.severity,
                     path.relative_to(root).as_posix(), number, line.strip()[:240],
