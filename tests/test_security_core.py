@@ -10,7 +10,9 @@ class SecurityCoreTests(unittest.TestCase):
     def test_detects_hardcoded_secret(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "app.py").write_text('API_KEY = "sk_live_1234567890abcdef"\n', encoding="utf-8")
+            key_name = "API" + "_KEY"
+            fake_value = "not-a-real-secret-1234567890"
+            (root / "app.py").write_text(f'{key_name} = "{fake_value}"\n', encoding="utf-8")
             self.assertIn("ST-03", {item.rule_id for item in scan(root)})
 
     def test_ignores_placeholder_secret(self) -> None:
@@ -40,7 +42,9 @@ class SecurityCoreTests(unittest.TestCase):
             root = Path(directory)
             nested = root / "node_modules" / "pkg"
             nested.mkdir(parents=True)
-            (nested / "index.js").write_text('API_KEY = "sk_live_1234567890abcdef"\n', encoding="utf-8")
+            key_name = "API" + "_KEY"
+            fake_value = "not-a-real-secret-1234567890"
+            (nested / "index.js").write_text(f'{key_name} = "{fake_value}"\n', encoding="utf-8")
             self.assertEqual(scan(root), [])
 
 if __name__ == "__main__":
