@@ -84,6 +84,61 @@ export function createScopedAdminLoginAttemptLimiter(
 }
 
 /**
+ * Process-local fallback used only when `DATABASE_URL` is absent, so the demo
+ * build can still rate-limit administrator logins. It is bounded and prunes
+ * expired buckets, but it is not shared between instances: a deployment with a
+ * database must never rely on it.
+ */
+export function createInMemoryAdminLoginAttemptStore(
+  options: { maxBuckets?: number; cleanupIntervalMs?: number } = {},
+): AdminLoginAttemptStore {
+  const maxBuckets = options.maxBuckets ?? 10_000;
+  const cleanupIntervalMs = options.cleanupIntervalMs ?? 60_000;
+  const buckets = new Map<string, { attemptCount: number; windowStartedAt: number; expiresAt: number }>();
+  let lastSweep = 0;
+
+  const sweep = (now: number) => {
+    if (now - lastSweep < cleanupIntervalMs && buckets.size <= maxBuckets) return;
+    lastSweep = now;
+    for (const [key, bucket] of buckets) {
+      if (bucket.expiresAt <= now) buckets.delete(key);
+    }
+    while (buckets.size > maxBuckets) {
+      const oldest = buckets.keys().next();
+      if (oldest.done) break;
+      buckets.delete(oldest.value);
+    }
+  };
+
+  return {
+    async consume(key, now, windowMs, maxAttempts) {
+      sweep(now);
+      const current = buckets.get(key);
+      if (!current || current.expiresAt <= now) {
+        buckets.set(key, { attemptCount: 1, windowStartedAt: now, expiresAt: now + windowMs });
+        return maxAttempts >= 1;
+      }
+      current.attemptCount = Math.min(current.attemptCount + 1, maxAttempts + 1);
+      return current.attemptCount <= maxAttempts;
+    },
+    async reset(key) {
+      buckets.delete(key);
+    },
+  };
+}
+
+/** Shared demo-mode store; a database deployment uses the Drizzle store instead. */
+export const inMemoryAdminLoginAttemptStore = createInMemoryAdminLoginAttemptStore();
+
+/**
+ * Resolved per call rather than at import time so a missing `DATABASE_URL`
+ * selects the demo store and tests can switch modes without a restart.
+ */
+function adminLoginAttemptStore(): AdminLoginAttemptStore {
+  return process.env.DATABASE_URL ? databaseAdminLoginAttemptStore : inMemoryAdminLoginAttemptStore;
+}
+
+/**
  * Each network source gets an independent budget. This avoids a single
  * account-wide bucket that an unauthenticated attacker could exhaust to lock
  * out the administrator. The transport peer address is supplied by Express;
@@ -91,7 +146,7 @@ export function createScopedAdminLoginAttemptLimiter(
  */
 export function consumeAdminAccountLoginAttempt(sourceAddress: string): Promise<boolean> {
   return createScopedAdminLoginAttemptLimiter(
-    databaseAdminLoginAttemptStore,
+    adminLoginAttemptStore(),
     "admin-login-source",
     sourceAddress,
     { maxAttempts: LOGIN_MAX_ATTEMPTS_PER_SOURCE },
@@ -100,7 +155,7 @@ export function consumeAdminAccountLoginAttempt(sourceAddress: string): Promise<
 
 export function resetAdminAccountLoginAttempts(sourceAddress: string): Promise<void> {
   return createScopedAdminLoginAttemptLimiter(
-    databaseAdminLoginAttemptStore,
+    adminLoginAttemptStore(),
     "admin-login-source",
     sourceAddress,
     { maxAttempts: LOGIN_MAX_ATTEMPTS_PER_SOURCE },
@@ -110,7 +165,7 @@ export function resetAdminAccountLoginAttempts(sourceAddress: string): Promise<v
 /** MFA attempts are scoped to a single opaque challenge, not a global bucket. */
 export function consumeAdminMfaVerificationAttempt(challengeToken: string): Promise<boolean> {
   return createScopedAdminLoginAttemptLimiter(
-    databaseAdminLoginAttemptStore,
+    adminLoginAttemptStore(),
     "admin-mfa-challenge",
     challengeToken,
     { maxAttempts: MFA_MAX_ATTEMPTS_PER_CHALLENGE },
@@ -119,7 +174,7 @@ export function consumeAdminMfaVerificationAttempt(challengeToken: string): Prom
 
 export function resetAdminMfaVerificationAttempts(challengeToken: string): Promise<void> {
   return createScopedAdminLoginAttemptLimiter(
-    databaseAdminLoginAttemptStore,
+    adminLoginAttemptStore(),
     "admin-mfa-challenge",
     challengeToken,
     { maxAttempts: MFA_MAX_ATTEMPTS_PER_CHALLENGE },

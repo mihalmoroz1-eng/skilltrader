@@ -6,7 +6,7 @@ import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/schema";
-import { databaseAdminSessionStore, type AdminSessionStore } from "../adminSessions";
+import { adminSessionStoreForEnvironment, type AdminSessionStore } from "../adminSessions";
 import { ENV } from "./env";
 import type {
   ExchangeTokenRequest,
@@ -85,13 +85,24 @@ const createOAuthHttpClient = (): AxiosInstance =>
     timeout: AXIOS_TIMEOUT_MS,
   });
 
+/**
+ * Delegates to the environment-appropriate store on every call: the
+ * database-backed store when `DATABASE_URL` is configured, otherwise the
+ * demo build's in-memory store.
+ */
+const defaultAdminSessionStore: AdminSessionStore = {
+  create: (session) => adminSessionStoreForEnvironment().create(session),
+  isActive: (id, now) => adminSessionStoreForEnvironment().isActive(id, now),
+  revoke: (id, now) => adminSessionStoreForEnvironment().revoke(id, now),
+};
+
 export class SDKServer {
   private readonly client: AxiosInstance;
   private readonly oauthService: OAuthService;
 
   constructor(
     client: AxiosInstance = createOAuthHttpClient(),
-    private readonly adminSessionStore: AdminSessionStore = databaseAdminSessionStore,
+    private readonly adminSessionStore: AdminSessionStore = defaultAdminSessionStore,
   ) {
     this.client = client;
     this.oauthService = new OAuthService(this.client);
