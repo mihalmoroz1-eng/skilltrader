@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { adminMfa, adminMfaChallenges, adminMfaRecoveryCodes, adminSessions } from "../drizzle/schema";
 import { getDb } from "./db";
+import { isAdminAuthDemoMode } from "./_core/adminAuthMode";
 import { ENV } from "./_core/env";
 import {
   createTotpProvisioningUri,
@@ -62,8 +63,9 @@ export class AdminMfaStore {
   constructor(private readonly databaseProvider: AdminMfaDatabaseProvider = requireDatabase) {}
   async status(): Promise<AdminMfaStatus> {
     // Demo build: without a database there is nowhere to persist enrollment,
-    // so MFA is reported as unavailable instead of blocking every login.
-    if (!process.env.DATABASE_URL) return { configured: false, enabled: false };
+    // so MFA is reported as unavailable instead of blocking every login. This
+    // exception is limited to non-production runs; production fails closed.
+    if (isAdminAuthDemoMode()) return { configured: false, enabled: false };
     const db = await this.databaseProvider();
     const rows = await db.select({ enabled: adminMfa.enabled })
       .from(adminMfa)

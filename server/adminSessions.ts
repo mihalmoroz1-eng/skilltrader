@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { adminMfa, adminSessions } from "../drizzle/schema";
 import { getDb } from "./db";
+import { isAdminAuthDemoMode } from "./_core/adminAuthMode";
 
 export type AdminSessionRecord = {
   id: string;
@@ -96,9 +97,10 @@ export function createInMemoryAdminSessionStore(): AdminSessionStore {
 const inMemoryAdminSessionStore = createInMemoryAdminSessionStore();
 
 /**
- * Resolved per call so the demo store is chosen only when no database is
- * configured, including in tests that stub `DATABASE_URL`.
+ * Resolved per call so the demo store is chosen only for database-less
+ * non-production runs, including in tests that stub the environment.
+ * Production without `DATABASE_URL` keeps the database store and fails closed.
  */
 export function adminSessionStoreForEnvironment(): AdminSessionStore {
-  return process.env.DATABASE_URL ? databaseAdminSessionStore : inMemoryAdminSessionStore;
+  return isAdminAuthDemoMode() ? inMemoryAdminSessionStore : databaseAdminSessionStore;
 }
