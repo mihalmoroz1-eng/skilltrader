@@ -7,7 +7,7 @@ import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
 
 export function getAllowedViteHosts(): string[] {
-  const configuredHosts = process.env.VITE_ALLOWED_HOSTS ?? "localhost,127.0.0.1";
+  const configuredHosts = process.env.VITE_ALLOWED_HOSTS?.trim() || "localhost,127.0.0.1";
   const hosts = configuredHosts.split(",").map(host => host.trim()).filter(Boolean);
   if (hosts.length === 0 || hosts.some(host => host === "*" || /[\\s/]/u.test(host))) {
     throw new Error("VITE_ALLOWED_HOSTS must contain explicit hostnames; wildcards are not allowed");
