@@ -11,6 +11,8 @@ export default tseslint.config(
       "third-party-licenses/**",
       "patches/**",
       "client/public/**",
+      "playwright-report/**",
+      "test-results/**",
       "**/*.d.ts",
     ],
   },
