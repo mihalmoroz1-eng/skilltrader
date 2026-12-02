@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from security_core.scanner import scan
+
+class SecurityCoreTests(unittest.TestCase):
+    def test_detects_hardcoded_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app.py").write_text('API_KEY = "sk_live_1234567890abcdef"\n', encoding="utf-8")
+            self.assertIn("ST-03", {item.rule_id for item in scan(root)})
+
+    def test_ignores_placeholder_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app.py").write_text('API_KEY = "your-key-placeholder"\n', encoding="utf-8")
+            self.assertNotIn("ST-03", {item.rule_id for item in scan(root)})
+
+    def test_detects_payment_and_xss_patterns(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app.js").write_text("const paid = req.body.paid;\nnode.innerHTML = userInput;\n", encoding="utf-8")
+            ids = {item.rule_id for item in scan(root)}
+            self.assertIn("ST-05", ids)
+            self.assertIn("ST-09", ids)
+
+    def test_skips_dependency_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            nested = root / "node_modules" / "pkg"
+            nested.mkdir(parents=True)
+            (nested / "index.js").write_text('API_KEY = "sk_live_1234567890abcdef"\n', encoding="utf-8")
+            self.assertEqual(scan(root), [])
+
+if __name__ == "__main__":
+    unittest.main()
