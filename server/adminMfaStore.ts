@@ -61,6 +61,9 @@ export type AdminMfaChallenge = {
 export class AdminMfaStore {
   constructor(private readonly databaseProvider: AdminMfaDatabaseProvider = requireDatabase) {}
   async status(): Promise<AdminMfaStatus> {
+    // Demo build: without a database there is nowhere to persist enrollment,
+    // so MFA is reported as unavailable instead of blocking every login.
+    if (!process.env.DATABASE_URL) return { configured: false, enabled: false };
     const db = await this.databaseProvider();
     const rows = await db.select({ enabled: adminMfa.enabled })
       .from(adminMfa)

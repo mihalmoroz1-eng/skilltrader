@@ -153,6 +153,8 @@ pnpm dev
 
 The full server requires a valid environment configuration. Owner authentication uses `SKILL_TRADER_ADMIN_EMAIL`, `SKILL_TRADER_ADMIN_PASSWORD_HASH` and a dedicated `AUTH_SESSION_SECRET`; database-backed services require `DATABASE_URL`. Administrator MFA additionally requires `ADMIN_MFA_ENCRYPTION_KEY`, a canonical Base64-encoded 32-byte key. Generate one with `node --input-type=module -e 'import { randomBytes } from "node:crypto"; console.log(randomBytes(32).toString("base64"));'` and store it only in the server secret manager. AI analysis also requires the configured server-side model provider. Do not put credentials in the client or commit them to Git.
 
+**Demo mode without a database.** When `DATABASE_URL` is not configured, the administrator login still works for local demonstration: login throttling and admin sessions stay in process memory (lost on restart, not shared between instances) and MFA is reported as unavailable instead of blocking sign-in. The server logs an `admin_auth_demo_mode` warning at startup. Any shared or production deployment must configure `DATABASE_URL` so throttling, sessions and MFA use persistent storage.
+
 The static client can be run separately:
 
 ```bash

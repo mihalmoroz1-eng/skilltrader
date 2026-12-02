@@ -68,6 +68,15 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
+  if (!process.env.DATABASE_URL) {
+    console.warn(JSON.stringify({
+      event: "admin_auth_demo_mode",
+      timestamp: new Date().toISOString(),
+      message:
+        "DATABASE_URL is not configured: administrator sessions and login throttling are process-local and MFA is disabled. Configure a database for any shared or production deployment.",
+    }));
+  }
+
   // Configure proxy trust only when the deployment explicitly declares its
   // trusted hop count. Never trust arbitrary X-Forwarded-For headers by default.
   const trustProxyHops = process.env.TRUST_PROXY_HOPS;

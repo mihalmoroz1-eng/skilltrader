@@ -28,8 +28,7 @@ function requireDatabase() {
  * Database-backed session state. All failures propagate so callers can fail
  * closed; an unavailable database must never silently accept a JWT.
  */
-export const databaseAdminSessionStore: AdminSessionStore = {
-  async create(session) {
+export const databaseAdminSessionStore: AdminSessionStore = {  async create(session) {
     const db = await requireDatabase();
     const { mfaVerified, ...persistedSession } = session;
 
@@ -72,3 +71,34 @@ export const databaseAdminSessionStore: AdminSessionStore = {
       ));
   },
 };
+
+/**
+ * Process-local session store for the demo build, where `DATABASE_URL` is not
+ * configured. Sessions live only in this process: a restart, or a second
+ * instance, loses them. Production deployments must keep using the database.
+ */
+export function createInMemoryAdminSessionStore(): AdminSessionStore {
+  const sessions = new Map<string, AdminSessionRecord>();
+  return {
+    async create(session) {
+      sessions.set(session.id, { ...session });
+    },
+    async isActive(id, now) {
+      const session = sessions.get(id);
+      return session !== undefined && session.expiresAt > now;
+    },
+    async revoke(id) {
+      sessions.delete(id);
+    },
+  };
+}
+
+const inMemoryAdminSessionStore = createInMemoryAdminSessionStore();
+
+/**
+ * Resolved per call so the demo store is chosen only when no database is
+ * configured, including in tests that stub `DATABASE_URL`.
+ */
+export function adminSessionStoreForEnvironment(): AdminSessionStore {
+  return process.env.DATABASE_URL ? databaseAdminSessionStore : inMemoryAdminSessionStore;
+}
