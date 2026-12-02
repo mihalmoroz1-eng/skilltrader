@@ -68,6 +68,17 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
+  // Configure proxy trust only when the deployment explicitly declares its
+  // trusted hop count. Never trust arbitrary X-Forwarded-For headers by default.
+  const trustProxyHops = process.env.TRUST_PROXY_HOPS;
+  if (trustProxyHops !== undefined) {
+    const hopCount = Number(trustProxyHops);
+    if (!Number.isInteger(hopCount) || hopCount < 1 || hopCount > 5) {
+      throw new Error("TRUST_PROXY_HOPS must be an integer between 1 and 5");
+    }
+    app.set("trust proxy", hopCount);
+  }
+
   // Baseline browser security headers. A strict CSP is intentionally deferred
   // until script/style/connect origins (including market WebSockets) are inventoried.
   app.use((_req, res, next) => {
