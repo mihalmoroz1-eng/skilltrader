@@ -24,7 +24,7 @@ class SecurityCoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for index, value in enumerate(placeholders):
-                (root / f"app_{index}.py").write_text(f'API_KEY = "{value}"\\n', encoding="utf-8")
+                (root / f"app_{index}.py").write_text(f'API_KEY = "{value}"\n', encoding="utf-8")
             self.assertNotIn("ST-03", {item.rule_id for item in scan(root)})
 
     def test_detects_payment_and_xss_patterns(self) -> None:
