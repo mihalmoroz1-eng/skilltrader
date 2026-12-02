@@ -7,8 +7,19 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-SUPPORTED = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf"}
-EXCLUDED = {".git", ".venv", "venv", "node_modules", "__pycache__", ".next", "dist", "build", "coverage", ".pytest_cache"}
+SUPPORTED_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
+    ".html", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf",
+    ".kt", ".kts", ".java", ".c", ".h", ".cc", ".cpp", ".hpp",
+    ".cs", ".go", ".rs", ".sql", ".xml", ".gradle", ".properties",
+    ".sh", ".bash", ".zsh", ".ps1", ".tf", ".dockerfile",
+}
+SUPPORTED_NAMES = {"dockerfile", "containerfile"}
+EXCLUDED = {
+    ".git", ".venv", "venv", "node_modules", "__pycache__", ".next",
+    "dist", "build", "coverage", ".pytest_cache", ".gradle",
+}
+MAX_FILE_BYTES = 1_048_576
 
 @dataclass(frozen=True, slots=True)
 class Rule:
@@ -20,7 +31,7 @@ class Rule:
 
 RULES = (
     Rule("ST-03", "Hard-coded credential", "critical",
-         re.compile(r"""(?i)\b(?:api[_-]?key|client[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password)\b\s*[:=]\s*["']([^"'\n]{12,})["']"""),
+         re.compile(r"""(?i)\b(?:api[_-]?key|client[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password)\b\s*[:=]\s*[\"']?([^\"'\s#]{12,})"""),
          "Move credentials to environment variables or a secret manager; rotate exposed credentials."),
     Rule("ST-09", "Potential DOM XSS sink", "high",
          re.compile(r"(?i)(?:\.innerHTML\s*=|dangerouslySetInnerHTML\s*=|document\.write\s*\()"),
@@ -32,7 +43,7 @@ RULES = (
          re.compile(r"(?i)(?:upload|writeFile|saveFile)[^\n]{0,160}(?:req\.(?:body|query|params)|request\.(?:body|query|params)|filename)"),
          "Generate server-side filenames, canonicalize paths, enforce size/type limits, and store uploads outside the web root."),
     Rule("ST-12", "Potential .env/.git exposure", "high",
-         re.compile(r"(?i)(?:\.env|\.git)(?:/|\\|\b).{0,80}(?:express\.static|static\(|public/|webroot|root\s*:)"),
+         re.compile(r"(?i)(?:\.env|\.git)(?:/|\\\\|\b).{0,80}(?:express\.static|static\(|public/|webroot|root\s*:)"),
          "Deny direct access to dotfiles; keep secrets and repository metadata outside the public document root."),
     Rule("ST-08", "User input near privileged prompt", "medium",
          re.compile(r"(?i)(?:system|developer)\s*(?:prompt|message)[^\n]{0,180}(?:\$\{|req\.|request\.|userInput|user_input)"),
@@ -65,39 +76,67 @@ class Finding:
     recommendation: str
     confidence: str = "heuristic"
 
+def _is_supported(path: Path) -> bool:
+    name = path.name.lower()
+    return path.suffix.lower() in SUPPORTED_EXTENSIONS or name in SUPPORTED_NAMES or name == ".env" or name.startswith(".env.")
+
+def _is_placeholder_secret(value: str) -> bool:
+    return bool(re.search(
+        r"(?:^|[^a-z0-9])(?:change[-_ ]?me|example|placeholder|xxx|test|dummy|sample)(?:$|[^a-z0-9])"
+        r"|your[-_ ]?(?:key|token|secret|password)",
+        value.lower(),
+    ))
+
+def _safe_evidence(line: str, match: re.Match[str], rule_id: str) -> str:
+    if rule_id != "ST-03" or match.lastindex is None:
+        return line.strip()[:240]
+    secret = match.group(1)
+    if not secret:
+        return line.strip()[:240]
+    return line.replace(secret, "[REDACTED]", 1).strip()[:240]
+
 def scan(root: Path) -> list[Finding]:
     root = root.resolve()
     if not root.is_dir():
         raise ValueError(f"scan target must be an existing directory: {root}")
+
     findings: list[Finding] = []
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in SUPPORTED:
+        if path.is_symlink() or not path.is_file() or not _is_supported(path):
             continue
-        if any(part in EXCLUDED for part in path.parts):
+        if any(part in EXCLUDED for part in path.relative_to(root).parts):
             continue
         if path.name.lower() in {".env.example", ".env.sample", ".env.template"}:
             continue
+        # Avoid matching the scanner's own rule definitions as application findings.
+        if path.relative_to(root).as_posix() == "security_core/scanner.py":
+            continue
         try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            # Read at most one byte beyond the limit so a growing file cannot
+            # bypass the size check and consume unbounded memory.
+            with path.open("rb") as source:
+                content = source.read(MAX_FILE_BYTES + 1)
         except OSError:
             continue
+        if len(content) > MAX_FILE_BYTES or b"\x00" in content:
+            continue
+        try:
+            lines = content.decode("utf-8").splitlines()
+        except UnicodeDecodeError:
+            continue
+
         for number, line in enumerate(lines, 1):
             for rule in RULES:
                 match = rule.pattern.search(line)
                 if not match:
                     continue
-                if rule.rule_id == "ST-03":
-                    value = match.group(1).strip().lower()
-                    placeholder = re.search(
-                        r"(?:^|[^a-z0-9])(?:change[-_ ]?me|example|placeholder|xxx|test|dummy|sample)(?:$|[^a-z0-9])"
-                        r"|your[-_ ]?(?:key|token|secret|password)",
-                        value,
-                    )
-                    if placeholder:
-                        continue
-                findings.append(Finding(rule.rule_id, rule.title, rule.severity,
-                    path.relative_to(root).as_posix(), number, line.strip()[:240],
-                    rule.recommendation))
+                if rule.rule_id == "ST-03" and _is_placeholder_secret(match.group(1)):
+                    continue
+                findings.append(Finding(
+                    rule.rule_id, rule.title, rule.severity,
+                    path.relative_to(root).as_posix(), number,
+                    _safe_evidence(line, match, rule.rule_id), rule.recommendation,
+                ))
     return findings
 
 def main() -> int:
