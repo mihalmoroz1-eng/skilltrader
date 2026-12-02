@@ -4,8 +4,9 @@ import {
   createInMemoryAdminLoginAttemptStore,
   resetAdminAccountLoginAttempts,
 } from "./adminLoginAttempts";
-import { createInMemoryAdminSessionStore } from "./adminSessions";
+import { adminSessionStoreForEnvironment, createInMemoryAdminSessionStore } from "./adminSessions";
 import { adminMfaStore } from "./adminMfaStore";
+import { isAdminAuthDemoMode } from "./_core/adminAuthMode";
 
 describe("demo mode without a database", () => {
   beforeEach(() => {
@@ -62,5 +63,50 @@ describe("demo mode without a database", () => {
 
   it("reports MFA as unavailable instead of blocking login", async () => {
     await expect(adminMfaStore.status()).resolves.toEqual({ configured: false, enabled: false });
+  });
+});
+
+describe("admin authentication mode detection", () => {
+  it("allows demo mode only without a database outside production", () => {
+    expect(isAdminAuthDemoMode({ NODE_ENV: "development" })).toBe(true);
+    expect(isAdminAuthDemoMode({ NODE_ENV: "test" })).toBe(true);
+    expect(isAdminAuthDemoMode({ NODE_ENV: "development", DATABASE_URL: "mysql://db" })).toBe(false);
+    expect(isAdminAuthDemoMode({ NODE_ENV: "production" })).toBe(false);
+    expect(isAdminAuthDemoMode({ NODE_ENV: "production", DATABASE_URL: "mysql://db" })).toBe(false);
+  });
+});
+
+describe("production without a database fails closed", () => {
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_URL", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses to report MFA as disabled", async () => {
+    await expect(adminMfaStore.status()).rejects.toThrow(/MFA database is unavailable/u);
+  });
+
+  it("refuses to throttle or reset logins in memory", async () => {
+    await expect(consumeAdminAccountLoginAttempt("203.0.113.9")).rejects.toThrow(
+      /login limiter database is unavailable/u,
+    );
+    await expect(resetAdminAccountLoginAttempts("203.0.113.9")).rejects.toThrow(
+      /login limiter database is unavailable/u,
+    );
+  });
+
+  it("refuses to create administrator sessions in memory", async () => {
+    const store = adminSessionStoreForEnvironment();
+    await expect(store.create({
+      id: "session-prod",
+      email: "admin@example.com",
+      expiresAt: 10_000,
+      createdAt: 1_000,
+      mfaVerified: false,
+    })).rejects.toThrow(/session database is unavailable/u);
   });
 });

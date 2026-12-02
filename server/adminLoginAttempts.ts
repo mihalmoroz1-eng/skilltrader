@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { adminLoginAttempts } from "../drizzle/schema";
 import { getDb } from "./db";
+import { isAdminAuthDemoMode } from "./_core/adminAuthMode";
 
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_MAX_ATTEMPTS_PER_SOURCE = 12;
@@ -131,11 +132,13 @@ export function createInMemoryAdminLoginAttemptStore(
 export const inMemoryAdminLoginAttemptStore = createInMemoryAdminLoginAttemptStore();
 
 /**
- * Resolved per call rather than at import time so a missing `DATABASE_URL`
- * selects the demo store and tests can switch modes without a restart.
+ * Resolved per call rather than at import time so a database-less
+ * non-production run selects the demo store and tests can switch modes
+ * without a restart. Production without `DATABASE_URL` keeps the database
+ * store, which fails closed.
  */
 function adminLoginAttemptStore(): AdminLoginAttemptStore {
-  return process.env.DATABASE_URL ? databaseAdminLoginAttemptStore : inMemoryAdminLoginAttemptStore;
+  return isAdminAuthDemoMode() ? inMemoryAdminLoginAttemptStore : databaseAdminLoginAttemptStore;
 }
 
 /**

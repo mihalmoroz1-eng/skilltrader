@@ -6,6 +6,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { installRequestBodyParsers } from "./bodyParser";
 import { sameOriginMutationGuard } from "./requestSecurity";
+import { isAdminAuthDemoMode } from "./adminAuthMode";
 import { createRequestMetricsRegistry } from "./telemetry";
 import { sdk, type AuthenticatedUser } from "./sdk";
 import { serveStatic } from "./static";
@@ -68,12 +69,19 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
-  if (!process.env.DATABASE_URL) {
+  if (isAdminAuthDemoMode()) {
     console.warn(JSON.stringify({
       event: "admin_auth_demo_mode",
       timestamp: new Date().toISOString(),
       message:
-        "DATABASE_URL is not configured: administrator sessions and login throttling are process-local and MFA is disabled. Configure a database for any shared or production deployment.",
+        "DATABASE_URL is not configured: administrator sessions and login throttling are process-local and MFA is disabled. This mode is unavailable in production.",
+    }));
+  } else if (!process.env.DATABASE_URL) {
+    console.error(JSON.stringify({
+      event: "admin_auth_unavailable",
+      timestamp: new Date().toISOString(),
+      message:
+        "DATABASE_URL is not configured in production: administrator login will fail closed until a database is provided.",
     }));
   }
 
