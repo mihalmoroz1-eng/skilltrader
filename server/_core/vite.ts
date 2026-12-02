@@ -6,11 +6,20 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
 
+export function getAllowedViteHosts(): string[] {
+  const configuredHosts = process.env.VITE_ALLOWED_HOSTS?.trim() || "localhost,127.0.0.1";
+  const hosts = configuredHosts.split(",").map(host => host.trim()).filter(Boolean);
+  if (hosts.length === 0 || hosts.some(host => host === "*" || /[\u0000-\u0020/]/u.test(host))) {
+    throw new Error("VITE_ALLOWED_HOSTS must contain explicit hostnames; wildcards are not allowed");
+  }
+  return [...new Set(hosts)];
+}
+
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
     middlewareMode: true,
     hmr: { server },
-    allowedHosts: true as const,
+    allowedHosts: getAllowedViteHosts(),
   };
 
   const vite = await createViteServer({
@@ -45,29 +54,5 @@ export async function setupVite(app: Express, server: Server) {
       vite.ssrFixStacktrace(e as Error);
       next(e);
     }
-  });
-}
-
-export function serveStatic(app: Express) {
-  const distPath =
-    process.env.NODE_ENV === "development"
-      ? path.resolve(import.meta.dirname, "../..", "dist", "public")
-      : path.resolve(import.meta.dirname, "public");
-  if (!fs.existsSync(distPath)) {
-    console.error(
-      `Could not find the build directory: ${distPath}, make sure to build the client first`
-    );
-  }
-
-  app.use(express.static(distPath));
-
-  // the app's not-found page keeps a real 404 status for crawlers
-  app.get("/404", (_req, res) => {
-    res.status(404).sendFile(path.resolve(distPath, "index.html"));
-  });
-
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
   });
 }

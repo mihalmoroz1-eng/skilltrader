@@ -5,3 +5,11 @@ dist
 .env.*
 .manus-logs
 *.manus-starter-*
+coverage
+test-results
+playwright-report
+android/.gradle
+android/**/build
+**/.venv
+**/__pycache__
+*.py[cod]

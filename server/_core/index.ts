@@ -8,7 +8,7 @@ import { installRequestBodyParsers } from "./bodyParser";
 import { sameOriginMutationGuard } from "./requestSecurity";
 import { createRequestMetricsRegistry } from "./telemetry";
 import { sdk, type AuthenticatedUser } from "./sdk";
-import { serveStatic, setupVite } from "./vite";
+import { serveStatic } from "./static";
 import { BinanceSpotWebSocketProvider } from "../market-data/stream/BinanceSpotWebSocketProvider";
 import { OkxSpotWebSocketProvider } from "../market-data/stream/OkxSpotWebSocketProvider";
 import { BybitSpotWebSocketProvider } from "../market-data/stream/BybitSpotWebSocketProvider";
@@ -79,6 +79,17 @@ async function startServer() {
     app.set("trust proxy", hopCount);
   }
 
+  // Baseline browser security headers. A strict CSP is intentionally deferred
+  // until script/style/connect origins (including market WebSockets) are inventoried.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    next();
+  });
+
   // Emit structured request latency/traffic/error records without logging
   // request bodies, query strings, cookies, authorization headers or IPs.
   app.use(requestTelemetry);
@@ -129,6 +140,7 @@ async function startServer() {
 
   // development mode uses Vite, production mode uses static files
   if (process.env.NODE_ENV === "development") {
+    const { setupVite } = await import("./vite");
     await setupVite(app, server);
   } else {
     serveStatic(app);
