@@ -19,7 +19,6 @@ import {
   Network,
   Play,
   RefreshCw,
-  Search,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
@@ -221,8 +220,6 @@ export default function Home() {
     setMobileNavOpen(false);
     document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-
-  const formatDirection = side === "long" ? "Покупка" : "Продажа";
 
   return (
     <div className="app-shell st-3d-dashboard" id="top">

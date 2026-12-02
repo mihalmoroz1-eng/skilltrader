@@ -62,10 +62,6 @@ function decode(data: unknown): string | null {
   return null;
 }
 
-function safeTimestamp(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
 function nextOpenTime(openTime: number, interval: MarketInterval): number | null {
   const match = /^(\d+)([mhdwM])$/.exec(interval);
   if (!match) return null;

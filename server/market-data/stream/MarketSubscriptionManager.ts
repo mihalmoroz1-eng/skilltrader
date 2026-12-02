@@ -76,7 +76,7 @@ export class MarketSubscriptionManager {
     }
 
     const id = marketStreamKeyId(key);
-    let entry = this.entries.get(id);
+    const entry = this.entries.get(id);
 
     if (entry) {
       if (entry.closing) throw new Error("Market stream subscription is closing");

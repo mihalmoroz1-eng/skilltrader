@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, Bot, Clock3, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
-import { AIChatBox, type Message } from "@/components/AIChatBox";
+import { AIChatBox } from "@/components/AIChatBox";
 import {
   TRADER_ASSISTANT_MODEL,
   limitTraderAssistantHistory,

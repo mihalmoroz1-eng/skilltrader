@@ -167,9 +167,12 @@ Static mode serves the front end only; server-side AI, protected APIs and databa
 
 ```bash
 pnpm check
+pnpm lint
 pnpm test
 pnpm build
 ```
+
+`pnpm lint` runs ESLint with the typescript-eslint recommended set plus `no-floating-promises` for production sources; CI runs it next to the type check.
 
 Do not treat a source change as complete until type checks, relevant automated tests and required GitHub Actions checks pass. An offline APK build does not prove online backend, Android session, or deployed-host functionality.
 

@@ -139,8 +139,6 @@ export function analyzeWalkForwardRegimeAdaptive(
     if (!Number.isFinite(strategyGross) || !Number.isFinite(benchmarkGross)) {
       throw new Error("Non-finite regime adaptive compounded return; analytics withheld");
     }
-    const excessReturns = values.excess;
-    const excessPct = excessReturns.map(value => value * 100);
     const strategyPct = (strategyGross - 1) * 100;
     const benchmarkPct = (benchmarkGross - 1) * 100;
     const finiteStrategyPct = Number.isFinite(strategyPct) ? strategyPct : null;

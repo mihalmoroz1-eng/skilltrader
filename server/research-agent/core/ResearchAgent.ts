@@ -3,7 +3,6 @@ import { TRADER_ASSISTANT_MODEL } from "@shared/traderAssistant";
 import { AI_AGENT_REGISTRY } from "@shared/agentRegistry";
 import {
   RESEARCH_EVIDENCE_CODES, RESEARCH_RISK_FLAGS, researchAgentOutputSchema,
-  type ResearchAgentOutput,
 } from "@shared/researchAgent";
 import { invokeLLM, type InvokeParams, type InvokeResult, type Message } from "../../_core/llm";
 import type { ProcessedMarketData } from "../../market-data/core/MarketDataProcessor";
@@ -329,7 +328,7 @@ export class ResearchAgent {
 
     const choice = response.choices?.[0];
     if (!choice || choice.finish_reason !== "stop") throw new ResearchAgentOutputError();
-    const raw = extractText(choice.message?.content).replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+    const raw = extractText(choice.message?.content).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     let value: unknown;
     try { value = JSON.parse(raw); } catch { throw new ResearchAgentOutputError(); }
     const parsed = researchAgentOutputSchema.safeParse(value);

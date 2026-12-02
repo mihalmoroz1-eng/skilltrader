@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import type { AgentVoiceEvent } from "@shared/agentVoice";
 import { createIdleAgentVoicePresence, reduceAgentVoicePresence } from "@shared/agentVoicePresence";
-import { Activity, BrainCircuit, CircleDot, Network, Radio, ShieldCheck } from "lucide-react";
+import { Activity, CircleDot, Network, Radio, ShieldCheck } from "lucide-react";
 import { AI_AGENT_REGISTRY, AI_AGENT_IDS, type AiAgentId } from "@shared/agentRegistry";
 import { AGENT_VISUAL_COLORS } from "@shared/agentVisuals";
 import "./AgentGlobe.css";

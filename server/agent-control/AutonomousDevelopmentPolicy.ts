@@ -104,6 +104,8 @@ export function validateDevelopmentWritePath(
     candidatePath.startsWith("\\") ||
     candidatePath.includes("\\") ||
     /^[A-Za-z]:/u.test(candidatePath) ||
+    // Rejecting embedded control characters is the purpose of this check.
+    // eslint-disable-next-line no-control-regex
     /[\u0000-\u001f\u007f]/u.test(candidatePath)
   ) {
     return { decision: "deny", reason: "path_must_be_repository_relative_posix" };

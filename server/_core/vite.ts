@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import type { Express } from "express";
 import fs from "fs";
 import { type Server } from "http";
 import { nanoid } from "nanoid";
@@ -9,6 +9,8 @@ import viteConfig from "../../vite.config";
 export function getAllowedViteHosts(): string[] {
   const configuredHosts = process.env.VITE_ALLOWED_HOSTS?.trim() || "localhost,127.0.0.1";
   const hosts = configuredHosts.split(",").map(host => host.trim()).filter(Boolean);
+  // Control characters and path separators are exactly what this validation must reject.
+  // eslint-disable-next-line no-control-regex
   if (hosts.length === 0 || hosts.some(host => host === "*" || /[\u0000-\u0020/]/u.test(host))) {
     throw new Error("VITE_ALLOWED_HOSTS must contain explicit hostnames; wildcards are not allowed");
   }

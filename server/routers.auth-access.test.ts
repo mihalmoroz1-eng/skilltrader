@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME } from "@shared/const";
 import { appRouter } from "./routers";
 import { sdk } from "./_core/sdk";

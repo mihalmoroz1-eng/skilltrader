@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { paperAccounts, paperEvents, paperPositions, paperSignalReviews } from "../../../drizzle/schema";
 import { getDb } from "../../db";
 import type {

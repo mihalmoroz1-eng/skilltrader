@@ -10,7 +10,6 @@ import {
   encryptTotpSecret,
   generateTotpSecret,
   verifyTotpCode,
-  type EncryptedTotpSecret,
 } from "./adminTotp";
 
 const ADMIN_MFA_ID = "owner";
